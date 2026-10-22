@@ -27,8 +27,9 @@ pi 的 content 块是 tagged union（`type` 字段判别）：
 
 - `System.Text.Json` 默认不会按 `type` 字段反序列化到抽象类型。两种方案：
   - **内置多态**：`[JsonPolymorphic(TypeDiscriminatorPropertyName = "type")]` + `[JsonDerivedType(typeof(TextContent), "text")]`。缺点：.NET 8 要求判别字段必须是 JSON 对象的**第一个**属性（.NET 9 才加 `AllowOutOfOrderMetadataProperties`），而 provider 返回的 JSON 不保证顺序；缺失/未知判别值时的报错也不够清晰。
-  - **自定义 `JsonConverter<Content>`**（推荐，与 pigo 的 `decodeContent` 一一对应）：`JsonDocument.ParseValue` 读出整个对象 → 取 `type` → `Deserialize<具体类型>`。判别字段在任意位置都能识别。
-- 把 converter 用 `[JsonConverter]` 挂在基类上后，`List<Content>` 自动按元素分派。**C# 不需要 Go 的 `ContentList` 容器类型**（Go 只能在容器类型上自定义 `UnmarshalJSON`）。
+  - **自定义 `JsonConverter<Content>`**（.NET 8 时期的推荐，与 pigo 的 `decodeContent` 一一对应）：`JsonDocument.ParseValue` 读出整个对象 → 取 `type` → `Deserialize<具体类型>`。判别字段在任意位置都能识别。
+- **更新（pi-net 第 2.1 篇，升级到 .NET 10 后）**：改用内置多态 + 共享的 `AgentJson.Options`（`AllowOutOfOrderMetadataProperties = true`），删掉了自定义 converter。注意三点：反序列化必须传这份 options；缺少判别字段时抛 `NotSupportedException`；以子类型为声明类型直接序列化时不会写出判别字段。
+- 把 converter（或多态特性）挂在基类上后，`List<Content>` 自动按元素分派。**C# 不需要 Go 的 `ContentList` 容器类型**（Go 只能在容器类型上自定义 `UnmarshalJSON`）。
 - 判别值 `type` 建议做成派生类的**计算属性**（`public override string Type => "text";`），构造时不可能写错，比 Go"字段 + 构造函数负责赋值"更安全。
 - ⚠️ 基类声明 `abstract string Type` 又在派生类 override 时，STJ 会把两者当成**两个属性**都序列化（一个叫 `Type`，一个叫 `type`）。解决：基类上标 `[JsonIgnore]`，`[JsonPropertyName("type")]` 标在每个 override 上。往返测试发现不了这个问题，必须断言序列化出的 JSON 字符串。
 

@@ -1,8 +1,9 @@
 # 用 C# 复刻 pi Agent：逐提交笔记
 
-每个 pigo 提交对应一篇文章。学习方法和整体安排见 [学习计划](learning-plan.md)。
+每个 pigo 提交对应一篇文章；pi-net 自己的 .NET 专属提交（升级、优化、修 bug）编号为 N.1、N.2……学习方法和整体安排见 [学习计划](learning-plan.md)。
 
 | # | pigo 提交 | 主题 | 文章 |
 |---|-----------|------|------|
 | 1 | `ddc802e` | Initial commit：仓库骨架 | [0001-initial-commit.md](0001-initial-commit.md) |
 | 2 | `484a774` | 核心类型基座与 EventStream | [0002-core-types-and-event-stream.md](0002-core-types-and-event-stream.md) |
+| 2.1 | .NET 专属 | 升级 .NET 10，改用内置 JSON 多态 | [0002-1-dotnet10-json-polymorphism.md](0002-1-dotnet10-json-polymorphism.md) |

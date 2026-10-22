@@ -1,6 +1,6 @@
 # pi-net 学习计划
 
-目标：跟着 pigo 的 376 个提交，用 C#（.NET 8）一比一复刻 pi Agent。复刻完成后，你能从零讲清楚一个编码 Agent 的每一层：Agent 循环、工具、Provider、会话、上下文压缩，以及扩展机制。
+目标：跟着 pigo 的 376 个提交，用 C#（.NET 10 LTS）一比一复刻 pi Agent。复刻完成后，你能从零讲清楚一个编码 Agent 的每一层：Agent 循环、工具、Provider、会话、上下文压缩，以及扩展机制。
 
 ## 一、每个提交的学习流程
 
@@ -41,6 +41,11 @@
 | 8 工程化 | 93～300 | Provider 注册表、harness 工程、Hooks、prompt 模板、CLI 重构、全屏 TUI、远程控制、子 Agent 编排、自更新 | 按提交展开 | 按提交展开 |
 | 9 记忆与扩展 | 301～376 | 持久记忆（SQLite FTS5）、dream 整理、Responses API、SDK 包、各种新 provider | `Microsoft.Data.Sqlite`、BM25 | 按提交展开 |
 
+### 两类提交
+
+- **复刻提交**：严格对应 pigo 的某一个提交，pigo 做了什么就做什么，不提前实现后面的功能。文章编号与 pigo 的提交序号一致（第 N 篇）。
+- **.NET 专属提交**：修 bug、优化代码、升级 .NET 版本等，不需要和 pigo 一致，按 pi-net 自己的节奏做。文章编号挂在最近一篇复刻文章后面（如第 2.1 篇），同样有实验和自测题。
+
 ### 关于纯文档 / 网站 / 电子书提交
 
 pigo 有不少提交只改文档（如 112～135 写电子书，314～329 建网站）。为保持一比一：
@@ -54,7 +59,7 @@ pigo 有不少提交只改文档（如 112～135 写电子书，314～329 建网
 |----|-----------|---------|
 | `go.mod` | `.sln` + `.csproj` | 第 2 篇 |
 | sealed interface | `abstract record` + `sealed record` | 第 2 篇 |
-| `UnmarshalJSON` 判别式分派 | `[JsonPolymorphic]` / 自定义 `JsonConverter` | 第 2 篇 |
+| `UnmarshalJSON` 判别式分派 | 自定义 `JsonConverter`（第 2 篇）→ `[JsonPolymorphic]` + `AgentJson.Options`（第 2.1 篇） | 第 2 篇 |
 | `chan T` / `range ch` | `Channel<T>` / `await foreach` | 第 2 篇 |
 | `context.Context` | `CancellationToken` | 第 2 篇 |
 | `sync.Once` | `Interlocked` / `Lazy<T>` | 第 2 篇 |
@@ -71,6 +76,7 @@ pigo 有不少提交只改文档（如 112～135 写电子书，314～329 建网
 |---|-----------|------|--------|------|------|------|
 | 1 | `ddc802e` Initial commit | [0001](0001-initial-commit.md) | — | [ ] | [ ] | [ ] |
 | 2 | `484a774` 核心类型 + EventStream | [0002](0002-core-types-and-event-stream.md) | [ ] | [ ] | [ ] | [ ] |
+| 2.1 | .NET 专属：升级 .NET 10 + 内置多态 | [0002-1](0002-1-dotnet10-json-polymorphism.md) | [ ] | [ ] | [ ] | [ ] |
 
 ### 薄弱点清单
 

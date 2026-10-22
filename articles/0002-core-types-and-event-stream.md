@@ -164,6 +164,8 @@ public override Content Read(ref Utf8JsonReader reader, Type typeToConvert, Json
 有一点比 Go 方便：converter 用 `[JsonConverter]` 挂在 `Content` 基类上之后，**任何** `List<Content>`、`IReadOnlyList<Content>` 字段都会自动用它。Go 的 `UnmarshalJSON` 只能挂在具体类型上，所以 pigo 需要专门定义 `type ContentList []Content`。C# 不需要这个类型。
 
 > **为什么不用 .NET 自带的 `[JsonPolymorphic]`？** .NET 8 的内置多态要求 `"type"` 必须是 JSON 对象的**第一个**属性。我们自己序列化时能保证，但大模型 API 返回的 JSON 不一定。自定义 converter 对属性顺序没有要求，报错信息也更清楚。
+>
+> **更新：** 在 [第 2.1 篇](0002-1-dotnet10-json-polymorphism.md) 里，项目升级到 .NET 10，改用了内置多态，自定义 converter 已删除。本节保留，作为对照学习材料。
 
 ### 4.4 踩坑：type 被写了两遍
 
@@ -462,7 +464,7 @@ Go 的 `encoding/json` 只能在具体类型上定义 `UnmarshalJSON`，接口�
 ## 11. 掌握标准
 
 - [ ] 能画出 Content / Message / AgentEvent 三个类型层次，并说出每个的判别字段
-- [ ] 能不看代码，写出 `ContentJsonConverter.Read` 的大致逻辑
+- [ ] 能不看代码，写出 `ContentJsonConverter.Read` 的大致逻辑（第 2.1 篇后它已被删除，但这个"偷看判别字段再分派"的思路仍要掌握）
 - [ ] 能解释 `TaskCompletionSource` 如何替代 Go 的 `sync.Once` + `resultCh`
 - [ ] 能解释 `EmitAsync` 里 `WaitToWriteAsync` 那一行存在的原因
 - [ ] 完成实验 1～3

@@ -4,7 +4,7 @@
 
 ## Introduction
 
-pi-net 是用 C#（.NET 8）重新实现的 pi agent harness。目标是把 pi（一套 TypeScript/Node.js 实现的、可自我扩展的编码 agent）的**设计思路和核心控制流严格复刻到 C#**，形成一个可单文件发布（self-contained / Native AOT）、无 Node 运行时依赖的编码 agent。实现上逐提交对照 Go 版复刻 pigo。
+pi-net 是用 C#（.NET 10 LTS）重新实现的 pi agent harness。目标是把 pi（一套 TypeScript/Node.js 实现的、可自我扩展的编码 agent）的**设计思路和核心控制流严格复刻到 C#**，形成一个可单文件发布（self-contained / Native AOT）、无 Node 运行时依赖的编码 agent。实现上逐提交对照 Go 版复刻 pigo。
 
 pi 本身是一个 monorepo，分为五层：`pi-ai`（多厂商 LLM 统一 API）、`pi-agent-core`（agent 运行时 / loop）、`pi-tui`（终端 UI）、`pi-coding-agent`（面向用户的 `pi` CLI）、`pi-orchestrator`（多 agent 编排）。pi-net 将逐层对标这套分层。
 
@@ -381,10 +381,10 @@ pi 本身是一个 monorepo，分为五层：`pi-ai`（多厂商 LLM 统一 API�
 
 ## Technical Considerations
 
-- 语言：C# 12 / .NET 8（`global.json` 锁定 SDK 主版本）。目标单文件发布、跨平台。
+- 语言：C# 14 / .NET 10 LTS（`global.json` 锁定 SDK 主版本）。.NET 11 正式发布后可评估升级（C# 15 联合类型）。目标单文件发布、跨平台。
 - JSON Schema 校验库候选：`JsonSchema.Net`（json-everything）、`NJsonSchema`。
 - TUI 库候选：`Spectre.Console`（渲染/Live 显示）、`Terminal.Gui`（全屏控件），选型时参考 zero 的交互设计。
-- 流式：`HttpClient` + SSE 解析（`HttpCompletionOption.ResponseHeadersRead` + 逐行读取，或 .NET 8 的 `System.Net.ServerSentEvents` 预览包），注意断流重连与超时（对标 pi 的 streaming resilience）。
+- 流式：`HttpClient` + SSE 解析（`HttpCompletionOption.ResponseHeadersRead` + 逐行读取，或 `System.Net.ServerSentEvents`），注意断流重连与超时（对标 pi 的 streaming resilience）。
 - 并发：工具并行执行用 `Task` + `Task.WhenAll`，结果按输入顺序返回；全程贯穿 `CancellationToken` 以支持取消。
 - 安全：密钥仅按 key 名引用，禁止写入日志；工具输出支持 secret redaction。
 - 目录约定：`PiNet.sln` 在仓库根目录，`src/PiNet.*`（各层类库与 CLI 入口）+ `tests/PiNet.*.Tests`（xUnit 测试）。

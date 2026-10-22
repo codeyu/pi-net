@@ -76,6 +76,7 @@
       <p><strong>Ambiguity:</strong> .NET 7+ 内置多态序列化也能按判别字段分派。</p>
       <p><strong>Choice:</strong> <code>ContentJsonConverter</code> / <code>MessageJsonConverter</code>：<code>JsonDocument.ParseValue</code> 读出对象，取判别字段，再 <code>Deserialize&lt;具体类型&gt;</code>。converter 挂在基类上，<code>List&lt;Content&gt;</code> 自动生效，不需要 Go 的 <code>ContentList</code>/<code>MessageList</code> 容器类型。</p>
       <p><strong>Rationale:</strong> .NET 8 的内置多态要求判别字段是 JSON 对象的第一个属性，provider 返回的 JSON 不保证这一点；自定义 converter 与 pigo 的 <code>decodeContent</code> 一一对应，"缺少判别字段""未知判别值"能给出明确报错。</p>
+      <p><strong>Update (pi-net 第 2.1 篇):</strong> 升级到 .NET 10 后改用内置多态 + <code>AgentJson.Options</code>（<code>AllowOutOfOrderMetadataProperties = true</code>），自定义 converter 已删除。</p>
     </div>
     <div class="item">
       <h3><span class="label label-design">Decision</span> 封闭层次用 private protected 构造函数</h3>

@@ -2,10 +2,11 @@
 // agent harness, a C# reimplementation of the pi agent loop.
 //
 // This file defines the Content model: a sealed hierarchy implemented by the
-// four content block kinds (text, thinking, toolCall, image). System.Text.Json
-// cannot dispatch to an abstract type unless told how, so ContentJsonConverter
-// peeks at the "type" field and decodes into the concrete record. Mirrors pi's
-// discriminated union (packages/ai/src/types.ts) as abstract record + switch.
+// four content block kinds (text, thinking, toolCall, image). System.Text.Json's
+// built-in polymorphism ([JsonPolymorphic] + [JsonDerivedType]) dispatches on the
+// "type" field; deserialize with AgentJson.Options so the field may appear at any
+// position. Mirrors pi's discriminated union (packages/ai/src/types.ts) as
+// abstract record + switch.
 
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -18,14 +19,19 @@ namespace PiNet.Agent;
 /// The hierarchy is sealed via the private protected constructor, so no type
 /// outside this assembly can derive from it.
 /// </summary>
-[JsonConverter(typeof(ContentJsonConverter))]
+[JsonPolymorphic(TypeDiscriminatorPropertyName = "type")]
+[JsonDerivedType(typeof(TextContent), ContentTypes.Text)]
+[JsonDerivedType(typeof(ThinkingContent), ContentTypes.Thinking)]
+[JsonDerivedType(typeof(ToolCallContent), ContentTypes.ToolCall)]
+[JsonDerivedType(typeof(ImageContent), ContentTypes.Image)]
 public abstract record Content
 {
     private protected Content() { }
 
     /// <summary>The "type" discriminant, matching pi's wire format.</summary>
-    // Ignored here and re-declared on each override: System.Text.Json treats the
-    // base declaration and the override as two separate properties.
+    // Not serialized: the serializer writes the discriminant itself from the
+    // [JsonDerivedType] attributes above. Each override must be [JsonIgnore]d too,
+    // because System.Text.Json treats base declaration and override separately.
     [JsonIgnore]
     public abstract string Type { get; }
 }
@@ -42,7 +48,7 @@ public static class ContentTypes
 /// <summary>TextContent is a plain text block.</summary>
 public sealed record TextContent([property: JsonPropertyName("text")] string Text) : Content
 {
-    [JsonPropertyName("type"), JsonPropertyOrder(-1)]
+    [JsonIgnore]
     public override string Type => ContentTypes.Text;
 
     [JsonPropertyName("textSignature"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -52,7 +58,7 @@ public sealed record TextContent([property: JsonPropertyName("text")] string Tex
 /// <summary>ThinkingContent is a reasoning/thinking block. Never folded into text.</summary>
 public sealed record ThinkingContent([property: JsonPropertyName("thinking")] string Thinking) : Content
 {
-    [JsonPropertyName("type"), JsonPropertyOrder(-1)]
+    [JsonIgnore]
     public override string Type => ContentTypes.Thinking;
 
     [JsonPropertyName("thinkingSignature"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -71,7 +77,7 @@ public sealed record ToolCallContent(
     [property: JsonPropertyName("name")] string Name,
     [property: JsonPropertyName("arguments")] JsonElement Arguments) : Content
 {
-    [JsonPropertyName("type"), JsonPropertyOrder(-1)]
+    [JsonIgnore]
     public override string Type => ContentTypes.ToolCall;
 
     [JsonPropertyName("thoughtSignature"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -83,47 +89,6 @@ public sealed record ImageContent(
     [property: JsonPropertyName("data")] string Data,
     [property: JsonPropertyName("mimeType")] string MimeType) : Content
 {
-    [JsonPropertyName("type"), JsonPropertyOrder(-1)]
+    [JsonIgnore]
     public override string Type => ContentTypes.Image;
-}
-
-/// <summary>
-/// ContentJsonConverter peeks at the "type" field of a JSON object and decodes
-/// it into the matching concrete Content record. This is the single dispatch
-/// point used by every container that holds Content (messages, tool results,
-/// session entries, provider parsing). Because the converter is attached to
-/// the Content base type, any List&lt;Content&gt; decodes correctly without a
-/// dedicated list type (Go needs ContentList for that).
-/// </summary>
-public sealed class ContentJsonConverter : JsonConverter<Content>
-{
-    public override Content Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
-    {
-        using var doc = JsonDocument.ParseValue(ref reader);
-        var root = doc.RootElement;
-        if (root.ValueKind != JsonValueKind.Object)
-        {
-            throw new JsonException($"content: expected object, got {root.ValueKind}");
-        }
-
-        var type = root.TryGetProperty("type", out var t) && t.ValueKind == JsonValueKind.String
-            ? t.GetString()
-            : null;
-
-        return type switch
-        {
-            ContentTypes.Text => root.Deserialize<TextContent>(options)!,
-            ContentTypes.Thinking => root.Deserialize<ThinkingContent>(options)!,
-            ContentTypes.ToolCall => root.Deserialize<ToolCallContent>(options)!,
-            ContentTypes.Image => root.Deserialize<ImageContent>(options)!,
-            null or "" => throw new JsonException("content: missing type discriminant"),
-            _ => throw new JsonException($"content: unknown type \"{type}\""),
-        };
-    }
-
-    public override void Write(Utf8JsonWriter writer, Content value, JsonSerializerOptions options)
-    {
-        // Serialize as the runtime type so the derived fields are written.
-        JsonSerializer.Serialize(writer, value, value.GetType(), options);
-    }
 }

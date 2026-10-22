@@ -1,4 +1,3 @@
-using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace PiNet.Agent;
@@ -19,14 +18,18 @@ public static class Roles
 /// messages. This deliberately replaces pi's declaration merging, which has no
 /// C# equivalent.
 /// </summary>
-[JsonConverter(typeof(MessageJsonConverter))]
+[JsonPolymorphic(TypeDiscriminatorPropertyName = "role")]
+[JsonDerivedType(typeof(UserMessage), Roles.User)]
+[JsonDerivedType(typeof(AssistantMessage), Roles.Assistant)]
+[JsonDerivedType(typeof(ToolResultMessage), Roles.ToolResult)]
 public abstract record Message
 {
     private protected Message() { }
 
     /// <summary>The discriminant ("user" | "assistant" | "toolResult").</summary>
-    // Ignored here and re-declared on each override: System.Text.Json treats the
-    // base declaration and the override as two separate properties.
+    // Not serialized: the serializer writes the discriminant itself from the
+    // [JsonDerivedType] attributes above. Each override must be [JsonIgnore]d too,
+    // because System.Text.Json treats base declaration and override separately.
     [JsonIgnore]
     public abstract string Role { get; }
 }
@@ -42,7 +45,7 @@ public sealed record Usage(
 /// </summary>
 public sealed record UserMessage([property: JsonPropertyName("content")] IReadOnlyList<Content> Content) : Message
 {
-    [JsonPropertyName("role"), JsonPropertyOrder(-1)]
+    [JsonIgnore]
     public override string Role => Roles.User;
 
     [JsonPropertyName("timestamp")]
@@ -55,7 +58,7 @@ public sealed record UserMessage([property: JsonPropertyName("content")] IReadOn
 /// </summary>
 public sealed record AssistantMessage([property: JsonPropertyName("content")] IReadOnlyList<Content> Content) : Message
 {
-    [JsonPropertyName("role"), JsonPropertyOrder(-1)]
+    [JsonIgnore]
     public override string Role => Roles.Assistant;
 
     [JsonPropertyName("api"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -100,7 +103,7 @@ public sealed record ToolResultMessage(
     [property: JsonPropertyName("toolName")] string ToolName,
     [property: JsonPropertyName("content")] IReadOnlyList<Content> Content) : Message
 {
-    [JsonPropertyName("role"), JsonPropertyOrder(-1)]
+    [JsonIgnore]
     public override string Role => Roles.ToolResult;
 
     [JsonPropertyName("details"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -121,39 +124,4 @@ public static class StopReasons
     public const string Length = "length";
     public const string Error = "error";
     public const string Aborted = "aborted";
-}
-
-/// <summary>
-/// MessageJsonConverter peeks at the "role" field and decodes into the matching
-/// concrete message record. Used by AgentContext and session persistence.
-/// </summary>
-public sealed class MessageJsonConverter : JsonConverter<Message>
-{
-    public override Message Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
-    {
-        using var doc = JsonDocument.ParseValue(ref reader);
-        var root = doc.RootElement;
-        if (root.ValueKind != JsonValueKind.Object)
-        {
-            throw new JsonException($"message: expected object, got {root.ValueKind}");
-        }
-
-        var role = root.TryGetProperty("role", out var r) && r.ValueKind == JsonValueKind.String
-            ? r.GetString()
-            : null;
-
-        return role switch
-        {
-            Roles.User => root.Deserialize<UserMessage>(options)!,
-            Roles.Assistant => root.Deserialize<AssistantMessage>(options)!,
-            Roles.ToolResult => root.Deserialize<ToolResultMessage>(options)!,
-            null or "" => throw new JsonException("missing role discriminant"),
-            _ => throw new JsonException($"unknown role \"{role}\""),
-        };
-    }
-
-    public override void Write(Utf8JsonWriter writer, Message value, JsonSerializerOptions options)
-    {
-        JsonSerializer.Serialize(writer, value, value.GetType(), options);
-    }
 }
