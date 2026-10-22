@@ -1,0 +1,101 @@
+namespace PiNet.Agent;
+
+/// <summary>
+/// AgentEvent is the sealed base implemented by every event the loop emits.
+/// Consumers dispatch with a type switch, consistent with Content. pi-net covers
+/// all 10 of pi's event types (PRD FR-24).
+/// </summary>
+public abstract record AgentEvent
+{
+    private protected AgentEvent() { }
+
+    /// <summary>
+    /// EventType returns the discriminant string, useful for logging and for
+    /// serialising events to the stream-json/stdio protocol (US-020).
+    /// </summary>
+    public abstract string EventType { get; }
+}
+
+/// <summary>Event type discriminants.</summary>
+public static class EventTypes
+{
+    public const string AgentStart = "agent_start";
+    public const string AgentEnd = "agent_end";
+    public const string TurnStart = "turn_start";
+    public const string TurnEnd = "turn_end";
+    public const string MessageStart = "message_start";
+    public const string MessageUpdate = "message_update";
+    public const string MessageEnd = "message_end";
+    public const string ToolExecutionStart = "tool_execution_start";
+    public const string ToolExecutionUpdate = "tool_execution_update";
+    public const string ToolExecutionEnd = "tool_execution_end";
+}
+
+/// <summary>AgentStartEvent is emitted once when a loop run begins.</summary>
+public sealed record AgentStartEvent : AgentEvent
+{
+    public override string EventType => EventTypes.AgentStart;
+}
+
+/// <summary>
+/// AgentEndEvent is emitted once when a loop run ends, carrying the messages
+/// newly produced during this run (the EventStream result).
+/// </summary>
+public sealed record AgentEndEvent(IReadOnlyList<AgentMessage> Messages) : AgentEvent
+{
+    public override string EventType => EventTypes.AgentEnd;
+}
+
+/// <summary>TurnStartEvent marks the start of a turn (a single assistant response cycle).</summary>
+public sealed record TurnStartEvent : AgentEvent
+{
+    public override string EventType => EventTypes.TurnStart;
+}
+
+/// <summary>
+/// TurnEndEvent marks the end of a turn, with the assistant message and any tool
+/// results produced during it.
+/// </summary>
+public sealed record TurnEndEvent(AssistantMessage Message, IReadOnlyList<ToolResultMessage> ToolResults) : AgentEvent
+{
+    public override string EventType => EventTypes.TurnEnd;
+}
+
+/// <summary>MessageStartEvent is emitted when a message begins streaming.</summary>
+public sealed record MessageStartEvent(AgentMessage? Message) : AgentEvent
+{
+    public override string EventType => EventTypes.MessageStart;
+}
+
+/// <summary>
+/// MessageUpdateEvent is emitted for each streaming delta, carrying the current
+/// partial message and the raw provider-level event that produced it.
+/// </summary>
+public sealed record MessageUpdateEvent(AgentMessage? Message, object? AssistantMessageEvent) : AgentEvent
+{
+    public override string EventType => EventTypes.MessageUpdate;
+}
+
+/// <summary>MessageEndEvent is emitted when a message finishes streaming.</summary>
+public sealed record MessageEndEvent(AgentMessage? Message) : AgentEvent
+{
+    public override string EventType => EventTypes.MessageEnd;
+}
+
+/// <summary>ToolExecutionStartEvent is emitted before a tool runs.</summary>
+public sealed record ToolExecutionStartEvent(string ToolCallId, string ToolName, object? Args) : AgentEvent
+{
+    public override string EventType => EventTypes.ToolExecutionStart;
+}
+
+/// <summary>ToolExecutionUpdateEvent carries a partial result during tool execution.</summary>
+public sealed record ToolExecutionUpdateEvent(string ToolCallId, string ToolName, AgentToolResult PartialResult) : AgentEvent
+{
+    public override string EventType => EventTypes.ToolExecutionUpdate;
+}
+
+/// <summary>ToolExecutionEndEvent is emitted when a tool finishes.</summary>
+public sealed record ToolExecutionEndEvent(string ToolCallId, string ToolName, AgentToolResult Result, bool IsError) : AgentEvent
+{
+    public override string EventType => EventTypes.ToolExecutionEnd;
+}

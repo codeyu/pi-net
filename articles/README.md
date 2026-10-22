@@ -5,3 +5,4 @@
 | # | pigo 提交 | 主题 | 文章 |
 |---|-----------|------|------|
 | 1 | `ddc802e` | Initial commit：仓库骨架 | [0001-initial-commit.md](0001-initial-commit.md) |
+| 2 | `484a774` | 核心类型基座与 EventStream | [0002-core-types-and-event-stream.md](0002-core-types-and-event-stream.md) |

@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Implementation Notes — pi-net 第 2 篇（对应 pigo #18）</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: #FAF9F6;
+      color: #1a1a1a;
+      padding: 2.5rem 2rem;
+      line-height: 1.7;
+    }
+    .container { max-width: 800px; margin: 0 auto; }
+    h1 { font-size: 1.375rem; font-weight: 700; margin-bottom: 0.25rem; }
+    .meta { color: #8B8680; font-size: 0.8125rem; margin-bottom: 2rem; }
+    h2 {
+      font-size: 1rem;
+      font-weight: 600;
+      margin-top: 2rem;
+      margin-bottom: 0.75rem;
+      padding-bottom: 0.375rem;
+      border-bottom: 1px solid #E8E4DE;
+      display: flex; align-items: center; gap: 0.5rem;
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+    .dot.design { background: #5B8A72; }
+    .dot.deviation { background: #D97757; }
+    .dot.tradeoff { background: #4A6FA5; }
+    .dot.question { background: #D4A843; }
+    .item {
+      background: #FFFFFF;
+      border: 1px solid #E8E4DE;
+      border-radius: 8px;
+      padding: 1rem 1.25rem;
+      margin-bottom: 0.75rem;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.03);
+    }
+    .item h3 { font-size: 0.875rem; font-weight: 600; margin-bottom: 0.375rem; }
+    .item p { font-size: 0.8125rem; color: #4A4540; margin-bottom: 0.375rem; }
+    .label {
+      display: inline-block; font-size: 0.6875rem; font-weight: 500;
+      padding: 0.125rem 0.5rem; border-radius: 4px; margin-right: 0.375rem;
+    }
+    .label-design { background: #F5F8F6; color: #5B8A72; border: 1px solid #5B8A72; }
+    .label-deviation { background: #FFF5F0; color: #D97757; border: 1px solid #D97757; }
+    .label-tradeoff { background: #F0F4F8; color: #4A6FA5; border: 1px solid #4A6FA5; }
+    .label-question { background: #FDF8F0; color: #D4A843; border: 1px solid #D4A843; }
+    .none { color: #B0AAA4; font-style: italic; font-size: 0.8125rem; }
+    code { background: #F0EEE9; padding: 0.05rem 0.3rem; border-radius: 3px; font-size: 0.78rem; }
+    .footer { text-align: center; margin-top: 2.5rem; color: #B0AAA4; font-size: 0.6875rem; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Implementation Notes</h1>
+    <p class="meta">pi-net 第 2 篇 &mdash; 对应 pigo <code>484a774</code> / Issue <a href="https://github.com/smallnest/pigo/issues/18">#18</a> EventStream 事件流机制（US-002）+ 核心类型基座（US-001） &mdash; 2026-10-23</p>
+    <p class="meta">结构仿照 pigo 的 <code>docs/issue#0018.html</code>（MIT, &copy; smallnest），内容是 C# 实现中的决策。文件名去掉了 <code>#</code>，因为它在 URL 里会被当成锚点。</p>
+
+    <h2><span class="dot design"></span> Design Decisions</h2>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> 用 TaskCompletionSource&lt;R&gt; 兑现结果</h3>
+      <p><strong>Go 做法:</strong> <code>sync.Once</code> + <code>close(resultCh)</code> + <code>result</code>/<code>resultErr</code> 字段，<code>Result(ctx)</code> 返回 <code>(R, error)</code>。</p>
+      <p><strong>Choice:</strong> 一个 <code>TaskCompletionSource&lt;R&gt;</code>：<code>SetResult</code> &rarr; <code>TrySetResult</code>，<code>SetError</code> 与 <code>Close</code> 兜底 &rarr; <code>TrySetException</code>；<code>ResultAsync(ct)</code> = <code>_result.Task.WaitAsync(ct)</code>。</p>
+      <p><strong>Rationale:</strong> <code>Try*</code> 系列天然"先到先得、之后 no-op"，一个类型就覆盖了 Once、就绪信号和结果存储三件事。创建时带 <code>RunContinuationsAsynchronously</code>，避免 await 的后续代码在生产者线程上同步执行。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> 错误用异常表达，而不是 (R, error)</h3>
+      <p><strong>Choice:</strong> <code>EmitAsync</code> 取消时抛 <code>OperationCanceledException</code>；<code>ResultAsync</code> 在 SetError 后重新抛出原异常实例；未兑现关闭抛 <code>EventStreamIncompleteException</code>（对应 Go 的 <code>ErrStreamIncomplete</code>）。</p>
+      <p><strong>Rationale:</strong> 这是 .NET 惯例；<code>await</code> 一个失败的 Task 会抛出 TCS 里存的那个异常实例，所以测试里可以用 <code>Assert.Same</code> 校验"第一个结果胜出"。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> 自定义 JsonConverter 按 type / role 分派，而不用 [JsonPolymorphic]</h3>
+      <p><strong>Ambiguity:</strong> .NET 7+ 内置多态序列化也能按判别字段分派。</p>
+      <p><strong>Choice:</strong> <code>ContentJsonConverter</code> / <code>MessageJsonConverter</code>：<code>JsonDocument.ParseValue</code> 读出对象，取判别字段，再 <code>Deserialize&lt;具体类型&gt;</code>。converter 挂在基类上，<code>List&lt;Content&gt;</code> 自动生效，不需要 Go 的 <code>ContentList</code>/<code>MessageList</code> 容器类型。</p>
+      <p><strong>Rationale:</strong> .NET 8 的内置多态要求判别字段是 JSON 对象的第一个属性，provider 返回的 JSON 不保证这一点；自定义 converter 与 pigo 的 <code>decodeContent</code> 一一对应，"缺少判别字段""未知判别值"能给出明确报错。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> 封闭层次用 private protected 构造函数</h3>
+      <p><strong>Go 做法:</strong> 接口里放一个未导出方法 <code>isContent()</code>，包外无法实现。</p>
+      <p><strong>Choice:</strong> <code>abstract record Content { private protected Content() {} }</code>，派生类全部 <code>sealed</code>。程序集外无法派生。</p>
+    </div>
+
+    <h2><span class="dot deviation"></span> Deviations</h2>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> buffer=0 用"容量 1 + 等槽位空出"模拟</h3>
+      <p><strong>Spec:</strong> Go 的无缓冲 channel：发送方阻塞到接收方取走为止；ctx 取消时事件被丢弃。</p>
+      <p><strong>Implemented:</strong> <code>Channel.CreateBounded</code> 的容量最小为 1，所以 buffer=0 时用容量 1，<code>WriteAsync</code> 之后再 <code>await WaitToWriteAsync()</code>，等到槽位空出（即消费者已取走）才返回。</p>
+      <p><strong>Why / 代价:</strong> 保留了"emit 阻塞到被消费"的背压语义，Cancellation 测试与 Go 一致。代价是：在等待阶段取消时，事件已经进了缓冲区，消费者之后仍可能读到它，而 Go 会丢弃。当前只有单生产者，影响可接受。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 多一个 WireFormat 测试</h3>
+      <p><strong>Spec:</strong> pigo 只有往返（round-trip）测试。</p>
+      <p><strong>Implemented:</strong> 额外断言序列化出的 JSON 字符串。实现时发现基类 <code>abstract string Type</code> 和派生类 override 被 STJ 当成两个属性，JSON 里同时出现 <code>"type"</code> 和 <code>"Type"</code>。往返测试发现不了（多余字段反序列化时被忽略）。修复：基类属性 <code>[JsonIgnore]</code>，<code>[JsonPropertyName]</code> 标在每个 override 上。</p>
+    </div>
+
+    <h2><span class="dot tradeoff"></span> Tradeoffs</h2>
+    <div class="item">
+      <h3><span class="label label-tradeoff">Tradeoff</span> 结果不走事件 channel</h3>
+      <p><strong>Alternatives:</strong> (A) 把最终结果作为最后一个事件推入 channel；(B) 独立的 TaskCompletionSource。</p>
+      <p><strong>Winner:</strong> B，与 pigo 相同。消费者提前停止 <code>await foreach</code> 也能拿到结果，T&ne;R 时也不用共用 channel。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-tradeoff">Tradeoff</span> 三态字段：可空类型为主，Optional&lt;T&gt; 为辅</h3>
+      <p><strong>Alternatives:</strong> 全部用 <code>Optional&lt;T&gt;</code>（统一），或全部用可空类型（简单）。</p>
+      <p><strong>Winner:</strong> <code>bool?</code>、<code>ThinkingLevel?</code>、<code>IReadOnlyList&lt;Content&gt;?</code> 用可空类型；只有本身可为 null 的 <code>Details</code>（<code>object?</code>）用 <code>Optional&lt;object?&gt;</code>。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-tradeoff">Tradeoff</span> ThinkingLevel 用 enum 而不是字符串常量</h3>
+      <p><strong>Alternatives:</strong> Go 是 <code>type ThinkingLevel string</code> + 常量，可以装任意字符串。</p>
+      <p><strong>Winner:</strong> C# <code>enum</code>，编译期就能挡住拼错的值。代价：序列化成 <code>"xhigh"</code> 这类小写字符串时需要配置命名策略，留到真正需要序列化时处理。</p>
+    </div>
+
+    <h2><span class="dot question"></span> Open Questions</h2>
+    <div class="item">
+      <h3><span class="label label-question">Question</span> "listener settle 才算 run 结束" 语义暂简化</h3>
+      <p><strong>Assumption:</strong> 与 pigo 相同，首版把"channel 完成即结束"作为终点。</p>
+      <p><strong>Verify:</strong> 后续 runLoop 接入时确认是否需要 listener 完成信号。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-question">Question</span> AgentMessage 别名跨项目不可见</h3>
+      <p><strong>Assumption:</strong> csproj 的 <code>&lt;Using Alias="AgentMessage" /&gt;</code> 只在声明它的项目内生效，测试项目单独声明了一次。</p>
+      <p><strong>Verify:</strong> 以后项目变多时，考虑放进 <code>Directory.Build.props</code> 统一声明。</p>
+    </div>
+
+    <p class="footer">pi-net implementation notes</p>
+  </div>
+</body>
+</html>
