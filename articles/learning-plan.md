@@ -1,0 +1,78 @@
+# pi-net 学习计划
+
+目标：跟着 pigo 的 376 个提交，用 C#（.NET 8）一比一复刻 pi Agent。复刻完成后，你能从零讲清楚一个编码 Agent 的每一层：Agent 循环、工具、Provider、会话、上下文压缩，以及扩展机制。
+
+## 一、每个提交的学习流程
+
+每个 pigo 提交对应 pi-net 的一个提交和一篇文章。按下面 6 步走：
+
+| 步骤 | 做什么 | 产出 |
+|------|--------|------|
+| 1. 看原版 | `git -C C:/github/pigo show <hash>`，先读提交信息，再读 diff | 用自己的话写一句"这个提交解决了什么问题" |
+| 2. 读文章 | 读 `articles/NNNN-*.md` | 标出不懂的地方 |
+| 3. 读 C# 代码 | 对照文章读 pi-net 的改动：`git show` 当前提交 | 能指出 Go 和 C# 实现不同的地方 |
+| 4. 动手 | 完成文章里的实验或练习；最好合上文章，自己重写一遍核心类 | 能跑通的代码 |
+| 5. 自测 | 先做文章末尾的自测题，再让 Claude 提问 | 回答记录 |
+| 6. 对照掌握标准 | 逐条打勾，没打勾的回到第 3 步 | 进入下一个提交 |
+
+和 Claude 的配合方式：
+
+- **"开始第 N 篇"**：Claude 复刻 pigo 第 N 个提交、写文章。
+- **"考我第 N 篇"**：Claude 出 3～5 道题（概念题 + 读代码题 + 改代码题），逐题批改。
+- **"我卡在 X"**：Claude 只给提示，不直接给答案，除非你要求。
+- 答错的知识点记进下面的"薄弱点清单"，后面的提考查会回头复习。
+
+## 二、阶段划分
+
+提交编号就是 pigo `git log --reverse` 的序号。"建议节奏"按每天 1～1.5 小时估算，可以按自己的时间调整。
+
+| 阶段 | 提交 | 主题 | 核心 .NET 知识 | 建议节奏 |
+|------|------|------|----------------|----------|
+| 0 起步 | 1 | 仓库骨架 | git、.gitignore、SDK | 0.5 天 |
+| 1 Agent 核心抽象 | 2～5, 7 | EventStream、工具注册表与 JSON Schema、流式回填、工具三阶段执行、并行/串行批处理 | `record`、`System.Text.Json` 多态、`Channel<T>`、`IAsyncEnumerable`、`CancellationToken`、`Task.WhenAll`、xUnit | 每个提交 2 天 |
+| 2 Provider 层 | 6, 8～11, 19～22 | 统一 Provider 接口、SSE 传输与重试、thinking 归一化、模型注册表、API Key/OAuth、Anthropic/OpenAI/Gemini 解码器 | `HttpClient`、`IHttpClientFactory`、SSE 流解析、Polly 式重试、超时看门狗 | 每个提交 2 天 |
+| 3 内置工具 | 12～17 | read / write / edit / bash / grep·find·ls / 沙箱与密钥脱敏 | `System.IO`、`Process`、diff 算法、`.gitignore` 匹配、正则 | 每个提交 1.5 天 |
+| 4 跑起来 | 18, 23～29 | 两层 Agent 循环、faux provider 集成测试、CLI 无头模式、系统提示词、分层配置、TUI、会话持久化、子 Agent | `System.CommandLine`、`Microsoft.Extensions.Configuration`、Spectre.Console、JSONL | 每个提交 2 天 |
+| **里程碑 A** | — | **pi-net 能在命令行里读写文件、调用大模型完成一个小任务** | — | 复盘 1 天 |
+| 5 分层重构 | 30～36 | 拆包、消除循环依赖 | 多项目解决方案、`internal`/`InternalsVisibleTo`、依赖方向 | 每个提交 1 天 |
+| 6 交互体验 | 37～60 | 主题、CJK 输入、滚动、Markdown 渲染、斜杠命令、REPL | 终端渲染、宽字符 | 每个提交 0.5～1 天 |
+| 7 高级能力 | 61～92 | JSON-RPC、上下文压缩、会话树、图像输入、todo/webfetch、插件、项目信任、包管理 | `StreamJsonRpc` 思路、token 估算、子进程通信 | 每个提交 1～2 天 |
+| **里程碑 B** | — | **会话可续跑、可压缩、可扩展** | — | 复盘 1 天 |
+| 8 工程化 | 93～300 | Provider 注册表、harness 工程、Hooks、prompt 模板、CLI 重构、全屏 TUI、远程控制、子 Agent 编排、自更新 | 按提交展开 | 按提交展开 |
+| 9 记忆与扩展 | 301～376 | 持久记忆（SQLite FTS5）、dream 整理、Responses API、SDK 包、各种新 provider | `Microsoft.Data.Sqlite`、BM25 | 按提交展开 |
+
+### 关于纯文档 / 网站 / 电子书提交
+
+pigo 有不少提交只改文档（如 112～135 写电子书，314～329 建网站）。为保持一比一：
+
+- 纯文档提交：pi-net 做对应的文档改动，文章写成"短篇"，只讲它为什么重要；
+- 发布、CI 类提交（94～96：goreleaser、GitHub Action、安装脚本）：换成 .NET 的等价物（`dotnet publish`、GitHub Actions、安装脚本）。
+
+## 三、Go → C# 概念速查（随学习持续补充）
+
+| Go | C# / .NET | 首次出现 |
+|----|-----------|---------|
+| `go.mod` | `.sln` + `.csproj` | 第 2 篇 |
+| sealed interface | `abstract record` + `sealed record` | 第 2 篇 |
+| `UnmarshalJSON` 判别式分派 | `[JsonPolymorphic]` / 自定义 `JsonConverter` | 第 2 篇 |
+| `chan T` / `range ch` | `Channel<T>` / `await foreach` | 第 2 篇 |
+| `context.Context` | `CancellationToken` | 第 2 篇 |
+| `sync.Once` | `Interlocked` / `Lazy<T>` | 第 2 篇 |
+| goroutine + `sync.WaitGroup` | `Task.Run` + `Task.WhenAll` | 第 7 篇 |
+| `error` 返回值 | 异常 或 `Result<T>` 风格 | 第 6 篇 |
+| `os/exec` | `System.Diagnostics.Process` | 第 15 篇 |
+| `go test` + table-driven | xUnit `[Theory]` + `[InlineData]` | 第 2 篇 |
+
+## 四、进度与薄弱点
+
+### 进度
+
+| # | pigo 提交 | 文章 | 读代码 | 实验 | 自测 | 掌握 |
+|---|-----------|------|--------|------|------|------|
+| 1 | `ddc802e` Initial commit | [0001](0001-initial-commit.md) | — | [ ] | [ ] | [ ] |
+
+### 薄弱点清单
+
+（答错或卡住的知识点记在这里，复习时优先考查）
+
+- 暂无
