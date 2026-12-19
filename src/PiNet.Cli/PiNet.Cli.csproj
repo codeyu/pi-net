@@ -8,7 +8,24 @@
     <!-- The command is `pinet` (Go: cmd/pigo builds `pigo`). -->
     <AssemblyName>pinet</AssemblyName>
     <RootNamespace>PiNet.Cli</RootNamespace>
+
+    <!-- .NET global/local tool packaging (`dotnet tool install -g PiNet.Cli`). -->
+    <PackAsTool>true</PackAsTool>
+    <ToolCommandName>pinet</ToolCommandName>
+    <PackageId>PiNet.Cli</PackageId>
+    <Version>0.1.0</Version>
+    <Authors>codeyu</Authors>
+    <Description>C# (.NET) CLI and interactive TUI for the pi-net coding agent.</Description>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageProjectUrl>https://github.com/codeyu/pi-net</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/codeyu/pi-net.git</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
   </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="..\..\README.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
 
   <ItemGroup>
     <InternalsVisibleTo Include="PiNet.Agent.Tests" />
@@ -16,6 +33,10 @@
 
   <ItemGroup>
     <ProjectReference Include="..\PiNet.Agent\PiNet.Agent.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Tuinet" Version="0.1.0" />
   </ItemGroup>
 
 </Project>

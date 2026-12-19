@@ -1,0 +1,237 @@
+// TuiApp wraps the pure TuiState in a Tuinet IApp and bridges the agent loop
+// into the UI thread (Go: internal/tui/model.go).
+//
+// The bridge: when a run starts, a background task drains the loop's event
+// stream and posts each event, tagged with the run's id, through the injected
+// post callback (Terminal.Post in production). Handle receives those as
+// AgentEventMessage / RunDoneMessage and folds them through TuiState, which
+// drops any tagged with a stale runId. All state changes stay on the UI thread
+// while the loop runs concurrently.
+
+using PiNet.Agent;
+using Tuinet;
+using Tuinet.Widgets;
+
+namespace PiNet.Cli.Tui;
+
+/// <summary>
+/// RunFn starts an agent run for prompt and returns its event stream plus a
+/// source the TUI cancels on Ctrl+C. steering is consulted by the loop between
+/// turns and returns (and clears) the queued steering text. Injected so the app
+/// is testable without a real provider.
+/// </summary>
+internal delegate (EventStream<AgentEvent, IReadOnlyList<Message>> Stream, CancellationTokenSource Cancel) RunFn(
+    string prompt, Func<IReadOnlyList<string>> steering);
+
+/// <summary>AgentEventMessage carries one loop event to the UI thread, tagged with its run.</summary>
+internal sealed record AgentEventMessage(int RunId, AgentEvent Event);
+
+/// <summary>RunDoneMessage signals that a run finished, tagged with its run.</summary>
+internal sealed record RunDoneMessage(int RunId, Exception? Error);
+
+/// <summary>TuiApp is the interactive UI: a transcript above, an input line and a hint below.</summary>
+internal sealed class TuiApp(RunFn run, Action<object> post) : IApp
+{
+    private static readonly Style UserStyle = new(Color.Cyan, default, Attr.Bold);
+    private static readonly Style DimStyle = new(Color.BrightBlack, default, default);
+    private static readonly Style ToolStyle = new(Color.Yellow, default, default);
+
+    // Not readonly: Tuinet's Render takes widget state by ref.
+    private TextInputState _input = new("", null);
+    private ParagraphState _paragraph = new();
+    private CancellationTokenSource? _cancel;
+
+    /// <summary>The state, exposed for tests.</summary>
+    public TuiState State { get; } = new();
+
+    /// <summary>The background drain of the current run, exposed so tests can await it.</summary>
+    public Task Drain { get; private set; } = Task.CompletedTask;
+
+    /// <summary>Handle applies one event; returning false quits.</summary>
+    public bool Handle(Event ev, long nowMs)
+    {
+        switch (ev.Kind)
+        {
+            case EventKind.Message when ev.Message is AgentEventMessage message:
+                State.ApplyEvent(message.RunId, message.Event);
+                return true;
+            case EventKind.Message when ev.Message is RunDoneMessage done:
+                if (State.FinishRun(done.RunId, done.Error))
+                {
+                    _cancel?.Dispose();
+                    _cancel = null;
+                }
+                return true;
+            case EventKind.Paste:
+                State.DisarmCtrlC();
+                _input.Insert((ev.Paste ?? "").Replace("\r\n", " ").Replace('\n', ' '));
+                return true;
+            case EventKind.Key:
+                return HandleKey(ev.Key);
+            default:
+                return true;
+        }
+    }
+
+    private bool HandleKey(KeyEvent key)
+    {
+        if (key.IsCtrl('c'))
+        {
+            switch (State.PressCtrlC())
+            {
+                case CtrlCAction.Interrupt:
+                    _cancel?.Cancel();
+                    return true;
+                case CtrlCAction.Quit:
+                    return false;
+                default:
+                    return true;
+            }
+        }
+        if (key.Is(KeyCode.Enter, Modifiers.None))
+        {
+            var text = _input.Text;
+            _input.Clear();
+            if (State.Submit(text, out var prompt))
+            {
+                StartRun(prompt);
+            }
+            return true;
+        }
+        // Everything else edits the input line: typing (CJK included), cursor
+        // keys, Backspace, Ctrl+W… (pigo's first version appended single-byte
+        // keys only; it adopted a text-input widget later, in #90).
+        State.DisarmCtrlC();
+        _input.Handle(key);
+        return true;
+    }
+
+    // StartRun launches the run and drains its stream on a background task. The
+    // stream is unbuffered, so it must be read to the end — the producer would
+    // otherwise block forever.
+    private void StartRun(string prompt)
+    {
+        var runId = State.RunId;
+        var (stream, cancel) = run(prompt, State.DrainSteering);
+        _cancel = cancel;
+        Drain = Task.Run(async () =>
+        {
+            Exception? error = null;
+            try
+            {
+                await foreach (var ev in stream.Events(CancellationToken.None))
+                {
+                    post(new AgentEventMessage(runId, ev));
+                }
+                await stream.ResultAsync(CancellationToken.None);
+            }
+            catch (Exception e)
+            {
+                error = e;
+            }
+            post(new RunDoneMessage(runId, error));
+        });
+    }
+
+    /// <summary>Render draws the transcript (its tail, so the newest line is always visible), then the input.</summary>
+    public void Render(CellBuffer frame, long nowMs)
+    {
+        var area = frame.Area;
+        if (area.Height < 3)
+        {
+            return;
+        }
+        var transcriptArea = new Rect(area.X, area.Y, area.Width, area.Height - 2);
+        var hintRow = area.Y + area.Height - 2;
+        var inputRow = area.Y + area.Height - 1;
+
+        var text = TranscriptText(State.Transcript);
+        var lines = _paragraph.LineCount(text, transcriptArea.Width, TextWrap.Word);
+        new Paragraph(text, default)
+        {
+            Wrap = TextWrap.Word,
+            Scroll = Math.Max(0, lines - transcriptArea.Height),
+        }.Render(transcriptArea, frame, ref _paragraph);
+        HighlightPrefixes(frame, transcriptArea);
+
+        frame.SetString(area.X, hintRow, Hint(State), DimStyle, area.Width, default);
+        frame.SetString(area.X, inputRow, "> ", UserStyle, area.Width, default);
+        new TextInput { Focused = true }.Render(new Rect(area.X + 2, inputRow, Math.Max(0, area.Width - 2), 1), frame, ref _input);
+    }
+
+    public bool IsAnimating(long nowMs) => false;
+
+    public long NextDueMs(long nowMs) => long.MaxValue;
+
+    internal static string Hint(TuiState state) =>
+        state.Running ? "… running — type to steer, Ctrl+C to interrupt"
+        : state.CtrlCArmed ? "press Ctrl+C again to quit"
+        : "Enter to send · Ctrl+C twice to quit";
+
+    /// <summary>TranscriptText renders every entry with its role prefix, one per line.</summary>
+    internal static string TranscriptText(IReadOnlyList<TranscriptEntry> transcript) =>
+        string.Join("\n", transcript.Select(RenderEntry));
+
+    /// <summary>RenderEntry formats one entry with a role prefix (Go: renderEntry).</summary>
+    internal static string RenderEntry(TranscriptEntry entry) => entry.Kind switch
+    {
+        EntryKind.User => "you> " + entry.Text,
+        EntryKind.Assistant => FenceBuffer(entry.Text),
+        EntryKind.ToolCall => "⚙ " + entry.Text,
+        EntryKind.ToolResult => "  ↳ " + FirstLine(entry.Text),
+        EntryKind.System => "· " + entry.Text,
+        _ => entry.Text,
+    };
+
+    /// <summary>
+    /// FenceBuffer closes a dangling code fence: while a code block is still
+    /// streaming, an odd number of ``` fences would leave it half open.
+    /// </summary>
+    internal static string FenceBuffer(string text)
+    {
+        if (CountFences(text) % 2 == 1)
+        {
+            if (!text.EndsWith('\n'))
+            {
+                text += "\n";
+            }
+            text += "```";
+        }
+        return text;
+    }
+
+    private static int CountFences(string text)
+    {
+        var count = 0;
+        for (var i = text.IndexOf("```", StringComparison.Ordinal); i >= 0; i = text.IndexOf("```", i + 3, StringComparison.Ordinal))
+        {
+            count++;
+        }
+        return count;
+    }
+
+    /// <summary>FirstLine returns a tool result's first line: results can be long, the transcript shows a gist.</summary>
+    internal static string FirstLine(string text) => text.IndexOf('\n') is var i and >= 0 ? text[..i] : text;
+
+    // HighlightPrefixes colors the role prefixes after the paragraph is drawn:
+    // the text is plain, so color is applied to the cells that start a line.
+    private static void HighlightPrefixes(CellBuffer frame, Rect area)
+    {
+        for (var y = area.Y; y < area.Y + area.Height; y++)
+        {
+            var row = frame.RowText(y);
+            if (row.StartsWith("you> ", StringComparison.Ordinal))
+            {
+                frame.SetStyle(new Rect(area.X, y, 4, 1), UserStyle);
+            }
+            else if (row.StartsWith("⚙ ", StringComparison.Ordinal) || row.StartsWith("  ↳ ", StringComparison.Ordinal))
+            {
+                frame.SetStyle(new Rect(area.X, y, area.Width, 1), ToolStyle);
+            }
+            else if (row.StartsWith("· ", StringComparison.Ordinal))
+            {
+                frame.SetStyle(new Rect(area.X, y, area.Width, 1), DimStyle);
+            }
+        }
+    }
+}

@@ -147,6 +147,10 @@ pigo 有不少提交只改文档（如 112～135 写电子书，314～329 建网
 | 指针字段 `*string` 表示"未设置" | 可空引用 `string?`；合并用 `layer.Model ?? model` | 第 26 篇 |
 | `switch` 精确匹配字符串枚举 | 不用 `Enum.TryParse`（接受大小写变体和数字）；按 `ToWire()` 反查 | 第 26 篇 |
 | `encoding/json`：key 不区分大小写 | `JsonSerializerOptions { PropertyNameCaseInsensitive = true }` | 第 26 篇 |
+| bubbletea `Model.Update` / `View` | Tuinet `IApp.Handle` / `Render`（立即模式） | 第 27 篇 |
+| bubbletea `Program.Send(msg)` | `Terminal.Post(object)`（线程安全，作为 Message 事件到达） | 第 27 篇 |
+| `teatest` | `Tuinet.Testing.TestTerminal` | 第 27 篇 |
+| 无锁共享 slice（数据竞争） | `Lock` + `lock (...) { }`（C# 13） | 第 27 篇 |
 
 ## 四、进度与薄弱点
 
@@ -191,6 +195,7 @@ pigo 有不少提交只改文档（如 112～135 写电子书，314～329 建网
 | 24.1 | .NET 专属：真实 Gemini 流量验证（thought_signature、退出码、真 id） | [0024-1](0024-1-gemini-live.md) | [ ] | [ ] | [ ] | [ ] |
 | 25 | `b9548ff` 系统提示组装与 AGENTS.md 注入 | [0025](0025-system-prompt.md) | [ ] | [ ] | [ ] | [ ] |
 | 26 | `2e50015` 分层配置系统 | [0026](0026-layered-config.md) | [ ] | [ ] | [ ] | [ ] |
+| 27 | `a2f2573` 交互式 TUI | [0027](0027-interactive-tui.md) | [ ] | [ ] | [ ] | [ ] |
 
 ### 薄弱点清单
 

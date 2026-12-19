@@ -41,3 +41,4 @@
 | 24.1 | .NET 专属 | 用真实 Gemini 流量验证与修复 | [0024-1-gemini-live.md](0024-1-gemini-live.md) |
 | 25 | `b9548ff` | 系统提示组装与 AGENTS.md 注入 | [0025-system-prompt.md](0025-system-prompt.md) |
 | 26 | `2e50015` | 分层配置系统 | [0026-layered-config.md](0026-layered-config.md) |
+| 27 | `a2f2573` | 交互式 TUI | [0027-interactive-tui.md](0027-interactive-tui.md) |

@@ -68,6 +68,57 @@ public class CliTests
     }
 
     [Fact]
+    public async Task NoPromptOnATerminalStartsTheTui()
+    {
+        // Program passes `interactive` only when stdout is a terminal.
+        var cwd = Path.GetTempPath();
+        InteractiveSetup? seen = null;
+
+        var code = await CliApp.RunAsync(["--model", "ollama/llama3"], new StringWriter(), new StringWriter(), cwd, NoKeys(),
+            interactive: setup => { seen = setup; return 7; });
+
+        Assert.Equal(7, code);
+        Assert.NotNull(seen);
+        Assert.Equal(("ollama/llama3", "ollama"), (seen.Model, seen.ProviderName)); // same model id the headless path uses
+        Assert.Equal(6, seen.Tools.Count);
+        Assert.Contains("- Working directory: " + cwd, seen.SystemPrompt);
+    }
+
+    [Fact]
+    public async Task APromptNeverStartsTheTui()
+    {
+        var started = false;
+
+        var code = await CliApp.RunAsync(["-p", "hi"], new StringWriter(), new StringWriter(), Path.GetTempPath(), NoKeys(),
+            interactive: _ => { started = true; return 0; });
+
+        Assert.False(started);
+        Assert.Equal(CliApp.ExitFailure, code); // headless, missing key
+    }
+
+    [Fact]
+    public async Task TheTuiDoesNotStartWithAnUnreadableAgentsFile()
+    {
+        var cwd = Path.Combine(Path.GetTempPath(), "pinet-cli-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(Path.Combine(cwd, "AGENTS.md"));
+        try
+        {
+            var started = false;
+            var stderr = new StringWriter();
+
+            var code = await CliApp.RunAsync([], new StringWriter(), stderr, cwd, NoKeys(), interactive: _ => { started = true; return 0; });
+
+            Assert.False(started);
+            Assert.Equal(CliApp.ExitFailure, code);
+            Assert.StartsWith("pinet: read ", stderr.ToString());
+        }
+        finally
+        {
+            Directory.Delete(cwd, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task UnknownOutputFormatIsAUsageError()
     {
         var (code, _, stderr) = await Run("--output-format", "xml", "-p", "x");

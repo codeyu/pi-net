@@ -29,7 +29,7 @@ internal static class CliApp
     /// </summary>
     internal static async Task<int> RunAsync(
         string[] args, TextWriter stdout, TextWriter stderr, string cwd, CredentialStore credentials,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default, Func<InteractiveSetup, int>? interactive = null)
     {
         if (!TryParse(args, out var options, out var usageError))
         {
@@ -38,8 +38,27 @@ internal static class CliApp
         }
         if (options.Prompt.Length == 0)
         {
-            await stderr.WriteLineAsync("pinet: no prompt (use -p \"...\" or positional args)");
-            return ExitUsage;
+            // No prompt + an interactive terminal → the TUI (US-022). Program
+            // passes `interactive` only when stdout is a terminal; with a pipe or
+            // in CI there is nothing to run and nothing to interact with.
+            if (interactive is null)
+            {
+                await stderr.WriteLineAsync("pinet: no prompt (use -p \"...\" or positional args)");
+                return ExitUsage;
+            }
+            string interactivePrompt;
+            try
+            {
+                interactivePrompt = BuildSystemPrompt(cwd);
+            }
+            catch (IOException e)
+            {
+                await stderr.WriteLineAsync("pinet: " + e.Message);
+                return ExitFailure;
+            }
+            var (tuiProvider, tuiProviderName) = ResolveProvider(options.Model, options.BaseUrl);
+            return interactive(new InteractiveSetup(
+                options.Model, tuiProviderName, tuiProvider, BuiltinTools(cwd, options.NoTools), interactivePrompt, credentials));
         }
 
         HeadlessMode mode;

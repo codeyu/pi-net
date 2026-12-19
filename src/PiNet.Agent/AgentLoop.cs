@@ -80,6 +80,29 @@ public sealed class RunConfig
 public sealed class ContinueFromAssistantException()
     : InvalidOperationException("agent: cannot continue loop, last message is an assistant message");
 
+/// <summary>
+/// AgentRunner is the public entry point for drivers outside this assembly (the
+/// interactive TUI; Go: agent.StartRun / agent.ContinueRun). It is a thin
+/// wrapper, so the loop internals stay internal.
+/// </summary>
+public static class AgentRunner
+{
+    /// <summary>
+    /// StartRun begins a fresh run over agentContext (the caller has appended the
+    /// initiating message) and returns its event stream at once.
+    /// </summary>
+    public static LoopEventStream StartRun(AgentContext agentContext, RunConfig config, CancellationToken cancellationToken = default) =>
+        AgentLoop.Start(agentContext, config, cancellationToken);
+
+    /// <summary>
+    /// ContinueRun resumes an existing context (session continuation). When the
+    /// last message is an assistant message the stream ends at once with
+    /// <see cref="ContinueFromAssistantException"/>.
+    /// </summary>
+    public static LoopEventStream ContinueRun(AgentContext agentContext, RunConfig config, CancellationToken cancellationToken = default) =>
+        AgentLoop.Continue(agentContext, config, cancellationToken);
+}
+
 internal static class AgentLoop
 {
     internal const string TruncatedToolCallMessage =

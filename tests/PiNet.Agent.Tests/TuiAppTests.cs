@@ -1,0 +1,235 @@
+// pi-net tests for the interactive TUI as a whole (pigo tests only the state
+// machine). Tuinet.Testing's TestTerminal runs TuiApp over an in-memory
+// terminal, so keys go in and the screen comes out with no real console. The
+// agent side is the real loop over FauxProvider (article 23); events the drain
+// task posts are collected and replayed into the terminal in order, which keeps
+// the tests deterministic.
+
+using System.Collections.Concurrent;
+using PiNet.Agent;
+using PiNet.Cli;
+using PiNet.Cli.Tui;
+using Tuinet;
+using Tuinet.Testing;
+using static PiNet.Agent.Tests.FauxProviderTests;
+
+namespace PiNet.Agent.Tests;
+
+public class TuiAppTests
+{
+    private sealed class Harness : IDisposable
+    {
+        private readonly ConcurrentQueue<object> _posted = new();
+
+        public Harness(IProvider provider, params IAgentTool[] tools)
+        {
+            var setup = new InteractiveSetup("faux", "faux", provider, tools, "system", new CredentialStore(getEnvironmentVariable: _ => null));
+            App = new TuiApp(Interactive.NewRunFn(setup), _posted.Enqueue);
+            Term = new TestTerminal(App, 60, 12, new TerminalOptions());
+        }
+
+        public TuiApp App { get; }
+
+        public TestTerminal Term { get; }
+
+        // Settle waits for the run's drain task, then replays what it posted.
+        public async Task Settle()
+        {
+            await App.Drain.WaitAsync(TimeSpan.FromSeconds(10));
+            while (_posted.TryDequeue(out var message))
+            {
+                Term.Post(message);
+            }
+        }
+
+        public void Dispose() => Term.Dispose();
+    }
+
+    [Fact]
+    public async Task TypingAndEnterRunsTheAgentAndShowsTheAnswer()
+    {
+        using var h = new Harness(new FauxProvider(TextTurn("Hello from the agent")));
+
+        h.Term.Press("hello\n");
+        Assert.Contains("running", h.Term.Text);
+        await h.Settle();
+
+        Assert.Contains("you> hello", h.Term.Text);
+        Assert.Contains("Hello from the agent", h.Term.Text);
+        Assert.Contains("Enter to send", h.Term.Text);
+        Assert.False(h.App.State.Running);
+    }
+
+    [Fact]
+    public async Task ToolCallsAndResultsAppearInTheTranscript()
+    {
+        using var h = new Harness(
+            new FauxProvider(ToolCallTurn("c1", "echo", "{}"), TextTurn("all done")),
+            EchoTool());
+
+        h.Term.Press("use the tool\n");
+        await h.Settle();
+
+        var text = h.Term.Text;
+        Assert.Contains("⚙ echo", text);
+        Assert.Contains("↳ echo", text); // EchoTool returns its own name
+        Assert.True(text.IndexOf("⚙ echo") < text.IndexOf("all done"));
+    }
+
+    [Fact]
+    public async Task CjkInputCanBeTypedAndEdited()
+    {
+        // pigo's first input line appended single-byte keys only.
+        var provider = new FauxProvider(TextTurn("ok"));
+        using var h = new Harness(provider);
+
+        h.Term.Press("你好吗").Key(KeyCode.Backspace, Modifiers.None).Press("\n");
+        await h.Settle();
+
+        Assert.Contains("you> 你好", h.Term.Text);
+        var sent = Assert.IsType<UserMessage>(provider.RequestAt(0).Context.Messages[0]);
+        Assert.Equal("你好", Assert.IsType<TextContent>(sent.Content[0]).Text);
+    }
+
+    [Fact]
+    public void CtrlCTwiceWhenIdleQuits()
+    {
+        using var h = new Harness(new FauxProvider());
+
+        h.Term.Press('c', Modifiers.Ctrl);
+        Assert.Contains("press Ctrl+C again to quit", h.Term.Text);
+        Assert.True(h.Term.IsRunning);
+
+        h.Term.Press('c', Modifiers.Ctrl);
+        Assert.False(h.Term.IsRunning);
+    }
+
+    [Fact]
+    public void TypingBetweenCtrlCPressesDisarms()
+    {
+        using var h = new Harness(new FauxProvider());
+
+        h.Term.Press('c', Modifiers.Ctrl).Press("x").Press('c', Modifiers.Ctrl);
+
+        Assert.True(h.Term.IsRunning);
+    }
+
+    [Fact]
+    public async Task CtrlCDuringARunCancelsTheProvider()
+    {
+        var provider = new FauxProvider(TextTurn("never finishes")) { Delay = TimeSpan.FromSeconds(30) };
+        using var h = new Harness(provider);
+
+        h.Term.Press("slow\n");
+        // Interrupt only once the provider is mid-stream; a cancel before the
+        // first request would never reach it.
+        var deadline = DateTime.UtcNow.AddSeconds(10);
+        while (provider.CallCount == 0)
+        {
+            Assert.True(DateTime.UtcNow < deadline, "the provider was never called");
+            await Task.Delay(10);
+        }
+        h.Term.Press('c', Modifiers.Ctrl);
+        await provider.Cancelled.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await h.Settle();
+
+        Assert.True(h.Term.IsRunning); // interrupt is not quit
+        Assert.False(h.App.State.Running);
+        Assert.Contains("^C interrupt", h.Term.Text);
+    }
+
+    [Fact]
+    public async Task SteeringTypedDuringARunReachesTheNextTurn()
+    {
+        // Turn 1 calls a tool slowly; the text typed meanwhile is drained after
+        // the tool runs and sent with turn 2.
+        var provider = new FauxProvider(ToolCallTurn("c1", "echo", "{}"), TextTurn("steered")) { Delay = TimeSpan.FromMilliseconds(100) };
+        using var h = new Harness(provider, EchoTool());
+
+        h.Term.Press("start\n").Press("also check tests\n");
+        await h.Settle();
+
+        Assert.Equal(2, provider.CallCount);
+        var turn2 = provider.RequestAt(1).Context.Messages;
+        var steering = Assert.IsType<UserMessage>(turn2[^1]);
+        Assert.Equal("also check tests", Assert.IsType<TextContent>(steering.Content[0]).Text);
+    }
+
+    [Fact]
+    public async Task EveryPromptStartsAFreshContext()
+    {
+        // Like pigo at this commit: the second prompt does not see the first.
+        var provider = new FauxProvider(TextTurn("one"), TextTurn("two"));
+        using var h = new Harness(provider);
+
+        h.Term.Press("first\n");
+        await h.Settle();
+        h.Term.Press("second\n");
+        await h.Settle();
+
+        var second = provider.RequestAt(1).Context.Messages;
+        var only = Assert.Single(second);
+        Assert.Equal("second", Assert.IsType<TextContent>(Assert.IsType<UserMessage>(only).Content[0]).Text);
+    }
+
+    [Fact]
+    public async Task ALongTranscriptShowsItsNewestLines()
+    {
+        var answer = string.Join("\n", Enumerable.Range(1, 40).Select(i => $"line {i}"));
+        using var h = new Harness(new FauxProvider(TextTurn(answer)));
+
+        h.Term.Press("long\n");
+        await h.Settle();
+
+        Assert.Contains("line 40", h.Term.Text);
+        Assert.DoesNotContain("line 1\n", h.Term.Text + "\n");
+        Assert.DoesNotContain("you> long", h.Term.Text);
+    }
+
+    [Fact]
+    public async Task PasteGoesIntoTheInputOnOneLine()
+    {
+        var provider = new FauxProvider(TextTurn("ok"));
+        using var h = new Harness(provider);
+
+        h.Term.Paste("two\r\nlines").Press("\n");
+        await h.Settle();
+
+        Assert.Contains("you> two lines", h.Term.Text);
+    }
+
+    [Fact]
+    public void ATinyTerminalDoesNotCrash()
+    {
+        using var h = new Harness(new FauxProvider());
+
+        h.Term.Resize(10, 2);
+
+        Assert.True(h.Term.IsRunning);
+    }
+
+    [Fact]
+    public void RenderEntryPrefixesEachRole()
+    {
+        Assert.Equal("you> hi", TuiApp.RenderEntry(new TranscriptEntry(EntryKind.User, "hi")));
+        Assert.Equal("⚙ read", TuiApp.RenderEntry(new TranscriptEntry(EntryKind.ToolCall, "read")));
+        Assert.Equal("  ↳ first", TuiApp.RenderEntry(new TranscriptEntry(EntryKind.ToolResult, "first\nsecond")));
+        Assert.Equal("· note", TuiApp.RenderEntry(new TranscriptEntry(EntryKind.System, "note")));
+        Assert.Equal("text\n```", TuiApp.RenderEntry(new TranscriptEntry(EntryKind.Assistant, "```\ntext")).Split("\n", 2)[1]);
+    }
+
+    [Fact]
+    public async Task ProviderConfigFailureAppearsInTranscript()
+    {
+        // Real provider early-failure path: missing API key turns into a
+        // StopReason=error turn_end rather than throwing from the loop stream.
+        using var h = new Harness(Providers.OpenRouter(null, []));
+
+        h.Term.Press("hello\n");
+        await h.Settle();
+
+        Assert.Contains("you> hello", h.Term.Text);
+        Assert.Contains("· error: openrouter: missing API key", h.Term.Text);
+        Assert.False(h.App.State.Running);
+    }
+}

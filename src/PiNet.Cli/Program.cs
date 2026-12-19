@@ -3,6 +3,7 @@
 //
 //	pinet -p "read README and summarize"          # print mode: final text
 //	pinet -p "..." --output-format stream-json     # line-delimited JSON events
+//	pinet                                          # interactive TUI (stdout is a terminal)
 //
 // The provider is resolved from --model against the built-in OpenAI-compatible
 // gateways (OpenRouter by default, Ollama for local models), with the API key
@@ -15,4 +16,7 @@ using PiNet.Cli;
 // Windows consoles default to a legacy code page; model output is UTF-8 text.
 Console.OutputEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
 
-return await CliApp.RunAsync(args, Console.Out, Console.Error, Directory.GetCurrentDirectory(), new PiNet.Agent.CredentialStore());
+// No prompt + a terminal on stdout starts the interactive TUI (US-022).
+return await CliApp.RunAsync(
+    args, Console.Out, Console.Error, Directory.GetCurrentDirectory(), new PiNet.Agent.CredentialStore(),
+    interactive: Console.IsOutputRedirected ? null : Interactive.Run);
