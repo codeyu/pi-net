@@ -14,3 +14,4 @@
 | 7 | `a7d5b8c` | 批量工具执行：并行与串行 | [0007-batch-tool-execution.md](0007-batch-tool-execution.md) |
 | 8 | `ddb5cc9` | 共享传输层：SSE + 重试 + 双看门狗 | [0008-sse-transport.md](0008-sse-transport.md) |
 | 9 | `7203bb1` | 思考等级的三阶段归一化 | [0009-thinking-normalization.md](0009-thinking-normalization.md) |
+| 10 | `3aad93e` | 模型注册表与 Provider 目录 | [0010-model-registry.md](0010-model-registry.md) |

@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Implementation Notes — pi-net 第 10 篇（对应 pigo #31）</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: #FAF9F6;
+      color: #1a1a1a;
+      padding: 2.5rem 2rem;
+      line-height: 1.7;
+    }
+    .container { max-width: 800px; margin: 0 auto; }
+    h1 { font-size: 1.375rem; font-weight: 700; margin-bottom: 0.25rem; }
+    .meta { color: #8B8680; font-size: 0.8125rem; margin-bottom: 2rem; }
+    h2 {
+      font-size: 1rem;
+      font-weight: 600;
+      margin-top: 2rem;
+      margin-bottom: 0.75rem;
+      padding-bottom: 0.375rem;
+      border-bottom: 1px solid #E8E4DE;
+      display: flex; align-items: center; gap: 0.5rem;
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+    .dot.design { background: #5B8A72; }
+    .dot.deviation { background: #D97757; }
+    .dot.tradeoff { background: #4A6FA5; }
+    .dot.question { background: #D4A843; }
+    .item {
+      background: #FFFFFF;
+      border: 1px solid #E8E4DE;
+      border-radius: 8px;
+      padding: 1rem 1.25rem;
+      margin-bottom: 0.75rem;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.03);
+    }
+    .item h3 { font-size: 0.875rem; font-weight: 600; margin-bottom: 0.375rem; }
+    .item p { font-size: 0.8125rem; color: #4A4540; margin-bottom: 0.375rem; }
+    .label {
+      display: inline-block; font-size: 0.6875rem; font-weight: 500;
+      padding: 0.125rem 0.5rem; border-radius: 4px; margin-right: 0.375rem;
+    }
+    .label-design { background: #F5F8F6; color: #5B8A72; border: 1px solid #5B8A72; }
+    .label-deviation { background: #FFF5F0; color: #D97757; border: 1px solid #D97757; }
+    .label-tradeoff { background: #F0F4F8; color: #4A6FA5; border: 1px solid #4A6FA5; }
+    .label-question { background: #FDF8F0; color: #D4A843; border: 1px solid #D4A843; }
+    .none { color: #B0AAA4; font-style: italic; font-size: 0.8125rem; }
+    code { background: #F0EEE9; padding: 0.05rem 0.3rem; border-radius: 3px; font-size: 0.78rem; }
+    .footer { text-align: center; margin-top: 2.5rem; color: #B0AAA4; font-size: 0.6875rem; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Implementation Notes</h1>
+    <p class="meta">pi-net 第 10 篇 &mdash; 对应 pigo <code>3aad93e</code> / Issue <a href="https://github.com/smallnest/pigo/issues/31">#31</a> 模型注册表与 provider 目录（US-011） &mdash; 2026-12-19</p>
+    <p class="meta">结构仿照 pigo 的 <code>docs/issue#0031.html</code>（MIT, &copy; smallnest），内容是 C# 实现中的决策。</p>
+
+    <h2><span class="dot design"></span> Design Decisions</h2>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> 错误用异常表达，查询用 Try 模式</h3>
+      <p><strong>Go 做法:</strong> <code>RegisterProvider</code>/<code>LoadCatalog</code> 返回 <code>error</code>；<code>Model(id)</code>/<code>Provider(name)</code> 返回 <code>(T, bool)</code>；<code>Resolve</code> 返回 <code>(Model, Provider, error)</code>。</p>
+      <p><strong>Choice:</strong> 查不到是正常情况的用 <code>TryGetModel</code>/<code>TryGetProvider</code>（带 <code>[NotNullWhen(true)]</code>）。调用方写错了的用异常：空参数 <code>ArgumentException</code>，重复登记 <code>InvalidOperationException</code>，未知 id / 缺 provider <code>KeyNotFoundException</code>，坏 JSON <code>FormatException</code>（内层保留 <code>JsonException</code>）。<code>Resolve</code> 返回命名元组 <code>(Model Model, IProvider Provider)</code>。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> sync.RWMutex 换成 System.Threading.Lock</h3>
+      <p><strong>Choice:</strong> 所有读写都用 .NET 9 的 <code>Lock</code> 加 <code>lock</code> 语句。读写锁（<code>ReaderWriterLockSlim</code>）只在读远多于写、且临界区较长时才有收益；这里临界区只是一次字典查找，普通锁更简单，也不需要 <code>Dispose</code>。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> 排序用 StringComparer.Ordinal</h3>
+      <p><strong>Choice:</strong> Go 的字符串比较按字节。C# 的 <code>OrderBy(m =&gt; m.Id)</code> 默认按当前文化比较，结果会随系统语言变化。字典和排序都显式用 <code>Ordinal</code>。实验改回默认比较，<code>ModelsSortOrdinal</code> 失败（<code>["a","B","c"]</code> 而不是 <code>["B","a","c"]</code>）。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> DefaultCatalog 是 IReadOnlyList</h3>
+      <p><strong>Choice:</strong> Go 的 <code>var DefaultCatalog []Model</code> 谁都能改。C# 用集合表达式初始化 <code>IReadOnlyList&lt;Model&gt;</code>，编译器生成只读实现；<code>Model</code> 是 <code>init</code> 属性的 record，元素本身也改不了。</p>
+    </div>
+
+    <h2><span class="dot deviation"></span> Deviations</h2>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 失败时不留半截状态</h3>
+      <p><strong>Implemented:</strong> pigo 的 <code>RegisterProvider</code> 已经是"先全部校验再写入"；<code>LoadCatalog</code> 却是边校验边写入，第 3 条 id 为空时前 2 条已经合并进去了。C# 版两者都先校验再写入。新增测试 <code>FailedOperationsLeaveRegistryUnchanged</code>；实验把 <code>providers[name] = provider</code> 挪到校验之前，该测试失败。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 数据文件缺 provider 字段会报错</h3>
+      <p><strong>Implemented:</strong> <code>Model.Provider</code> 是 <code>required</code>（第 6 篇），System.Text.Json 反序列化时缺少 required 字段会抛 <code>JsonException</code>，被包装成 <code>FormatException</code>。Go 会接受，得到 <code>Provider == ""</code>，之后 <code>Resolve</code> 报"未登记的 provider"。两边都报错，只是 C# 报得更早。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 多三个测试</h3>
+      <p><strong>Implemented:</strong> <code>RegisterFillsEmptyProviderField</code>（pigo 有"Provider 为空时补上所属名字"的分支但没测试）、<code>FailedOperationsLeaveRegistryUnchanged</code>、<code>ModelsSortOrdinal</code>。</p>
+    </div>
+
+    <h2><span class="dot tradeoff"></span> Tradeoffs</h2>
+    <div class="item">
+      <h3><span class="label label-tradeoff">Tradeoff</span> 数据目录与 provider 两级来源</h3>
+      <p><strong>Winner:</strong> 与 pigo 相同：<code>LoadCatalog</code> 只补元数据，不登记 provider。provider 必然是代码（要发 HTTP、解码），数据文件只能提供元数据。所以只在目录里的模型可以被 <code>TryGetModel</code> 查到，但 <code>Resolve</code> 会报错。</p>
+    </div>
+
+    <h2><span class="dot question"></span> Open Questions</h2>
+    <div class="item">
+      <h3><span class="label label-question">Question</span> pigo 的笔记和代码不一致：先有目录再登记 provider 会失败</h3>
+      <p><strong>Observed:</strong> pigo 笔记写的是"RegisterProvider 会覆盖同 id 的 catalog 元数据"。但代码的重复检查查的是整个 id 索引，目录里的条目也算"已登记"。实验：<code>ModelRegistry.WithDefaults()</code> 之后登记一个带 <code>claude-opus-4-8</code> 的 anthropic provider，抛出 <code>model id "claude-opus-4-8" already registered by provider "anthropic"</code>。也就是说 <code>WithDefaults</code> 和 <code>RegisterProvider</code> 目前没法一起用。</p>
+      <p><strong>Status:</strong> 按复刻规则照原样移植，没有修。pigo 到最新提交也没改这段逻辑（目前生产代码里没有调用 <code>RegisterProvider</code>）。如果要修，作为 .NET 自己的 10.1 提交：重复检查只针对"已被别的 provider 登记"的 id，目录条目允许被 provider 覆盖。</p>
+    </div>
+
+    <p class="footer">pi-net implementation notes</p>
+  </div>
+</body>
+</html>
