@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Implementation Notes — pi-net 第 14 篇（对应 pigo #36）</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: #FAF9F6;
+      color: #1a1a1a;
+      padding: 2.5rem 2rem;
+      line-height: 1.7;
+    }
+    .container { max-width: 800px; margin: 0 auto; }
+    h1 { font-size: 1.375rem; font-weight: 700; margin-bottom: 0.25rem; }
+    .meta { color: #8B8680; font-size: 0.8125rem; margin-bottom: 2rem; }
+    h2 {
+      font-size: 1rem;
+      font-weight: 600;
+      margin-top: 2rem;
+      margin-bottom: 0.75rem;
+      padding-bottom: 0.375rem;
+      border-bottom: 1px solid #E8E4DE;
+      display: flex; align-items: center; gap: 0.5rem;
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+    .dot.design { background: #5B8A72; }
+    .dot.deviation { background: #D97757; }
+    .dot.tradeoff { background: #4A6FA5; }
+    .dot.question { background: #D4A843; }
+    .item {
+      background: #FFFFFF;
+      border: 1px solid #E8E4DE;
+      border-radius: 8px;
+      padding: 1rem 1.25rem;
+      margin-bottom: 0.75rem;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.03);
+    }
+    .item h3 { font-size: 0.875rem; font-weight: 600; margin-bottom: 0.375rem; }
+    .item p { font-size: 0.8125rem; color: #4A4540; margin-bottom: 0.375rem; }
+    .label {
+      display: inline-block; font-size: 0.6875rem; font-weight: 500;
+      padding: 0.125rem 0.5rem; border-radius: 4px; margin-right: 0.375rem;
+    }
+    .label-design { background: #F5F8F6; color: #5B8A72; border: 1px solid #5B8A72; }
+    .label-deviation { background: #FFF5F0; color: #D97757; border: 1px solid #D97757; }
+    .label-tradeoff { background: #F0F4F8; color: #4A6FA5; border: 1px solid #4A6FA5; }
+    .label-question { background: #FDF8F0; color: #D4A843; border: 1px solid #D4A843; }
+    .none { color: #B0AAA4; font-style: italic; font-size: 0.8125rem; }
+    code { background: #F0EEE9; padding: 0.05rem 0.3rem; border-radius: 3px; font-size: 0.78rem; }
+    .footer { text-align: center; margin-top: 2.5rem; color: #B0AAA4; font-size: 0.6875rem; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Implementation Notes</h1>
+    <p class="meta">pi-net 第 14 篇 &mdash; 对应 pigo <code>91e1939</code> / Issue <a href="https://github.com/smallnest/pigo/issues/36">#36</a> 带 diff 的 edit 工具（US-017） &mdash; 2026-12-19</p>
+    <p class="meta">结构仿照 pigo 的 <code>docs/issue#0036.html</code>（MIT, &copy; smallnest），内容是 C# 实现中的决策。</p>
+
+    <h2><span class="dot design"></span> Design Decisions</h2>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> 按字节读写，自己处理 BOM 和解码</h3>
+      <p><strong>Go 做法:</strong> <code>os.ReadFile</code> 得到原始字节，<code>string(data)</code> 不做任何检查，替换后原样写回。BOM 和非 UTF-8 字节都会被原样保留。</p>
+      <p><strong>Choice:</strong> <code>File.ReadAllBytesAsync</code> 读字节；开头若有 BOM 就记下来、解码时跳过、写回时再加上。实验改用 <code>File.ReadAllText</code> / 写回不带 BOM，<code>ByteOrderMarkIsPreserved</code> 失败：BOM 被悄悄删掉了。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> 严格 UTF-8 解码：不是 UTF-8 就拒绝编辑</h3>
+      <p><strong>Choice:</strong> C# 必须先把字节解码成 UTF-16 字符串才能做替换。默认的 <code>Encoding.UTF8</code> 遇到无效字节会替换成 <code>U+FFFD</code>，写回时文件就被破坏了（Latin-1 的 <code>café</code> 会变成 <code>caf\uFFFD</code>）。用 <code>new UTF8Encoding(false, throwOnInvalidBytes: true)</code>，解码失败就报错，文件保持原样。实验换回 <code>Encoding.UTF8</code>，<code>InvalidUtf8IsRefused</code> 失败：工具"成功"了，文件却被改坏了。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> diff 抽到 LineDiff，二维表用矩形数组</h3>
+      <p><strong>Choice:</strong> diff 和 edit 工具分开（<code>LineDiff.cs</code>），以后别的工具也能用。LCS 表用 <code>int[n+1, m+1]</code> 矩形数组，一次分配，Go 是切片的切片（<code>n+1</code> 次分配）。回溯时相等的情况优先删除，所以修改的一行显示为先 <code>-旧</code> 后 <code>+新</code>；实验把 <code>&gt;=</code> 改成 <code>&gt;</code>，顺序反了，<code>UnifiedDiffExactOutput</code> 失败。</p>
+    </div>
+
+    <h2><span class="dot deviation"></span> Deviations</h2>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 空 old_string 直接报错</h3>
+      <p><strong>Implemented:</strong> Go 的 <code>strings.Count(s, "")</code> 返回"字符数 + 1"，所以空 <code>old_string</code> 会报"不唯一"；但加上 <code>replace_all</code>，<code>strings.ReplaceAll</code> 会在<em>每两个字符之间</em>都插入 <code>new_string</code>，把文件改得面目全非。C# 版直接拒绝空 <code>old_string</code>。这个检查也保护了 <code>CountOrdinal</code>：用空字符串循环 <code>IndexOf</code> 永远不会前进，会死循环。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 失败时抛异常（沿用 12.1 的约定）</h3>
+      <p><strong>Implemented:</strong> 找不到、不唯一 &rarr; <code>InvalidOperationException</code>；参数问题 &rarr; <code>ArgumentException</code>；越界 &rarr; <code>UnauthorizedAccessException</code>；文件不存在 &rarr; <code>FileNotFoundException</code>；读写失败、非 UTF-8 &rarr; <code>IOException</code>。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 多六个测试</h3>
+      <p><strong>Implemented:</strong> <code>UnifiedDiffExactOutput</code>、<code>EmptyOldStringIsRejected</code>、<code>CountIsNonOverlapping</code>、<code>ByteOrderMarkIsPreserved</code>、<code>InvalidUtf8IsRefused</code>、<code>CrlfFileKeepsItsLineEndings</code>。</p>
+    </div>
+
+    <h2><span class="dot tradeoff"></span> Tradeoffs</h2>
+    <div class="item">
+      <h3><span class="label label-tradeoff">Tradeoff</span> 自己写 LCS diff，不引入库</h3>
+      <p><strong>Winner:</strong> 与 pigo 相同，零依赖。.NET 也有现成的库（如 DiffPlex），但这里只需要行级 diff。</p>
+    </div>
+
+    <h2><span class="dot question"></span> Open Questions</h2>
+    <div class="item">
+      <h3><span class="label label-question">Question</span> LCS 表的内存是 O(n·m)</h3>
+      <p><strong>Observed:</strong> pigo 笔记里提到的问题实测确认：一个 3000 行的文件改一行，LCS 表分配了 34 MB，耗时约 100 ms。10000 行约 400 MB，30000 行约 3.6 GB。修改通常只涉及很少几行，前后大量相同的行也都进了表。</p>
+      <p><strong>Status:</strong> 第 14 篇照原样移植。可以作为 14.1 优化：先去掉首尾相同的行，只对中间变化的部分做 LCS，结果仍是正确的 diff，内存从"整个文件的平方"降到"改动区域的平方"。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-question">Question</span> CRLF 文件</h3>
+      <p><strong>Observed:</strong> 与 pigo 相同，替换按原文精确匹配，不做换行转换：CRLF 文件里的换行保持 CRLF（测试 <code>CrlfFileKeepsItsLineEndings</code>）。但如果模型给的 <code>old_string</code> 跨行且用的是 <code>\n</code>，在 CRLF 文件里会找不到。diff 按 <code>\n</code> 切行，<code>\r</code> 留在行尾。</p>
+    </div>
+
+    <p class="footer">pi-net implementation notes</p>
+  </div>
+</body>
+</html>

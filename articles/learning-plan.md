@@ -102,6 +102,9 @@ pigo 有不少提交只改文档（如 112～135 写电子书，314～329 建网
 | `len(s)`（UTF-8 字节数） | `Encoding.GetBytes(s).Length`（`s.Length` 是 char 数） | 第 13 篇 |
 | 写文件默认无 BOM | `new UTF8Encoding(false)`；`Encoding.UTF8` 带 BOM | 第 13 篇 |
 | `map[string]any` 作为 Details | 强类型 record + `JsonPropertyName` | 第 13 篇 |
+| `string(data)`（字节直接当字符串） | 严格 UTF-8 解码（`throwOnInvalidBytes: true`）+ 自己处理 BOM | 第 14 篇 |
+| `strings.Count` | 手写 `IndexOf` 循环（`Ordinal`，不重叠） | 第 14 篇 |
+| `[][]int` | `int[,]` 矩形数组 | 第 14 篇 |
 
 ## 四、进度与薄弱点
 
@@ -125,6 +128,7 @@ pigo 有不少提交只改文档（如 112～135 写电子书，314～329 建网
 | 12 | `f26301a` 第一个内置工具 read | [0012](0012-read-tool.md) | [ ] | [ ] | [ ] | [ ] |
 | 12.1 | .NET 专属：read 失败时标记为错误 | [0012-1](0012-1-read-error-flag.md) | [ ] | [ ] | [ ] | [ ] |
 | 13 | `8cc630b` write 工具 | [0013](0013-write-tool.md) | [ ] | [ ] | [ ] | [ ] |
+| 14 | `91e1939` 带 diff 的 edit 工具 | [0014](0014-edit-tool.md) | [ ] | [ ] | [ ] | [ ] |
 
 ### 薄弱点清单
 
