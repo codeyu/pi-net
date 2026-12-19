@@ -25,6 +25,8 @@
   <ItemGroup>
     <Using Include="Xunit" />
     <Using Include="PiNet.Agent.Message" Alias="AgentMessage" />
+    <!-- AssistantMessageEventStream is the provider-level stream (Go: type alias). -->
+    <Using Include="PiNet.Agent.EventStream&lt;PiNet.Agent.AssistantMessageEvent, PiNet.Agent.AssistantMessage&gt;" Alias="AssistantMessageEventStream" />
   </ItemGroup>
 
   <ItemGroup>

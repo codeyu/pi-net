@@ -9,6 +9,9 @@
   <ItemGroup>
     <!-- AgentMessage is the loop-level name for Message (Go: type AgentMessage = Message). -->
     <Using Include="PiNet.Agent.Message" Alias="AgentMessage" />
+    <!-- AssistantMessageEventStream is the provider-level stream (Go: type alias). -->
+    <Using Include="PiNet.Agent.EventStream&lt;PiNet.Agent.AssistantMessageEvent, PiNet.Agent.AssistantMessage&gt;" Alias="AssistantMessageEventStream" />
+    <InternalsVisibleTo Include="PiNet.Agent.Tests" />
   </ItemGroup>
 
   <ItemGroup>

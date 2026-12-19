@@ -70,6 +70,9 @@ pigo 有不少提交只改文档（如 112～135 写电子书，314～329 建网
 | `go.mod` 的 `require` | csproj 的 `<PackageReference>` | 第 3 篇 |
 | 返回 `(T, bool)` | `TryXxx(..., out T)` + `[NotNullWhen(true)]` | 第 3 篇 |
 | `sync.RWMutex` | `System.Threading.Lock` + `lock`（临界区很短时） | 第 3 篇 |
+| 切片（值类型的切片头） | `List<T>`（引用类型），交出去前用 `[.. list]` 复制 | 第 4 篇 |
+| 小写函数 + 同包测试 | `internal` + `InternalsVisibleTo` | 第 4 篇 |
+| 闭包 `f := func(){}` | 本地函数 | 第 4 篇 |
 
 ## 四、进度与薄弱点
 
@@ -81,6 +84,7 @@ pigo 有不少提交只改文档（如 112～135 写电子书，314～329 建网
 | 2 | `484a774` 核心类型 + EventStream | [0002](0002-core-types-and-event-stream.md) | [ ] | [ ] | [ ] | [ ] |
 | 2.1 | .NET 专属：升级 .NET 10 + 内置多态 | [0002-1](0002-1-dotnet10-json-polymorphism.md) | [ ] | [ ] | [ ] | [ ] |
 | 3 | `b099e4e` 工具注册表 + Schema 校验 | [0003](0003-tool-registry-and-schema-validation.md) | [ ] | [ ] | [ ] | [ ] |
+| 4 | `249f88e` 流式回填 streamAssistantResponse | [0004](0004-stream-assistant-response.md) | [ ] | [ ] | [ ] | [ ] |
 
 ### 薄弱点清单
 

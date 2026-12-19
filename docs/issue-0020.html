@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Implementation Notes — pi-net 第 4 篇（对应 pigo #20）</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: #FAF9F6;
+      color: #1a1a1a;
+      padding: 2.5rem 2rem;
+      line-height: 1.7;
+    }
+    .container { max-width: 800px; margin: 0 auto; }
+    h1 { font-size: 1.375rem; font-weight: 700; margin-bottom: 0.25rem; }
+    .meta { color: #8B8680; font-size: 0.8125rem; margin-bottom: 2rem; }
+    h2 {
+      font-size: 1rem;
+      font-weight: 600;
+      margin-top: 2rem;
+      margin-bottom: 0.75rem;
+      padding-bottom: 0.375rem;
+      border-bottom: 1px solid #E8E4DE;
+      display: flex; align-items: center; gap: 0.5rem;
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+    .dot.design { background: #5B8A72; }
+    .dot.deviation { background: #D97757; }
+    .dot.tradeoff { background: #4A6FA5; }
+    .dot.question { background: #D4A843; }
+    .item {
+      background: #FFFFFF;
+      border: 1px solid #E8E4DE;
+      border-radius: 8px;
+      padding: 1rem 1.25rem;
+      margin-bottom: 0.75rem;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.03);
+    }
+    .item h3 { font-size: 0.875rem; font-weight: 600; margin-bottom: 0.375rem; }
+    .item p { font-size: 0.8125rem; color: #4A4540; margin-bottom: 0.375rem; }
+    .label {
+      display: inline-block; font-size: 0.6875rem; font-weight: 500;
+      padding: 0.125rem 0.5rem; border-radius: 4px; margin-right: 0.375rem;
+    }
+    .label-design { background: #F5F8F6; color: #5B8A72; border: 1px solid #5B8A72; }
+    .label-deviation { background: #FFF5F0; color: #D97757; border: 1px solid #D97757; }
+    .label-tradeoff { background: #F0F4F8; color: #4A6FA5; border: 1px solid #4A6FA5; }
+    .label-question { background: #FDF8F0; color: #D4A843; border: 1px solid #D4A843; }
+    .none { color: #B0AAA4; font-style: italic; font-size: 0.8125rem; }
+    code { background: #F0EEE9; padding: 0.05rem 0.3rem; border-radius: 3px; font-size: 0.78rem; }
+    .footer { text-align: center; margin-top: 2.5rem; color: #B0AAA4; font-size: 0.6875rem; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Implementation Notes</h1>
+    <p class="meta">pi-net 第 4 篇 &mdash; 对应 pigo <code>249f88e</code> / Issue <a href="https://github.com/smallnest/pigo/issues/20">#20</a> streamAssistantResponse 流式回填（US-003） &mdash; 2026-12-19</p>
+    <p class="meta">结构仿照 pigo 的 <code>docs/issue#0020.html</code>（MIT, &copy; smallnest），内容是 C# 实现中的决策。</p>
+
+    <h2><span class="dot design"></span> Design Decisions</h2>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> Provider delta 事件用 abstract record 封闭层次</h3>
+      <p><strong>Go 做法:</strong> 密封接口 <code>AssistantMessageEvent</code>（未导出方法）+ <code>EventKind()</code>，6 种事件。</p>
+      <p><strong>Choice:</strong> 与第 2 篇的 <code>Content</code> / <code>AgentEvent</code> 相同的模式：<code>abstract record</code> + <code>private protected</code> 构造函数 + 抽象 <code>EventKind</code> 属性；循环里用 <code>switch</code> 类型模式分发。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> AssistantMessageEventStream 用全局 using 别名 + 工厂方法</h3>
+      <p><strong>Go 做法:</strong> <code>type AssistantMessageEventStream = EventStream[...]</code> 类型别名，加构造函数 <code>NewAssistantMessageEventStream</code>。</p>
+      <p><strong>Choice:</strong> csproj 里 <code>&lt;Using Alias="AssistantMessageEventStream"&gt;</code> 指向 <code>EventStream&lt;AssistantMessageEvent, AssistantMessage&gt;</code>（沿用第 2 篇 <code>AgentMessage</code> 的做法），构造逻辑放在静态方法 <code>ProviderStream.Create</code>。</p>
+      <p><strong>Rationale:</strong> 别名不能带构造函数；另一条路是去掉 <code>EventStream</code> 的 <code>sealed</code> 再派生子类，但那会为了一个名字改变已有类型的设计。代价：别名只在本解决方案内可见，外部程序集看到的是完整泛型名。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> "首次 append，之后替换末位"回填</h3>
+      <p><strong>Choice:</strong> 与 pigo 相同，用 <code>addedPartial</code> 标记。Go 的 <code>backfill</code> 和 <code>finalizeMessage</code> 逻辑完全一样，C# 合并成一个本地函数 <code>Backfill</code>，done/error 也调用它。</p>
+      <p><strong>Verify:</strong> 实验把替换改成总是 <code>Add</code>，<code>BackfillAndEvents</code> 失败（Expected 2, Actual 4）。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> LlmContext 里的列表做快照</h3>
+      <p><strong>Choice:</strong> <code>new LlmContext(prompt, [.. messages], [.. tools])</code>，复制一份交给 Provider。</p>
+      <p><strong>Rationale:</strong> Go 的切片头记录了长度，回填时 <code>append</code> 不会让 <code>llm.Messages</code> 变长；C# 的 <code>List&lt;T&gt;</code> 是引用类型，不复制的话 Provider 手里的列表会随回填一起变化。实验：去掉复制后，Provider 在一轮结束时看到 2 条消息（请求时只有 1 条）；加上复制后是 1 条。</p>
+    </div>
+
+    <h2><span class="dot deviation"></span> Deviations</h2>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> "返回 error" 变成异常</h3>
+      <p><strong>Spec:</strong> Go 的 <code>StreamFn</code> 用返回的 <code>error</code> 表示"连流都建不起来"，<code>emit</code> 返回 <code>error</code> 表示取消。</p>
+      <p><strong>Implemented:</strong> <code>StreamFn</code> 直接抛异常；<code>EmitFunc</code> 返回 <code>ValueTask</code>，失败时抛异常并向上传播。<code>StreamAssistantResponseAsync</code> 捕获建流异常和 <code>ResultAsync</code> 异常，合成 <code>stopReason=error</code> 的消息，与 Go 一致。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 调用方取消不会被吞成错误消息</h3>
+      <p><strong>Spec:</strong> Go 中只要 <code>StreamFn</code> 返回 error（包括 ctx 取消）都会合成错误消息。</p>
+      <p><strong>Implemented:</strong> 捕获时加了过滤器 <code>when (!cancellationToken.IsCancellationRequested)</code>：调用方已经取消时，异常照常抛出，和 drain 阶段 <code>emit</code> 被取消时的行为保持一致。其余异常（包括 Provider 内部的超时）仍然合成错误消息。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 多一个 ClosedWithoutTerminalEvent 测试</h3>
+      <p><strong>Implemented:</strong> Provider 只发 start 就 Close，走第 7 步的 <code>ResultAsync</code> 兜底，得到 <code>EventStreamIncompleteException</code> 文案的错误消息。pigo 有这条路径但没有测试覆盖。</p>
+    </div>
+
+    <h2><span class="dot tradeoff"></span> Tradeoffs</h2>
+    <div class="item">
+      <h3><span class="label label-tradeoff">Tradeoff</span> StreamAssistantResponseAsync 设为 internal</h3>
+      <p><strong>Alternatives:</strong> public 方法，或 Go 风格的包内私有（C# 的 private 无法跨类测试）。</p>
+      <p><strong>Winner:</strong> <code>internal</code> + csproj 里 <code>&lt;InternalsVisibleTo Include="PiNet.Agent.Tests" /&gt;</code>，对应 Go 的"未导出但同包测试可见"。</p>
+    </div>
+
+    <h2><span class="dot question"></span> Open Questions</h2>
+    <div class="item">
+      <h3><span class="label label-question">Question</span> 早期失败消息的 Timestamp 为 0</h3>
+      <p><strong>Observation:</strong> 与 pigo 一样，<code>NewErrorAssistantMessage</code> 没有设置时间戳。</p>
+      <p><strong>Verify:</strong> 等会话持久化（session）出现后，看是否需要在这里补上当前时间。</p>
+    </div>
+
+    <p class="footer">pi-net implementation notes</p>
+  </div>
+</body>
+</html>
