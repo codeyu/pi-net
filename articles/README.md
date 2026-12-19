@@ -32,3 +32,4 @@
 | 19 | `16af03b` | Anthropic 流式解码器 | [0019-anthropic-decoder.md](0019-anthropic-decoder.md) |
 | 20 | `0d7bf81` | OpenAI 兼容解码器 | [0020-openai-decoder.md](0020-openai-decoder.md) |
 | 21 | `5f374f4` | Gemini 解码器（generateContent） | [0021-gemini-decoder.md](0021-gemini-decoder.md) |
+| 21.1 | .NET 专属 | Gemini 的新接口 Interactions API | [0021-1-gemini-interactions.md](0021-1-gemini-interactions.md) |

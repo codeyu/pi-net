@@ -93,6 +93,33 @@
       <p><strong>Assumption:</strong> 沿用 pigo 的 <code>call_0</code>、<code>call_1</code>。新版 Gemini 的 functionCall 是否带 <code>id</code>，这次搜索没有找到明确答案；Interactions API 的工具调用确定带 id（21.1）。</p>
     </div>
 
+    <h2><span class="dot design"></span> 21.1 Update：Interactions API 解码器（.NET 专属）</h2>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> 依据 OpenAPI 规范实现，没有真实录制</h3>
+      <p><strong>Source:</strong> <code>interactions.openapi.json</code>（info.version v1beta）。事件：<code>interaction.created</code>、<code>step.start/delta/stop</code>、<code>interaction.status_update</code>、<code>interaction.completed</code>、<code>error</code>。</p>
+      <p><strong>Limitation:</strong> 不能使用真实 API key，测试数据按规范的 schema 与示例构造，不是真实流量。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> 按事件类型从 JsonDocument 读取字段，不用类型化信封</h3>
+      <p><strong>Ambiguity:</strong> 规范有 25 种 delta、十几种 step；同名字段在不同变体里形状不同（内置工具的 <code>arguments</code> 是对象，<code>arguments_delta</code> 的是字符串）。</p>
+      <p><strong>Choice:</strong> 只解码文字、思考、函数调用三类，其余跳过；字段按类型从 <code>JsonDocument</code> 读取，<code>Str()</code> 只接受字符串值。</p>
+      <p><strong>Verified:</strong> 临时测试：record 里 <code>string? Arguments</code> 遇到 <code>{"code":"print(1)"}</code> 抛 <code>JsonException</code>，会让整个流失败；<code>UnusedVariantsNeverFailTheStream</code> 守住这一点。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> 函数调用参数：两种到达方式</h3>
+      <p><strong>Choice:</strong> 默认 step.start 里就是完整对象（克隆保存）；开启 <code>stream_function_call_arguments</code> 时以 <code>arguments_delta</code> 字符串到达，复用 <code>ToolArgumentsBuffer</code>，有分片时以分片为准，<code>step.stop</code> 时解析。</p>
+      <p><strong>Verified:</strong> 改为初始对象优先 &rarr; 2 个测试失败；step.stop 不标记结束 &rarr; <code>StreamedArgumentsAreRawTextUntilTheStepStops</code> 失败（已吸取第 19 篇的教训，测试检查了 stop 之后、completed 之前的快照）。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> 状态映射</h3>
+      <p><strong>Choice:</strong> <code>requires_action</code> &rarr; tool_use；<code>incomplete</code> / 已废弃的 <code>budget_exceeded</code> &rarr; length；<code>cancelled</code> &rarr; aborted；<code>failed</code> &rarr; 抛出 errors[0]；<code>requires_continuation</code> &rarr; 抛异常（还不支持续传，不能把截断的回答当作正常结束）；有函数调用且状态缺失或为 completed &rarr; tool_use；其余 &rarr; end_turn。</p>
+      <p><strong>Verified:</strong> failed 不报错、continuation 当正常结束、去掉"有调用即 tool_use"，各自让对应测试失败。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-question">Question</span> 待真实流量确认</h3>
+      <p><strong>Unverified:</strong> (1) 每条 data 是裸事件还是包在 <code>{"data": ...}</code> 里（两种都接受，<code>WrappedEventsAreAccepted</code>）；(2) 参数分片时 step.start 的 arguments 是否为空对象；(3) 完成状态为 completed 还是 requires_action 时出现函数调用；(4) 错误 code 是 URI，<code>ErrorType</code> 直接存 URI。</p>
+    </div>
+
     <p class="footer">pi-net implementation notes</p>
   </div>
 </body>
