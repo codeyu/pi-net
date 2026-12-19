@@ -1,0 +1,184 @@
+using System.Text;
+using System.Text.Json;
+using PiNet.Agent;
+
+namespace PiNet.Agent.Tests;
+
+public sealed class ReadToolTests : IDisposable
+{
+    // Each test gets its own directory: Base holds Root plus room for files that
+    // must sit outside Root (Go: t.TempDir, removed when the test ends).
+    private readonly string baseDir = Path.Combine(Path.GetTempPath(), "pinet-read-" + Guid.NewGuid().ToString("N"));
+    private readonly string root;
+
+    public ReadToolTests()
+    {
+        root = Path.Combine(baseDir, "root");
+        Directory.CreateDirectory(root);
+    }
+
+    public void Dispose() => Directory.Delete(baseDir, recursive: true);
+
+    private static async Task<string> RunRead(ReadTool tool, object args)
+    {
+        var json = JsonSerializer.SerializeToElement(args);
+        var res = await tool.ExecuteAsync("call-1", json, null, CancellationToken.None);
+        return string.Concat(res.Content.OfType<TextContent>().Select(c => c.Text));
+    }
+
+    [Fact]
+    public async Task ReadToolBasic()
+    {
+        File.WriteAllText(Path.Combine(root, "hello.txt"), "line one\nline two\nline three\n");
+
+        var text = await RunRead(new ReadTool { Root = root }, new { path = "hello.txt" });
+
+        Assert.Contains("line one", text);
+        Assert.Contains("line three", text);
+        // Line numbers present.
+        Assert.Contains("1\tline one", text);
+        Assert.Contains("3\tline three", text);
+    }
+
+    [Fact]
+    public async Task ReadToolOffsetLimit()
+    {
+        File.WriteAllText(Path.Combine(root, "rows.txt"), string.Concat(Enumerable.Repeat("row\n", 10)));
+
+        var text = await RunRead(new ReadTool { Root = root }, new { path = "rows.txt", offset = 3, limit = 2 });
+
+        // Should include line numbers 3 and 4, not 2 or 5.
+        Assert.Contains("3\trow", text);
+        Assert.Contains("4\trow", text);
+        Assert.DoesNotContain("2\trow", text);
+        Assert.DoesNotContain("5\trow", text);
+    }
+
+    [Fact]
+    public async Task ReadToolMissingFile()
+    {
+        var text = await RunRead(new ReadTool { Root = root }, new { path = "nope.txt" });
+        Assert.Contains("does not exist", text);
+    }
+
+    [Fact]
+    public async Task ReadToolPathTraversal()
+    {
+        // A secret sits outside the root.
+        File.WriteAllText(Path.Combine(baseDir, "secret.txt"), "top secret");
+
+        var text = await RunRead(new ReadTool { Root = root }, new { path = "../secret.txt" });
+
+        Assert.DoesNotContain("top secret", text);
+        Assert.Contains("outside the workspace root", text);
+    }
+
+    [Fact]
+    public async Task ReadToolDirectory()
+    {
+        Directory.CreateDirectory(Path.Combine(root, "subdir"));
+        var text = await RunRead(new ReadTool { Root = root }, new { path = "subdir" });
+        Assert.Contains("is a directory", text);
+    }
+
+    [Fact]
+    public async Task ReadToolTruncation()
+    {
+        File.WriteAllText(Path.Combine(root, "big.txt"), string.Concat(Enumerable.Repeat("x\n", ReadTool.MaxLines + 50)));
+        var text = await RunRead(new ReadTool { Root = root }, new { path = "big.txt" });
+        Assert.Contains("output truncated", text);
+    }
+
+    [Fact]
+    public async Task ReadToolMissingPathArg()
+    {
+        var text = await RunRead(new ReadTool { Root = root }, new { });
+        Assert.Contains("path is required", text);
+    }
+
+    [Fact]
+    public void ReadToolSchemaAndMode()
+    {
+        var tool = new ReadTool();
+        Assert.Equal("read", tool.Name);
+        Assert.Equal(ToolExecutionMode.Parallel, tool.ExecutionMode);
+        Assert.Equal(JsonValueKind.Object, tool.Schema.ValueKind);
+    }
+
+    // --- pi-net additions -------------------------------------------------
+
+    [Fact]
+    public async Task AbsolutePaths()
+    {
+        File.WriteAllText(Path.Combine(root, "inside.txt"), "inside");
+        File.WriteAllText(Path.Combine(baseDir, "outside.txt"), "outside");
+        var tool = new ReadTool { Root = root };
+
+        Assert.Contains("1\tinside", await RunRead(tool, new { path = Path.Combine(root, "inside.txt") }));
+        // A sibling directory that merely shares the root's name as a prefix.
+        Directory.CreateDirectory(root + "-evil");
+        File.WriteAllText(Path.Combine(root + "-evil", "x.txt"), "evil");
+        Assert.Contains("outside the workspace root", await RunRead(tool, new { path = Path.Combine(root + "-evil", "x.txt") }));
+        Assert.Contains("outside the workspace root", await RunRead(tool, new { path = Path.Combine(baseDir, "outside.txt") }));
+        // ".." in the middle that stays inside is fine.
+        Assert.Contains("1\tinside", await RunRead(tool, new { path = "sub/../inside.txt" }));
+    }
+
+    [Fact]
+    public async Task FileNameStartingWithDotsIsInside()
+    {
+        // "..notes.txt" is an ordinary name, not a parent reference.
+        File.WriteAllText(Path.Combine(root, "..notes.txt"), "dots");
+        Assert.Contains("1\tdots", await RunRead(new ReadTool { Root = root }, new { path = "..notes.txt" }));
+    }
+
+    [Fact]
+    public async Task OtherDriveIsOutside()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return; // drive letters exist only on Windows
+        }
+        var otherDrive = char.ToUpperInvariant(root[0]) == 'C' ? "D" : "C";
+
+        var text = await RunRead(new ReadTool { Root = root }, new { path = otherDrive + @":\secret.txt" });
+
+        Assert.Contains("outside the workspace root", text);
+    }
+
+    [Fact]
+    public async Task ReadsFileOpenForWriting()
+    {
+        var path = Path.Combine(root, "live.log");
+        // Another writer holds the file open (e.g. a running build's log).
+        await using var writer = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.ReadWrite);
+        writer.Write("still writing\n"u8);
+        writer.Flush();
+
+        Assert.Contains("1\tstill writing", await RunRead(new ReadTool { Root = root }, new { path = "live.log" }));
+    }
+
+    [Fact]
+    public async Task LongLineTruncationKeepsSurrogatePairs()
+    {
+        // 1999 'a' then an emoji (two UTF-16 chars) straddling the cut at 2000.
+        var line = new string('a', ReadTool.MaxLineLength - 1) + "😀" + "tail";
+        using var input = new MemoryStream(Encoding.UTF8.GetBytes(line + "\n"));
+
+        var (text, truncated) = await ReadTool.ReadNumberedAsync(input, 0, 0, CancellationToken.None);
+
+        Assert.False(truncated);
+        Assert.Contains("… (line truncated)", text);
+        Assert.DoesNotContain("tail", text);
+        // No lone high surrogate left behind: the text round-trips through UTF-8.
+        Assert.Equal(text, Encoding.UTF8.GetString(Encoding.UTF8.GetBytes(text)));
+    }
+
+    [Fact]
+    public async Task ExactlyMaxLinesIsNotTruncated()
+    {
+        using var input = new MemoryStream(Encoding.UTF8.GetBytes(string.Concat(Enumerable.Repeat("x\n", ReadTool.MaxLines))));
+        var (_, truncated) = await ReadTool.ReadNumberedAsync(input, 0, 0, CancellationToken.None);
+        Assert.False(truncated);
+    }
+}

@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Implementation Notes — pi-net 第 12 篇（对应 pigo #34）</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: #FAF9F6;
+      color: #1a1a1a;
+      padding: 2.5rem 2rem;
+      line-height: 1.7;
+    }
+    .container { max-width: 800px; margin: 0 auto; }
+    h1 { font-size: 1.375rem; font-weight: 700; margin-bottom: 0.25rem; }
+    .meta { color: #8B8680; font-size: 0.8125rem; margin-bottom: 2rem; }
+    h2 {
+      font-size: 1rem;
+      font-weight: 600;
+      margin-top: 2rem;
+      margin-bottom: 0.75rem;
+      padding-bottom: 0.375rem;
+      border-bottom: 1px solid #E8E4DE;
+      display: flex; align-items: center; gap: 0.5rem;
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+    .dot.design { background: #5B8A72; }
+    .dot.deviation { background: #D97757; }
+    .dot.tradeoff { background: #4A6FA5; }
+    .dot.question { background: #D4A843; }
+    .item {
+      background: #FFFFFF;
+      border: 1px solid #E8E4DE;
+      border-radius: 8px;
+      padding: 1rem 1.25rem;
+      margin-bottom: 0.75rem;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.03);
+    }
+    .item h3 { font-size: 0.875rem; font-weight: 600; margin-bottom: 0.375rem; }
+    .item p { font-size: 0.8125rem; color: #4A4540; margin-bottom: 0.375rem; }
+    .label {
+      display: inline-block; font-size: 0.6875rem; font-weight: 500;
+      padding: 0.125rem 0.5rem; border-radius: 4px; margin-right: 0.375rem;
+    }
+    .label-design { background: #F5F8F6; color: #5B8A72; border: 1px solid #5B8A72; }
+    .label-deviation { background: #FFF5F0; color: #D97757; border: 1px solid #D97757; }
+    .label-tradeoff { background: #F0F4F8; color: #4A6FA5; border: 1px solid #4A6FA5; }
+    .label-question { background: #FDF8F0; color: #D4A843; border: 1px solid #D4A843; }
+    .none { color: #B0AAA4; font-style: italic; font-size: 0.8125rem; }
+    code { background: #F0EEE9; padding: 0.05rem 0.3rem; border-radius: 3px; font-size: 0.78rem; }
+    .footer { text-align: center; margin-top: 2.5rem; color: #B0AAA4; font-size: 0.6875rem; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Implementation Notes</h1>
+    <p class="meta">pi-net 第 12 篇 &mdash; 对应 pigo <code>f26301a</code> / Issue <a href="https://github.com/smallnest/pigo/issues/34">#34</a> read 工具（US-015） &mdash; 2026-12-19</p>
+    <p class="meta">结构仿照 pigo 的 <code>docs/issue#0034.html</code>（MIT, &copy; smallnest），内容是 C# 实现中的决策。</p>
+
+    <h2><span class="dot design"></span> Design Decisions</h2>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> 越界检查：GetFullPath + GetRelativePath，外加 IsPathRooted</h3>
+      <p><strong>Go 做法:</strong> <code>filepath.Join</code> + <code>filepath.Rel</code>，<code>rel</code> 为 <code>..</code> 或以 <code>../</code> 开头就拒绝；不同盘符时 <code>Rel</code> 返回错误，也被拒绝。</p>
+      <p><strong>Choice:</strong> <code>Path.GetFullPath(Path.Combine(absRoot, p))</code> 规范化，<code>Path.GetRelativePath</code> 求相对路径。不同盘符时 .NET <em>不报错</em>，而是原样返回绝对路径，所以多加一条 <code>Path.IsPathRooted(rel)</code>。实验去掉它，<code>OtherDriveIsOutside</code> 失败（报"不存在"而不是"越界"）。</p>
+      <p><strong>Why not StartsWith:</strong> 实验把检查换成 <code>full.StartsWith(absRoot)</code>，<code>root-evil</code> 这种同名前缀的兄弟目录被放行，<code>AbsolutePaths</code> 失败。只判断 <code>rel.StartsWith("..")</code> 又会误伤 <code>..notes.txt</code> 这种合法文件名，<code>FileNameStartingWithDotsIsInside</code> 失败。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> 打开文件用 FileShare.ReadWrite | Delete</h3>
+      <p><strong>Choice:</strong> Go 的 <code>os.Open</code> 不加锁。.NET 的 <code>File.OpenRead</code> 是 <code>FileShare.Read</code>，在 Windows 上，如果别的进程正以写方式打开这个文件（比如正在写的日志），打开会失败。实验改成 <code>FileShare.Read</code>，<code>ReadsFileOpenForWriting</code> 失败。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> 异步读取，支持取消</h3>
+      <p><strong>Choice:</strong> <code>FileStream(useAsync: true)</code> + <code>StreamReader.ReadLineAsync(ct)</code>，<code>await using</code> 释放文件。读一个大文件时可以被取消。</p>
+    </div>
+
+    <h2><span class="dot deviation"></span> Deviations</h2>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 单行上限按字符数，不切开代理对</h3>
+      <p><strong>Implemented:</strong> Go 按 <em>字节</em> 截到 2000，可能把一个多字节 UTF-8 字符（比如中文、emoji）切成两半，产生无效 UTF-8。C# 的 string 是 UTF-16，按 <em>字符</em> 截到 2000；如果第 2000 个字符是代理对的前半，就少截一个。实验去掉这个判断，<code>LongLineTruncationKeepsSurrogatePairs</code> 失败：半个 emoji 经 UTF-8 编码后变成了 <code>U+FFFD</code>。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 行的切分与 BOM</h3>
+      <p><strong>Implemented:</strong> <code>StreamReader.ReadLine</code> 把 <code>\n</code>、<code>\r\n</code> 和单独的 <code>\r</code> 都当作换行；Go 的 <code>bufio.ScanLines</code> 只认 <code>\n</code>（并去掉行尾的 <code>\r</code>）。只有单独 <code>\r</code> 的老式 Mac 文件，行号会不同。<code>StreamReader</code> 会识别并去掉文件开头的 BOM，Go 会把 BOM 留在第 1 行。Go 的 <code>Scanner</code> 单行超过 16 MiB 会静默停止，C# 没有这个上限。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 多六个测试</h3>
+      <p><strong>Implemented:</strong> <code>AbsolutePaths</code>（根内绝对路径、同名前缀兄弟目录、根外绝对路径、中间带 <code>..</code> 但仍在根内）、<code>FileNameStartingWithDotsIsInside</code>、<code>OtherDriveIsOutside</code>（仅 Windows）、<code>ReadsFileOpenForWriting</code>、<code>LongLineTruncationKeepsSurrogatePairs</code>、<code>ExactlyMaxLinesIsNotTruncated</code>。</p>
+    </div>
+
+    <h2><span class="dot tradeoff"></span> Tradeoffs</h2>
+    <div class="item">
+      <h3><span class="label label-tradeoff">Tradeoff</span> 截断按行数（2000）而非字节数</h3>
+      <p><strong>Winner:</strong> 与 pigo 相同。和行号、offset 分页配合得最好；单行另有 2000 字符上限，防止一行撑爆输出。</p>
+    </div>
+
+    <h2><span class="dot question"></span> Open Questions</h2>
+    <div class="item">
+      <h3><span class="label label-question">Question</span> pigo 的笔记说读失败是 "IsError result"，代码里并没有设置错误标志</h3>
+      <p><strong>Observed:</strong> <code>errorResult</code> 只构造一个带文字的结果，没有错误标志；工具执行器只在工具返回 Go error（C# 里是抛异常）时才把 <code>IsError</code> 设为 true。实验：通过 <code>ToolExecutor</code> 读一个不存在的文件，得到 <code>IsError=False</code>，文字是 "read: file ... does not exist"。模型能看到错误文字，但 API 层面的 <code>is_error</code> 标志是 false。pigo 到最新提交仍是如此。</p>
+      <p><strong>Status:</strong> 第 12 篇按复刻规则照原样移植。可以作为 12.1 修复：读失败时抛异常，由执行器统一标记为错误。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-question">Question</span> 符号链接可以绕过越界检查</h3>
+      <p><strong>Observed:</strong> 与 pigo 相同，检查只看路径字符串，不解析符号链接。根目录里一个指向根外的链接，路径上看在根内，实际读到根外的文件。等到沙箱相关的提交时再处理。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-question">Question</span> Root 为空时使用当前工作目录</h3>
+      <p><strong>Observed:</strong> 与 pigo 相同。上层装配预计总会显式设置 Root。</p>
+    </div>
+
+    <p class="footer">pi-net implementation notes</p>
+  </div>
+</body>
+</html>

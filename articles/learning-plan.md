@@ -94,6 +94,10 @@ pigo 有不少提交只改文档（如 112～135 写电子书，314～329 建网
 | 持锁期间做阻塞调用的 `sync.Mutex` | `SemaphoreSlim` + `WaitAsync`（`lock` 里不能 await） | 第 11 篇 |
 | `t.Setenv` | 注入 `Func<string, string?>`，不碰真实环境 | 第 11 篇 |
 | `os.IsNotExist(err)` | `FileNotFoundException` 和 `DirectoryNotFoundException` | 第 11 篇 |
+| `filepath.Rel`（不同盘符返回错误） | `Path.GetRelativePath`（不同盘符原样返回，要加 `IsPathRooted`） | 第 12 篇 |
+| `os.Open`（不加锁） | `FileStream` + `FileShare.ReadWrite \| FileShare.Delete` | 第 12 篇 |
+| 字符串按字节切（可能切开多字节字符） | 按 UTF-16 `char` 切（可能切开代理对） | 第 12 篇 |
+| `t.TempDir()` | 测试类构造函数创建、`Dispose` 删除 | 第 12 篇 |
 
 ## 四、进度与薄弱点
 
@@ -114,6 +118,7 @@ pigo 有不少提交只改文档（如 112～135 写电子书，314～329 建网
 | 10 | `3aad93e` 模型注册表与 Provider 目录 | [0010](0010-model-registry.md) | [ ] | [ ] | [ ] | [ ] |
 | 10.1 | .NET 专属：修复目录与 provider 登记冲突 | [0010-1](0010-1-catalog-override-fix.md) | [ ] | [ ] | [ ] | [ ] |
 | 11 | `5dec471` OAuth 与 API Key 解析 | [0011](0011-credentials.md) | [ ] | [ ] | [ ] | [ ] |
+| 12 | `f26301a` 第一个内置工具 read | [0012](0012-read-tool.md) | [ ] | [ ] | [ ] | [ ] |
 
 ### 薄弱点清单
 
