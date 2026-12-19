@@ -10,7 +10,7 @@ public class AnthropicDecoderTests
     // (with signature), a text block and a tool_use block, ending with a
     // tool_use stop reason and output-token usage. Trimmed but structurally
     // faithful to the real wire format (same fixture as pigo).
-    private const string ToolUseSse = """
+    internal const string ToolUseSse = """
         event: message_start
         data: {"type":"message_start","message":{"id":"msg_01ABC","model":"claude-opus-4-8","usage":{"input_tokens":42,"output_tokens":1}}}
 

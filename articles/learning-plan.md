@@ -135,6 +135,8 @@ pigo 有不少提交只改文档（如 112～135 写电子书，314～329 建网
 | 同一个包内的测试共享辅助函数 | internal 静态类（`SseFixtures`） | 第 20 篇 |
 | `json.RawMessage` 字段透传 | `JsonElement` 属性（序列化器自动克隆）；camelCase 用 `JsonSerializerOptions.Web` | 第 21 篇 |
 | 一个 struct 承载所有变体（字段形状冲突会 Unmarshal 失败） | 变体多时用 `JsonDocument` 按类型读取；`switch` 的 case guard（`_ when 条件`） | 第 21.1 篇 |
+| `map[string]any` 拼 JSON；`bytes.NewReader(body)` 每次重建 | `JsonObject`/`JsonArray`；`byte[]` 共享、每次新建 `ByteArrayContent`（HttpContent 发送后被释放） | 第 22 篇 |
+| `httptest.Server` capture server | 注入 `HttpClient` + 自定义 `HttpMessageHandler` 记录请求 | 第 22 篇 |
 
 ## 四、进度与薄弱点
 
@@ -172,6 +174,7 @@ pigo 有不少提交只改文档（如 112～135 写电子书，314～329 建网
 | 21 | `5f374f4` Gemini 解码器（generateContent） | [0021](0021-gemini-decoder.md) | [ ] | [ ] | [ ] | [ ] |
 | 21.1 | .NET 专属：Gemini Interactions API | [0021-1](0021-1-gemini-interactions.md) | [ ] | [ ] | [ ] | [ ] |
 | 21.2 | .NET 专属：保留 Gemini thoughtSignature | [0021-2](0021-2-thought-signature.md) | [ ] | [ ] | [ ] | [ ] |
+| 22 | `41bf758` 第一批 Provider | [0022](0022-first-providers.md) | [ ] | [ ] | [ ] | [ ] |
 
 ### 薄弱点清单
 

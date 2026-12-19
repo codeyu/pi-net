@@ -34,3 +34,4 @@
 | 21 | `5f374f4` | Gemini 解码器（generateContent） | [0021-gemini-decoder.md](0021-gemini-decoder.md) |
 | 21.1 | .NET 专属 | Gemini 的新接口 Interactions API | [0021-1-gemini-interactions.md](0021-1-gemini-interactions.md) |
 | 21.2 | .NET 专属 | 别丢掉 thoughtSignature | [0021-2-thought-signature.md](0021-2-thought-signature.md) |
+| 22 | `41bf758` | 第一批 Provider（OpenRouter、Ollama、Bedrock） | [0022-first-providers.md](0022-first-providers.md) |

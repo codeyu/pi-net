@@ -8,7 +8,7 @@ public class OpenAIDecoderTests
     // A recorded OpenAI Chat Completions SSE stream covering a text delta
     // followed by a two-fragment tool call, ending with finish_reason=tool_calls
     // and a final usage-only chunk (same fixture as pigo).
-    private const string ToolCallSse = """
+    internal const string ToolCallSse = """
         data: {"id":"chatcmpl-1","model":"gpt-4o","choices":[{"delta":{"role":"assistant"}}]}
 
         data: {"id":"chatcmpl-1","model":"gpt-4o","choices":[{"delta":{"content":"Let me "}}]}

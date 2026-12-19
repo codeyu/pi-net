@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Implementation Notes — pi-net 第 22 篇（对应 pigo #33）</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: #FAF9F6;
+      color: #1a1a1a;
+      padding: 2.5rem 2rem;
+      line-height: 1.7;
+    }
+    .container { max-width: 800px; margin: 0 auto; }
+    h1 { font-size: 1.375rem; font-weight: 700; margin-bottom: 0.25rem; }
+    .meta { color: #8B8680; font-size: 0.8125rem; margin-bottom: 2rem; }
+    h2 {
+      font-size: 1rem;
+      font-weight: 600;
+      margin-top: 2rem;
+      margin-bottom: 0.75rem;
+      padding-bottom: 0.375rem;
+      border-bottom: 1px solid #E8E4DE;
+      display: flex; align-items: center; gap: 0.5rem;
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+    .dot.design { background: #5B8A72; }
+    .dot.deviation { background: #D97757; }
+    .dot.tradeoff { background: #4A6FA5; }
+    .dot.question { background: #D4A843; }
+    .item {
+      background: #FFFFFF;
+      border: 1px solid #E8E4DE;
+      border-radius: 8px;
+      padding: 1rem 1.25rem;
+      margin-bottom: 0.75rem;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.03);
+    }
+    .item h3 { font-size: 0.875rem; font-weight: 600; margin-bottom: 0.375rem; }
+    .item p { font-size: 0.8125rem; color: #4A4540; margin-bottom: 0.375rem; }
+    .label {
+      display: inline-block; font-size: 0.6875rem; font-weight: 500;
+      padding: 0.125rem 0.5rem; border-radius: 4px; margin-right: 0.375rem;
+    }
+    .label-design { background: #F5F8F6; color: #5B8A72; border: 1px solid #5B8A72; }
+    .label-deviation { background: #FFF5F0; color: #D97757; border: 1px solid #D97757; }
+    .label-tradeoff { background: #F0F4F8; color: #4A6FA5; border: 1px solid #4A6FA5; }
+    .label-question { background: #FDF8F0; color: #D4A843; border: 1px solid #D4A843; }
+    .none { color: #B0AAA4; font-style: italic; font-size: 0.8125rem; }
+    code { background: #F0EEE9; padding: 0.05rem 0.3rem; border-radius: 3px; font-size: 0.78rem; }
+    .footer { text-align: center; margin-top: 2.5rem; color: #B0AAA4; font-size: 0.6875rem; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Implementation Notes</h1>
+    <p class="meta">pi-net 第 22 篇 &mdash; 对应 pigo <code>41bf758</code> / Issue <a href="https://github.com/smallnest/pigo/issues/33">#33</a> 首批具体 Provider：Bedrock / OpenRouter / Ollama（US-013） &mdash; 2026-12-19</p>
+    <p class="meta">结构仿照 pigo 的 <code>docs/issue#0033.html</code>（MIT, &copy; smallnest），内容是 C# 实现中的决策。</p>
+
+    <h2><span class="dot design"></span> Design Decisions</h2>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> 两个共享 driver，按线协议而不是按厂商划分（沿用 pigo）</h3>
+      <p><strong>Choice:</strong> <code>OpenAICompatDriver</code>（OpenRouter、Ollama）和 <code>AnthropicCompatDriver</code>（Bedrock）是 internal 类，对外只暴露 <code>Providers.OpenRouter / Ollama / Bedrock</code> 三个工厂方法，返回 <code>IProvider</code>。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> 请求体用 System.Text.Json.Nodes 构造</h3>
+      <p><strong>Choice:</strong> Go 用 <code>map[string]any</code>；C# 对应 <code>JsonObject</code> / <code>JsonArray</code>，可选字段（tools、system）按条件加入。工具 schema 和调用参数通过 <code>JsonNode.Parse(GetRawText())</code> 嵌入。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> 请求体编码一次，每次连接新建 HttpContent</h3>
+      <p><strong>Choice:</strong> 请求体先编码成 <code>byte[]</code>，<code>NewRequest</code> 每次调用都新建 <code>ByteArrayContent</code>。<code>HttpContent</code> 发送一次后就被释放，不能在重试时复用。</p>
+      <p><strong>Verified:</strong> 改成共享一个 content &rarr; 多个测试失败（<code>ObjectDisposedException</code>）；<code>RetryRebuildsTheRequestBody</code> 用 503 + 重试确认两次请求体相同。</p>
+    </div>
+
+    <h2><span class="dot deviation"></span> Deviations</h2>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 测试注入 HttpClient，而不是起一个服务器</h3>
+      <p><strong>Spec:</strong> pigo 用 <code>httptest.Server</code> 当 capture server。</p>
+      <p><strong>Implemented:</strong> 三个工厂方法多一个可选的 <code>HttpClient? client</code> 参数，测试传入带 <code>CaptureHandler</code> 的客户端，记录 URI、header 和请求体后回放 SSE。不开端口。为 null 时用 transport 的共享客户端。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 早期错误用 ProviderConfigException</h3>
+      <p><strong>Implemented:</strong> Go 返回 <code>error</code>；C# 抛专门的 <code>ProviderConfigException</code>，消息与 pigo 相同（<code>openrouter: missing API key</code>），只提 provider 名，不含 key。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 必要的适配</h3>
+      <p><strong>Implemented:</strong> OpenRouter 归因 header 改为 pi-net 自己的（<code>X-Title: pi-net</code>）。<code>max_tokens</code> 额外接受 <code>long</code>（Go 只有 JSON 解码得到的 int / float64，C# 调用方常直接传 long）。没能解析的参数在 ToolArgumentsBuffer 里是 JSON 字符串，OpenAI 的 <code>arguments</code> 取字符串本身而不是带引号的副本（对应 Go 的 <code>string(rawMessage)</code>）。</p>
+    </div>
+
+    <h2><span class="dot question"></span> Open Questions（照搬 pigo，观察到的问题）</h2>
+    <div class="item">
+      <h3><span class="label label-question">Question</span> Anthropic 请求体没有 model 字段</h3>
+      <p><strong>Observed:</strong> 临时测试打印出 Bedrock 的请求体：<code>{"messages":[...],"stream":true,"max_tokens":4096}</code>。<code>pathFor</code> 为 null 时路径是 <code>/messages</code>，模型 id 在请求里完全不出现。直连 Anthropic Messages API 时 model 是必填字段；Bedrock 的模型在路径里（<code>/model/{id}/invoke-with-response-stream</code>），还要求 <code>anthropic_version</code>，响应是 AWS event-stream 二进制帧。pigo 的笔记承认了后者，但前者（选不了模型）没有提到。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-question">Question</span> 信息在编码时丢失</h3>
+      <p><strong>Observed:</strong> 工具结果的 <code>IsError</code> 没有传给模型（Anthropic 有 <code>is_error</code>）；图片被丢弃；<code>ThinkingLevel</code> 被忽略；Anthropic 侧丢弃 thinking 块。没能解析的参数在 Anthropic 侧会变成字符串 <code>input</code>，API 要求它是对象。</p>
+    </div>
+
+    <p class="footer">pi-net implementation notes</p>
+  </div>
+</body>
+</html>
