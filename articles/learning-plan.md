@@ -144,6 +144,9 @@ pigo 有不少提交只改文档（如 112～135 写电子书，314～329 建网
 | 录制真实响应做 golden 文件（`testdata/`） | `Fixtures/**/*.sse` + `CopyToOutputDirectory`；`.gitattributes` 里 `*.sse -text` 防止换行被改 | 第 24.1 篇 |
 | `os.IsNotExist(err)` 区分"没有"和"读不了" | `catch (FileNotFoundException or DirectoryNotFoundException)` 跳过，其余包装重抛 | 第 25 篇 |
 | `filepath.Clean` / `filepath.Dir` / `cur == root` | `Path.GetFullPath` + `TrimEndingDirectorySeparator` / `Path.GetDirectoryName`（根返回 null）/ 按平台忽略大小写 | 第 25 篇 |
+| 指针字段 `*string` 表示"未设置" | 可空引用 `string?`；合并用 `layer.Model ?? model` | 第 26 篇 |
+| `switch` 精确匹配字符串枚举 | 不用 `Enum.TryParse`（接受大小写变体和数字）；按 `ToWire()` 反查 | 第 26 篇 |
+| `encoding/json`：key 不区分大小写 | `JsonSerializerOptions { PropertyNameCaseInsensitive = true }` | 第 26 篇 |
 
 ## 四、进度与薄弱点
 
@@ -187,6 +190,7 @@ pigo 有不少提交只改文档（如 112～135 写电子书，314～329 建网
 | 24 | `59957c5` headless 运行模式与 pinet 命令 | [0024](0024-headless-cli.md) | [ ] | [ ] | [ ] | [ ] |
 | 24.1 | .NET 专属：真实 Gemini 流量验证（thought_signature、退出码、真 id） | [0024-1](0024-1-gemini-live.md) | [ ] | [ ] | [ ] | [ ] |
 | 25 | `b9548ff` 系统提示组装与 AGENTS.md 注入 | [0025](0025-system-prompt.md) | [ ] | [ ] | [ ] | [ ] |
+| 26 | `2e50015` 分层配置系统 | [0026](0026-layered-config.md) | [ ] | [ ] | [ ] | [ ] |
 
 ### 薄弱点清单
 

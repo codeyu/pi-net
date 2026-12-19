@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Implementation Notes — pi-net 第 26 篇（对应 pigo #42）</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: #FAF9F6;
+      color: #1a1a1a;
+      padding: 2.5rem 2rem;
+      line-height: 1.7;
+    }
+    .container { max-width: 800px; margin: 0 auto; }
+    h1 { font-size: 1.375rem; font-weight: 700; margin-bottom: 0.25rem; }
+    .meta { color: #8B8680; font-size: 0.8125rem; margin-bottom: 2rem; }
+    h2 {
+      font-size: 1rem;
+      font-weight: 600;
+      margin-top: 2rem;
+      margin-bottom: 0.75rem;
+      padding-bottom: 0.375rem;
+      border-bottom: 1px solid #E8E4DE;
+      display: flex; align-items: center; gap: 0.5rem;
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+    .dot.design { background: #5B8A72; }
+    .dot.deviation { background: #D97757; }
+    .dot.tradeoff { background: #4A6FA5; }
+    .dot.question { background: #D4A843; }
+    .item {
+      background: #FFFFFF;
+      border: 1px solid #E8E4DE;
+      border-radius: 8px;
+      padding: 1rem 1.25rem;
+      margin-bottom: 0.75rem;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.03);
+    }
+    .item h3 { font-size: 0.875rem; font-weight: 600; margin-bottom: 0.375rem; }
+    .item p { font-size: 0.8125rem; color: #4A4540; margin-bottom: 0.375rem; }
+    .label {
+      display: inline-block; font-size: 0.6875rem; font-weight: 500;
+      padding: 0.125rem 0.5rem; border-radius: 4px; margin-right: 0.375rem;
+    }
+    .label-design { background: #F5F8F6; color: #5B8A72; border: 1px solid #5B8A72; }
+    .label-deviation { background: #FFF5F0; color: #D97757; border: 1px solid #D97757; }
+    .label-tradeoff { background: #F0F4F8; color: #4A6FA5; border: 1px solid #4A6FA5; }
+    .label-question { background: #FDF8F0; color: #D4A843; border: 1px solid #D4A843; }
+    .none { color: #B0AAA4; font-style: italic; font-size: 0.8125rem; }
+    code { background: #F0EEE9; padding: 0.05rem 0.3rem; border-radius: 3px; font-size: 0.78rem; }
+    .footer { text-align: center; margin-top: 2.5rem; color: #B0AAA4; font-size: 0.6875rem; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Implementation Notes</h1>
+    <p class="meta">pi-net 第 26 篇 &mdash; 对应 pigo <code>2e50015</code> / Issue <a href="https://github.com/smallnest/pigo/issues/42">#42</a> 分层配置系统（US-023） &mdash; 2026-12-19</p>
+    <p class="meta">结构仿照 pigo 的 <code>docs/issue#0042.html</code>（MIT, &copy; smallnest），内容是 C# 实现中的决策。</p>
+
+    <h2><span class="dot design"></span> Design Decisions</h2>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> 可空字段区分"没设"和"设成空"（沿用 pigo）</h3>
+      <p><strong>Choice:</strong> Go 用 <code>*string</code>，C# 用 <code>string?</code>：null 表示本层没设，透传下层；<code>""</code> 是显式值，会覆盖。合并是字段级替换，凭据按 provider 合并。</p>
+      <p><strong>Verified:</strong> 把 <code>""</code> 也当成没设作为实验，<code>EmptyStringIsAnExplicitValue</code> 失败。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> 合并后再校验（沿用 pigo）</h3>
+      <p><strong>Choice:</strong> 枚举类字段在层里保持字符串，<code>Resolve</code> 合并完才解析和校验。低层的坏值被高层覆盖时不算错误。错误用 <code>ConfigException</code>；缺文件返回 null，读不了抛 <code>IOException</code>，JSON 错抛 <code>FormatException</code>（沿用第 12 篇 ApiKeyConfig 的约定）。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> 不接入 CLI（沿用 pigo）</h3>
+      <p><strong>Choice:</strong> pigo 这个提交只交付库，配置文件位置和 CLI flag 层留给之后的提交。pi-net 也一样，<code>pinet</code> 的行为没有变化。</p>
+    </div>
+
+    <h2><span class="dot deviation"></span> Deviations</h2>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 级别只接受精确的小写名称</h3>
+      <p><strong>Implemented:</strong> 用 <code>ThinkingLevel.ToWire()</code> 反查，不用 <code>Enum.TryParse</code>：后者会接受 <code>"High"</code>、<code>"4"</code>，甚至不对应任何成员的 <code>"999"</code>。Go 的 <code>switch</code> 只认精确字符串。</p>
+      <p><strong>Verified:</strong> 换成 <code>Enum.TryParse(ignoreCase: true)</code>，4 个测试失败。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> JSON 按 Go 的规则读</h3>
+      <p><strong>Implemented:</strong> Go 的 <code>encoding/json</code> 匹配 key 时不区分大小写、忽略未知字段；System.Text.Json 默认区分大小写，所以设置 <code>PropertyNameCaseInsensitive = true</code>。文件内容是 <code>null</code> 时得到空层。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 防止凭据泄漏和被意外修改</h3>
+      <p><strong>Implemented:</strong> <code>Config</code> 和 <code>ConfigLayer</code> 用 class 而不是 record，没有会打印凭据的 <code>ToString</code>。<code>Resolve</code> 复制凭据字典，之后修改层不会影响结果。环境变量名是 <code>PINET_*</code>，和 pigo 一样不读凭据环境变量。</p>
+    </div>
+
+    <h2><span class="dot question"></span> Open Questions（沿用 pigo）</h2>
+    <div class="item">
+      <h3><span class="label label-question">Question</span> 配置文件放在哪里</h3>
+      <p><strong>Open:</strong> 只提供按路径加载，全局和项目配置的标准位置由之后接入 CLI 时决定。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-question">Question</span> Provider 不校验</h3>
+      <p><strong>Open:</strong> 空 provider 和未知 provider 都不报错，和 pigo 一样。</p>
+    </div>
+
+    <p class="footer">pi-net implementation notes</p>
+  </div>
+</body>
+</html>

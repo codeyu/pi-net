@@ -40,3 +40,4 @@
 | 24 | `59957c5` | headless 运行模式与 pinet 命令 | [0024-headless-cli.md](0024-headless-cli.md) |
 | 24.1 | .NET 专属 | 用真实 Gemini 流量验证与修复 | [0024-1-gemini-live.md](0024-1-gemini-live.md) |
 | 25 | `b9548ff` | 系统提示组装与 AGENTS.md 注入 | [0025-system-prompt.md](0025-system-prompt.md) |
+| 26 | `2e50015` | 分层配置系统 | [0026-layered-config.md](0026-layered-config.md) |
