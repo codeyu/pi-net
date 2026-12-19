@@ -73,6 +73,9 @@ pigo 有不少提交只改文档（如 112～135 写电子书，314～329 建网
 | 切片（值类型的切片头） | `List<T>`（引用类型），交出去前用 `[.. list]` 复制 | 第 4 篇 |
 | 小写函数 + 同包测试 | `internal` + `InternalsVisibleTo` | 第 4 篇 |
 | 闭包 `f := func(){}` | 本地函数 | 第 4 篇 |
+| `error` 返回值 + `panic`/`recover` | 异常（失败的 Task 与同步抛出都要在 `try` 内 `await`） | 第 5 篇 |
+| 多返回值 `a, b := f()` | 命名元组 + 解构 `var (a, b) = f()` | 第 5 篇 |
+| 测试里 `t.Fatal` | 无等价物；被测代码吞异常时改用计数器断言 | 第 5 篇 |
 
 ## 四、进度与薄弱点
 
@@ -85,6 +88,7 @@ pigo 有不少提交只改文档（如 112～135 写电子书，314～329 建网
 | 2.1 | .NET 专属：升级 .NET 10 + 内置多态 | [0002-1](0002-1-dotnet10-json-polymorphism.md) | [ ] | [ ] | [ ] | [ ] |
 | 3 | `b099e4e` 工具注册表 + Schema 校验 | [0003](0003-tool-registry-and-schema-validation.md) | [ ] | [ ] | [ ] | [ ] |
 | 4 | `249f88e` 流式回填 streamAssistantResponse | [0004](0004-stream-assistant-response.md) | [ ] | [ ] | [ ] | [ ] |
+| 5 | `2044c54` 三阶段工具执行 | [0005](0005-three-phase-tool-execution.md) | [ ] | [ ] | [ ] | [ ] |
 
 ### 薄弱点清单
 
