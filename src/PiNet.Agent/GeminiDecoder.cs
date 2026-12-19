@@ -20,6 +20,13 @@
 // is present, so the presence of any function call maps the stop reason to
 // tool_use.
 //
+// Parts may carry an opaque thoughtSignature (Gemini 3+ thinking models). It
+// must be sent back on the same part, or the next request fails with 400 for
+// function calls, so it is kept: on the ToolCallContent for a functionCall
+// part (only the first of parallel calls has one), and as the TextContent's
+// TextSignature for text, where streaming may deliver it in an empty-text part.
+// pigo drops it; keeping it is pi-net 21.2.
+//
 // This is Google's generateContent API, now called legacy but still fully
 // supported. The newer Interactions API has its own decoder (pi-net 21.1).
 
@@ -39,6 +46,7 @@ public sealed class GeminiDecoder : IDecoder
 
     private readonly StringBuilder _text = new();
     private readonly StringBuilder _thinking = new();
+    private string? _textSignature; // thoughtSignature of the latest text part
     private readonly List<ToolCallContent> _calls = [];
 
     private string? _responseId;
@@ -92,7 +100,12 @@ public sealed class GeminiDecoder : IDecoder
                 {
                     // The whole call arrives in one part; args is already an object.
                     var args = call.Args.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null ? EmptyObject : call.Args;
-                    _calls.Add(new ToolCallContent("call_" + _calls.Count, call.Name ?? "", args));
+                    // Gemini 3+ rejects the next request (400) unless the
+                    // thoughtSignature comes back on this exact call.
+                    _calls.Add(new ToolCallContent("call_" + _calls.Count, call.Name ?? "", args)
+                    {
+                        ThoughtSignature = NonEmpty(part.ThoughtSignature),
+                    });
                     _hasToolCall = true;
                     events.Add(new StreamToolCallEvent(Partial()));
                 }
@@ -101,9 +114,12 @@ public sealed class GeminiDecoder : IDecoder
                     _thinking.Append(part.Text);
                     events.Add(new StreamThinkingEvent(Partial()));
                 }
-                else if (part.Text is { Length: > 0 } text)
+                else if (part.Text is { Length: > 0 } || NonEmpty(part.ThoughtSignature) is not null)
                 {
-                    _text.Append(text);
+                    // A text answer's signature sits on its final part, and when
+                    // streaming it may come in a part whose text is empty.
+                    _text.Append(part.Text);
+                    _textSignature = NonEmpty(part.ThoughtSignature) ?? _textSignature;
                     events.Add(new StreamTextEvent(Partial()));
                 }
             }
@@ -143,9 +159,9 @@ public sealed class GeminiDecoder : IDecoder
         {
             content.Add(new ThinkingContent(_thinking.ToString()));
         }
-        if (_text.Length > 0)
+        if (_text.Length > 0 || _textSignature is not null)
         {
-            content.Add(new TextContent(_text.ToString()));
+            content.Add(new TextContent(_text.ToString()) { TextSignature = _textSignature });
         }
         content.AddRange(_calls);
         return new AssistantMessage(content)
@@ -158,6 +174,8 @@ public sealed class GeminiDecoder : IDecoder
             Usage = _inputTokens != 0 || _outputTokens != 0 ? new Usage(_inputTokens, _outputTokens) : null,
         };
     }
+
+    private static string? NonEmpty(string? value) => string.IsNullOrEmpty(value) ? null : value;
 
     /// <summary>
     /// MapFinishReason maps a Gemini finishReason. Gemini reports STOP even next
@@ -177,8 +195,9 @@ public sealed class GeminiDecoder : IDecoder
 
     private sealed record WireContent(List<WirePart>? Parts, string? Role);
 
-    // One part: text, thinking text (thought=true), or a functionCall.
-    private sealed record WirePart(string? Text, bool Thought, WireFunctionCall? FunctionCall);
+    // One part: text, thinking text (thought=true), or a functionCall, plus
+    // the opaque thoughtSignature that must be sent back on the same part.
+    private sealed record WirePart(string? Text, bool Thought, WireFunctionCall? FunctionCall, string? ThoughtSignature);
 
     // Args deserializes to a standalone JsonElement (the serializer clones it).
     private sealed record WireFunctionCall(string? Name, JsonElement Args);

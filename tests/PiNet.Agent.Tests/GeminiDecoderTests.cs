@@ -219,4 +219,86 @@ public class GeminiDecoderTests
         Assert.Single(decoder.Finish());
         Assert.Empty(decoder.Finish());
     }
+
+    // --- 21.2: thoughtSignature ---------------------------------------------------
+
+    [Fact]
+    public void FunctionCallKeepsItsThoughtSignature()
+    {
+        // Gemini 3+ answers 400 on the next request unless this comes back.
+        var (_, final) = Feed(Lines(
+            """{"candidates":[{"content":{"parts":[{"functionCall":{"name":"get_weather","args":{"city":"SF"}},"thoughtSignature":"c2lnLTE="}]}}]}""",
+            Finish("STOP")));
+
+        Assert.Equal("c2lnLTE=", Assert.IsType<ToolCallContent>(Assert.Single(final!.Content)).ThoughtSignature);
+    }
+
+    [Fact]
+    public void OnlyTheFirstParallelCallCarriesTheSignature()
+    {
+        // Gemini puts the signature on the first functionCall part only; each
+        // call keeps exactly what its own part had.
+        var (_, final) = Feed(Lines(
+            """{"candidates":[{"content":{"parts":[{"functionCall":{"name":"a","args":{}},"thoughtSignature":"sig-a"},{"functionCall":{"name":"b","args":{}}}]}}]}""",
+            Finish("STOP")));
+
+        var calls = final!.Content.Cast<ToolCallContent>().ToList();
+        Assert.Equal(["sig-a", null], calls.Select(c => c.ThoughtSignature));
+    }
+
+    [Fact]
+    public void SignatureInAnEmptyTextPartIsKept()
+    {
+        // Streaming a text answer, the signature may arrive in a part whose
+        // text is empty. Skipping empty text parts would drop it.
+        var (events, final) = Feed(Lines(Text("Hello"),
+            """{"candidates":[{"content":{"parts":[{"text":"","thoughtSignature":"sig-t"}]}}]}""",
+            Finish("STOP")));
+
+        var text = Assert.IsType<TextContent>(Assert.Single(final!.Content));
+        Assert.Equal(("Hello", "sig-t"), (text.Text, text.TextSignature));
+        Assert.Equal(2, events.OfType<StreamTextEvent>().Count());
+    }
+
+    [Fact]
+    public void LaterTextWithoutSignatureKeepsTheSignature()
+    {
+        // All text parts are merged into one TextContent, so a signature seen
+        // once must stay on it even if more text follows.
+        var (_, final) = Feed(Lines(
+            """{"candidates":[{"content":{"parts":[{"text":"Hel","thoughtSignature":"sig-t"}]}}]}""",
+            Text("lo"), Finish("STOP")));
+
+        Assert.Equal("sig-t", Assert.IsType<TextContent>(Assert.Single(final!.Content)).TextSignature);
+    }
+
+    [Fact]
+    public void EmptyTextWithoutSignatureStillEmitsNothing()
+    {
+        Assert.Empty(new GeminiDecoder().Decode("""{"candidates":[{"content":{"parts":[{"text":""}]}}]}"""));
+    }
+
+    [Fact]
+    public void NoSignatureMeansNull()
+    {
+        var (_, final) = Feed(ToolCallSse);
+
+        Assert.Null(final!.Content.OfType<ToolCallContent>().Single().ThoughtSignature);
+        Assert.Null(final.Content.OfType<TextContent>().Single().TextSignature);
+    }
+
+    [Fact]
+    public void SignatureSurvivesASessionRoundTrip()
+    {
+        // Sessions are stored as JSON; the signature must still be there when
+        // the history is loaded and sent back.
+        var (_, final) = Feed(Lines(
+            """{"candidates":[{"content":{"parts":[{"functionCall":{"name":"ls","args":{}},"thoughtSignature":"c2ln"}]}}]}"""));
+
+        var json = JsonSerializer.Serialize<Content>(final!.Content[0]);
+        var back = Assert.IsType<ToolCallContent>(JsonSerializer.Deserialize<Content>(json));
+
+        Assert.Contains("\"thoughtSignature\":\"c2ln\"", json);
+        Assert.Equal("c2ln", back.ThoughtSignature);
+    }
 }

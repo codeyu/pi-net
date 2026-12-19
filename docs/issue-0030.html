@@ -84,7 +84,7 @@
 
     <h2><span class="dot question"></span> Open Questions</h2>
     <div class="item">
-      <h3><span class="label label-question">Question</span> thoughtSignature 被丢弃（pigo 遗漏，未修复）</h3>
+      <h3><span class="label label-question">Question</span> thoughtSignature 被丢弃（pigo 遗漏，21.2 已修复）</h3>
       <p><strong>Observed:</strong> Gemini 官方文档：Gemini 3 及以后的模型在函数调用时必须把 functionCall part 上的 <code>thoughtSignature</code> 原样传回，否则返回 400。pigo 的 <code>geminiPart</code> 没有这个字段，pi-net 照搬。C# 的 <code>ToolCallContent</code> 已有 <code>ThoughtSignature</code> 属性（第 2 篇），修复只需在解码时保留。</p>
       <p><strong>Plan:</strong> 目前还没有构造 Gemini 请求的代码，这个问题暂时观察不到；在实现请求构造之前修复。</p>
     </div>
@@ -118,6 +118,22 @@
     <div class="item">
       <h3><span class="label label-question">Question</span> 待真实流量确认</h3>
       <p><strong>Unverified:</strong> (1) 每条 data 是裸事件还是包在 <code>{"data": ...}</code> 里（两种都接受，<code>WrappedEventsAreAccepted</code>）；(2) 参数分片时 step.start 的 arguments 是否为空对象；(3) 完成状态为 completed 还是 requires_action 时出现函数调用；(4) 错误 code 是 URI，<code>ErrorType</code> 直接存 URI。</p>
+    </div>
+
+    <h2><span class="dot design"></span> 21.2 Update：保留 thoughtSignature（.NET 专属修复）</h2>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> 签名留在它到达的那个 part 上</h3>
+      <p><strong>Source:</strong> Gemini 文档 Thought signatures：签名必须"原样、在收到它的那个 part 上"传回；Gemini 3/4 的函数调用缺签名返回 400；文本上的签名可选、不校验；并行调用只有第一个 functionCall part 带签名；流式文本回复的签名可能出现在 text 为空的 part 里。</p>
+      <p><strong>Choice:</strong> functionCall part 的签名 &rarr; 该调用的 <code>ToolCallContent.ThoughtSignature</code>（没有就是 null，不从别的调用借）；文本 part 的签名 &rarr; <code>TextContent.TextSignature</code>，保留最近一个非空签名；只带签名的空 text part 不再被跳过。两个属性第 2 篇就有，序列化字段名 <code>thoughtSignature</code> / <code>textSignature</code>，会话存储不丢。</p>
+      <p><strong>Verified:</strong> 4 个实验：丢掉调用签名（3 个测试失败）、恢复"跳过空 text"（1 个）、后续文本清空签名（补了 <code>LaterTextWithoutSignatureKeepsTheSignature</code> 后被抓到）、把签名借给后面的并行调用（1 个）。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-tradeoff">Tradeoff</span> 文本合并成一个 part</h3>
+      <p><strong>Limitation:</strong> 解码器把所有文本 part 合并成一个 <code>TextContent</code>，传回时签名落在合并后的 part 上，和原始 part 边界不完全一致。文本签名不校验，影响的只是模型效果，不会 400。thought part 上的签名文档没有提到，暂不处理。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-question">Question</span> 请求构造时还要做的事</h3>
+      <p><strong>Next:</strong> 构造 Gemini 请求时要把签名写回对应 part；文档要求并行调用的结果放在所有调用之后（FC1+sig、FC2、FR1、FR2），交错排列会 400。</p>
     </div>
 
     <p class="footer">pi-net implementation notes</p>

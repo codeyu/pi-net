@@ -171,6 +171,7 @@ pigo 有不少提交只改文档（如 112～135 写电子书，314～329 建网
 | 20 | `0d7bf81` OpenAI 兼容解码器 | [0020](0020-openai-decoder.md) | [ ] | [ ] | [ ] | [ ] |
 | 21 | `5f374f4` Gemini 解码器（generateContent） | [0021](0021-gemini-decoder.md) | [ ] | [ ] | [ ] | [ ] |
 | 21.1 | .NET 专属：Gemini Interactions API | [0021-1](0021-1-gemini-interactions.md) | [ ] | [ ] | [ ] | [ ] |
+| 21.2 | .NET 专属：保留 Gemini thoughtSignature | [0021-2](0021-2-thought-signature.md) | [ ] | [ ] | [ ] | [ ] |
 
 ### 薄弱点清单
 
