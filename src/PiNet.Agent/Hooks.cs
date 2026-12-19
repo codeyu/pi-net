@@ -4,6 +4,8 @@ namespace PiNet.Agent;
 /// ThinkingLevel is the unified reasoning-effort enum (agent layer). It keeps
 /// pi's full 6 levels; providers map it to their own wire format via a
 /// per-model ThinkingLevelMap (decision #10).
+/// Members are declared from lowest to highest effort and the order is load-
+/// bearing: Thinking.TryClamp compares levels with &lt;=. Do not reorder.
 /// </summary>
 public enum ThinkingLevel
 {

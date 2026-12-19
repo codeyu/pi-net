@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Implementation Notes — pi-net 第 9 篇（对应 pigo #27）</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: #FAF9F6;
+      color: #1a1a1a;
+      padding: 2.5rem 2rem;
+      line-height: 1.7;
+    }
+    .container { max-width: 800px; margin: 0 auto; }
+    h1 { font-size: 1.375rem; font-weight: 700; margin-bottom: 0.25rem; }
+    .meta { color: #8B8680; font-size: 0.8125rem; margin-bottom: 2rem; }
+    h2 {
+      font-size: 1rem;
+      font-weight: 600;
+      margin-top: 2rem;
+      margin-bottom: 0.75rem;
+      padding-bottom: 0.375rem;
+      border-bottom: 1px solid #E8E4DE;
+      display: flex; align-items: center; gap: 0.5rem;
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+    .dot.design { background: #5B8A72; }
+    .dot.deviation { background: #D97757; }
+    .dot.tradeoff { background: #4A6FA5; }
+    .dot.question { background: #D4A843; }
+    .item {
+      background: #FFFFFF;
+      border: 1px solid #E8E4DE;
+      border-radius: 8px;
+      padding: 1rem 1.25rem;
+      margin-bottom: 0.75rem;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.03);
+    }
+    .item h3 { font-size: 0.875rem; font-weight: 600; margin-bottom: 0.375rem; }
+    .item p { font-size: 0.8125rem; color: #4A4540; margin-bottom: 0.375rem; }
+    .label {
+      display: inline-block; font-size: 0.6875rem; font-weight: 500;
+      padding: 0.125rem 0.5rem; border-radius: 4px; margin-right: 0.375rem;
+    }
+    .label-design { background: #F5F8F6; color: #5B8A72; border: 1px solid #5B8A72; }
+    .label-deviation { background: #FFF5F0; color: #D97757; border: 1px solid #D97757; }
+    .label-tradeoff { background: #F0F4F8; color: #4A6FA5; border: 1px solid #4A6FA5; }
+    .label-question { background: #FDF8F0; color: #D4A843; border: 1px solid #D4A843; }
+    .none { color: #B0AAA4; font-style: italic; font-size: 0.8125rem; }
+    code { background: #F0EEE9; padding: 0.05rem 0.3rem; border-radius: 3px; font-size: 0.78rem; }
+    .footer { text-align: center; margin-top: 2.5rem; color: #B0AAA4; font-size: 0.6875rem; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Implementation Notes</h1>
+    <p class="meta">pi-net 第 9 篇 &mdash; 对应 pigo <code>7203bb1</code> / Issue <a href="https://github.com/smallnest/pigo/issues/27">#27</a> thinking 三段式归一（US-007 支撑） &mdash; 2026-12-19</p>
+    <p class="meta">结构仿照 pigo 的 <code>docs/issue#0027.html</code>（MIT, &copy; smallnest），内容是 C# 实现中的决策。</p>
+
+    <h2><span class="dot design"></span> Design Decisions</h2>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> 用 enum 的声明顺序代替 thinkingOrder 表</h3>
+      <p><strong>Go 做法:</strong> <code>ThinkingLevel</code> 是 string 类型，比较高低需要一张 <code>thinkingOrder</code> 映射表。</p>
+      <p><strong>Choice:</strong> C# 的 <code>ThinkingLevel</code> 是 enum，成员按"低 → 高"声明，底层值 0～5，可以直接 <code>l &lt;= level</code> 比较，<code>Max()</code> 求最高。</p>
+      <p><strong>Risk:</strong> 顺序成了隐含约定。实验把 <code>XHigh</code> 挪到最前面，<code>ClampReasoning</code>、<code>TranslateAnthropicThinking</code>、<code>TranslateGoogleThinking</code> 三个测试失败。已在 enum 的注释里写明"顺序有含义，不要调整"。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> ResolveThinking 改为 TryResolve</h3>
+      <p><strong>Go 做法:</strong> 返回 <code>(string, bool)</code>。</p>
+      <p><strong>Choice:</strong> <code>bool TryResolve(map, level, out string wire)</code>，C# 的 Try 模式（第 3 篇 <code>TryGet</code> 同款）。三态不变：返回 true 且 wire 有值 = 支持；true 且 wire 为 "" = 支持但禁用（map 里存的是 null）；false = 不支持。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> DefaultBudgets 用 FrozenDictionary</h3>
+      <p><strong>Choice:</strong> 只读、构造后不再修改的查找表用 .NET 8 的 <code>FrozenDictionary</code>：构造时多花一点时间做优化，之后查找更快，而且类型上就是不可变的，不会被意外修改。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> 级别名称用显式 switch，不用 ToString()</h3>
+      <p><strong>Choice:</strong> <code>ToWire()</code> 扩展方法用 switch 返回 "off" … "xhigh"。<code>ToString().ToLowerInvariant()</code> 现在碰巧也能得到同样的结果，但它把线格式绑在了 C# 的成员名上，改个名字线格式就变了。</p>
+    </div>
+
+    <h2><span class="dot deviation"></span> Deviations</h2>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> GoogleThinking 用 null 表示"无"</h3>
+      <p><strong>Implemented:</strong> Go 用空字符串加 <code>omitempty</code>。C# 版用 <code>string?</code> 加 <code>WhenWritingNull</code>：<code>WhenWritingDefault</code> 对 string 来说判断的是 null，不是 ""，用 "" 会被序列化出来。测试相应改为 <code>Assert.Null</code>。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 多两个测试</h3>
+      <p><strong>Implemented:</strong> <code>GoogleFallsBackToLevelNameAndWireJson</code>：降级后的级别在 map 里的值是 null 时，退回到级别名称（pigo 有这条分支但没测试）；同时固定两种线格式的 JSON。<code>LevelWireNames</code>：6 个级别的字符串名。</p>
+    </div>
+
+    <h2><span class="dot tradeoff"></span> Tradeoffs</h2>
+    <div class="item">
+      <h3><span class="label label-tradeoff">Tradeoff</span> Anthropic 用 budgetTokens</h3>
+      <p><strong>Winner:</strong> 与 pigo 相同，<code>thinkingEnabled + budgetTokens</code>，预算来自 DefaultBudgets（low 4096 / medium 8192 / high 16384 / xhigh 32768）。注意 Anthropic 路径目前不读取 map 里的值，map 只用来判断"支持哪些级别"。</p>
+    </div>
+
+    <h2><span class="dot question"></span> Open Questions</h2>
+    <div class="item">
+      <h3><span class="label label-question">Question</span> 线格式字段名是 pigo 的中间表示</h3>
+      <p><strong>Observation:</strong> <code>thinkingEnabled</code> / <code>budgetTokens</code> 是 pigo 自己定义的中间结构，不是 Anthropic API 请求体里的原样字段。具体 Provider 接入时还要再转换成真实 API 的格式。</p>
+    </div>
+
+    <p class="footer">pi-net implementation notes</p>
+  </div>
+</body>
+</html>

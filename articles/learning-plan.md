@@ -85,6 +85,8 @@ pigo 有不少提交只改文档（如 112～135 写电子书，314～329 建网
 | `client.Do`（收到头即返回） | `SendAsync(req, ResponseHeadersRead, ct)`（必须显式指定） | 第 8 篇 |
 | `select` + `time.Timer` 看门狗 | `CancellationTokenSource(timeout)` + `CancelAfter` + linked token | 第 8 篇 |
 | `httptest.NewServer` | 自定义 `HttpMessageHandler` | 第 8 篇 |
+| 字符串枚举 + 排序表 | `enum`（声明顺序即大小，属于隐含约定） | 第 9 篇 |
+| 包级只读 map | `FrozenDictionary` | 第 9 篇 |
 
 ## 四、进度与薄弱点
 
@@ -101,6 +103,7 @@ pigo 有不少提交只改文档（如 112～135 写电子书，314～329 建网
 | 6 | `56177ab` Provider 接口 + 双失败模型 | [0006](0006-provider-interface.md) | [ ] | [ ] | [ ] | [ ] |
 | 7 | `a7d5b8c` 批量工具执行：并行与串行 | [0007](0007-batch-tool-execution.md) | [ ] | [ ] | [ ] | [ ] |
 | 8 | `ddb5cc9` 共享传输层：SSE + 重试 + 双看门狗 | [0008](0008-sse-transport.md) | [ ] | [ ] | [ ] | [ ] |
+| 9 | `7203bb1` 思考等级的三阶段归一化 | [0009](0009-thinking-normalization.md) | [ ] | [ ] | [ ] | [ ] |
 
 ### 薄弱点清单
 
