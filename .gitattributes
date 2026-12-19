@@ -1,0 +1,2 @@
+# Recorded SSE streams are replayed byte for byte: never convert their line endings.
+*.sse -text

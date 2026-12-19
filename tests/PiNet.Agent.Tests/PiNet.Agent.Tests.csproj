@@ -31,6 +31,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Real streams recorded from live APIs (no keys inside), replayed by tests. -->
+    <None Include="Fixtures\**\*.sse" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\..\src\PiNet.Agent\PiNet.Agent.csproj" />
     <ProjectReference Include="..\..\src\PiNet.Cli\PiNet.Cli.csproj" />
   </ItemGroup>

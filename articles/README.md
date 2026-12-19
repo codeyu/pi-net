@@ -38,3 +38,4 @@
 | 22.1 | .NET 专属 | 让 Anthropic 请求符合 API 规则 | [0022-1-anthropic-request-fixes.md](0022-1-anthropic-request-fixes.md) |
 | 23 | `58a0b05` | faux provider 与循环集成测试 | [0023-faux-provider.md](0023-faux-provider.md) |
 | 24 | `59957c5` | headless 运行模式与 pinet 命令 | [0024-headless-cli.md](0024-headless-cli.md) |
+| 24.1 | .NET 专属 | 用真实 Gemini 流量验证与修复 | [0024-1-gemini-live.md](0024-1-gemini-live.md) |

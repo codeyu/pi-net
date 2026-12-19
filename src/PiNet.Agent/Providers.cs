@@ -240,7 +240,7 @@ internal sealed class OpenAICompatDriver(
                 var toolCalls = new JsonArray();
                 foreach (var call in assistant.Content.OfType<ToolCallContent>())
                 {
-                    toolCalls.Add(new JsonObject
+                    var toolCall = new JsonObject
                     {
                         ["id"] = call.Id,
                         ["type"] = "function",
@@ -249,7 +249,19 @@ internal sealed class OpenAICompatDriver(
                             ["name"] = call.Name,
                             ["arguments"] = ArgumentsText(call.Arguments),
                         },
-                    });
+                    };
+                    if (call.ThoughtSignature is { Length: > 0 } signature)
+                    {
+                        // Gemini's OpenAI-compatible endpoint rejects the next
+                        // request (400) without the signature it sent (24.1).
+                        // Only Gemini produces one, so other gateways never see
+                        // this field.
+                        toolCall["extra_content"] = new JsonObject
+                        {
+                            ["google"] = new JsonObject { ["thought_signature"] = signature },
+                        };
+                    }
+                    toolCalls.Add(toolCall);
                 }
                 if (toolCalls.Count > 0)
                 {

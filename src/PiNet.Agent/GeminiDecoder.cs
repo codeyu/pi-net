@@ -15,8 +15,9 @@
 //   {"usageMetadata":{"promptTokenCount":10,"candidatesTokenCount":5}}      → usage
 //
 // Unlike OpenAI, Gemini function calls arrive as one complete part (args is a
-// full JSON object, not an accumulated string) and carry no call id, so a
-// stable synthetic id is assigned. Gemini reports STOP even when a functionCall
+// full JSON object, not an accumulated string). pigo assumed they carry no
+// call id and always synthesizes call_N; current models do send one, and it is
+// used when present (pi-net 24.1). Gemini reports STOP even when a functionCall
 // is present, so the presence of any function call maps the stop reason to
 // tool_use.
 //
@@ -102,7 +103,10 @@ public sealed class GeminiDecoder : IDecoder
                     var args = call.Args.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null ? EmptyObject : call.Args;
                     // Gemini 3+ rejects the next request (400) unless the
                     // thoughtSignature comes back on this exact call.
-                    _calls.Add(new ToolCallContent("call_" + _calls.Count, call.Name ?? "", args)
+                    // Current models send an id; pigo assumed none ever comes
+                    // and always synthesizes one (24.1: the real one wins).
+                    var callId = call.Id is { Length: > 0 } realId ? realId : "call_" + _calls.Count;
+                    _calls.Add(new ToolCallContent(callId, call.Name ?? "", args)
                     {
                         ThoughtSignature = NonEmpty(part.ThoughtSignature),
                     });
@@ -200,7 +204,7 @@ public sealed class GeminiDecoder : IDecoder
     private sealed record WirePart(string? Text, bool Thought, WireFunctionCall? FunctionCall, string? ThoughtSignature);
 
     // Args deserializes to a standalone JsonElement (the serializer clones it).
-    private sealed record WireFunctionCall(string? Name, JsonElement Args);
+    private sealed record WireFunctionCall(string? Name, JsonElement Args, string? Id);
 
     private sealed record WireUsage(int PromptTokenCount, int CandidatesTokenCount);
 

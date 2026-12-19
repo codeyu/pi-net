@@ -1,0 +1,6 @@
+data: {"choices":[{"delta":{"role":"assistant","tool_calls":[{"extra_content":{"google":{"thought_signature":"EqQBCqEBAVjVB3v45A3aOqsX6r6v9OuzpybkAtGo3DyQtX/g8THJrWyUtw1b4z2HAm06Yt0IxJuMCaTM+OoblYHJPVUp4tOo1sPHQdrer0jWPQpJ/ZM8B3QY6axx4uHas+HWnmurxdURL+WPjv4uk7slV66qlqQ0iX0n/vp3zWjfj3QRDpp9vt6FSl3d2IkYe41yahI08g97rInQcsymV3WjEI1Rw1U="}},"function":{"arguments":"{\"city\":\"Paris\"}","name":"get_weather"},"id":"call_2770903608542752608","type":"function"}]},"index":0}],"created":1797686594,"id":"QYUma-PAOM63vr0PusTgyAg","model":"gemini-3.5-flash-lite","object":"chat.completion.chunk","usage":{"completion_tokens":16,"prompt_tokens":55,"total_tokens":71}}
+
+data: {"choices":[{"delta":{"role":"assistant"},"finish_reason":"stop","index":0}],"created":1797686594,"id":"QYUma-PAOM63vr0PusTgyAg","model":"gemini-3.5-flash-lite","object":"chat.completion.chunk","usage":{"completion_tokens":16,"prompt_tokens":55,"total_tokens":71}}
+
+data: [DONE]
+

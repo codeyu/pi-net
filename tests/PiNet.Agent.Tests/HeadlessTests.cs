@@ -76,6 +76,38 @@ public class HeadlessTests
     }
 
     [Fact]
+    public async Task FailureAfterAGoodTurnIsStillAFailure()
+    {
+        // Seen live (24.1): turn 1 calls a tool fine, turn 2's request is
+        // rejected. The error reply never enters the context (article 18.1), so
+        // the run result's last assistant message is turn 1's — which must not
+        // turn the run into a success.
+        var provider = new FailSecondCall(new FauxProvider(ToolCallTurn("c1", "echo", "{}")));
+        var output = new StringWriter();
+
+        var e = await Assert.ThrowsAsync<RunFailedException>(() =>
+            Headless.RunAsync(Start(), new HeadlessConfig { Run = NewRunConfig(provider, EchoTool()), Out = output }));
+
+        Assert.Contains("upstream 400", e.Message);
+    }
+
+    // FailSecondCall delegates the first call and refuses every later one at
+    // stream-build time, like a server answering 400.
+    private sealed class FailSecondCall(IProvider inner) : IProvider
+    {
+        private int _calls;
+
+        public string Name => inner.Name;
+
+        public IReadOnlyList<Model> Models => inner.Models;
+
+        public Task<AssistantMessageEventStream> StreamCompletionAsync(CompletionRequest request, CancellationToken cancellationToken) =>
+            Interlocked.Increment(ref _calls) == 1
+                ? inner.StreamCompletionAsync(request, cancellationToken)
+                : throw new TransportException("transport: upstream 400: missing thought_signature");
+    }
+
+    [Fact]
     public async Task NilWriter()
     {
         var provider = new FauxProvider(TextTurn("x"));

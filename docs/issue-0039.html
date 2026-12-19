@@ -100,6 +100,36 @@
       <p><strong>Observed:</strong> 终端实测缺 key 的 stream-json 输出是 agent_start、turn_start、turn_end(error)、agent_end(messageCount 0)：错误消息没有 message_start/end，也不在 run 的结果里（第 18.1 篇的规则：只记录真正进入上下文的回复）。退出码和错误信息都正确，因为 headless 会回退到 turn_end 里的消息。</p>
     </div>
 
+    <h2><span class="dot design"></span> 24.1 Update：用真实 Gemini 流量验证与修复（.NET 专属修复）</h2>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> 用免费 key 真实运行 pinet，并录制 5 段流</h3>
+      <p><strong>Observed:</strong> 经 Gemini 的 OpenAI 兼容接口（<code>gemini-3.5-flash-lite</code>）运行 pinet：纯文本成功；带工具时第一轮成功、第二轮 400（<code>Function call is missing a thought_signature</code>），而 pinet 以 0 退出。</p>
+      <p><strong>Choice:</strong> 把 OpenAI 兼容、原生 streamGenerateContent、Interactions 三种接口的真实流（不含 key）存为 <code>tests/PiNet.Agent.Tests/Fixtures/gemini-live/*.sse</code>，<code>.gitattributes</code> 设 <code>*.sse -text</code> 保持字节不变，由 <code>GeminiLiveRecordingTests</code> 回放。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 以最后一个 turn_end 判断成败（修第 24 篇引入的 bug）</h3>
+      <p><strong>Observed:</strong> pigo 优先用结果里最后一条助手消息。pi-net 的结果不含没进入上下文的错误回复（第 18.1 篇），于是"第一轮成功、第二轮失败"读到的是第一轮的消息。</p>
+      <p><strong>Implemented:</strong> 以最后一个 turn_end 的消息为准，没有 turn_end 时才用结果。测试 <code>FailureAfterAGoodTurnIsStillAFailure</code>。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> OpenAI 兼容接口的 thought_signature 与停止原因</h3>
+      <p><strong>Implemented:</strong> 解码器读 <code>tool_calls[].extra_content.google.thought_signature</code> 存进 <code>ToolCallContent.ThoughtSignature</code>；编码器有签名时原样写回，没有签名时不写这个字段，普通 OpenAI 请求不变。<code>finish_reason: "stop"</code> 且有工具调用时映射为 tool_use（Gemini 这样报告）。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 原生 functionCall 优先用真 id</h3>
+      <p><strong>Observed:</strong> 现在的模型在 <code>functionCall</code> 里带 <code>id</code>（如 <code>call_7981679231055554654</code>）；pigo 认为不会有，总是生成 <code>call_N</code>。</p>
+      <p><strong>Implemented:</strong> 有真 id 用真 id，没有时仍生成 <code>call_N</code>。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> 第 21.1 篇的猜测得到确认</h3>
+      <p><strong>Verified:</strong> Interactions 的事件是裸的（没有 <code>data</code> 外层）；不开参数流式时 <code>step.start</code> 里也是占位的 <code>{}</code>，参数在 <code>arguments_delta</code>，"分片优先"是对的；有工具调用时状态是 <code>requires_action</code>。原生文本的签名在最后一个 text 为空的 part 上，第 21.2 篇的修复必要。</p>
+      <p><strong>Verified:</strong> 修复前 5 个测试失败；5 个破坏性实验各被一个测试抓到；修复后真实运行两段带工具的对话（读文件；写文件再读回），都以 0 退出，文件真实写入。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-question">Question</span> 仍未解决</h3>
+      <p><strong>Open:</strong> pi-net 还没有原生 Gemini provider（只有解码器），这次是借 OpenAI 兼容接口接入；<code>gemini-2.5-flash</code> 对新用户已不可用，模型列表会继续变化。录制里的模型名、id 是 2026-12-19 的快照。</p>
+    </div>
+
     <p class="footer">pi-net implementation notes</p>
   </div>
 </body>

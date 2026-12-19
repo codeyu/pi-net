@@ -110,9 +110,12 @@ public static class Headless
         // success (even when it ended before any assistant message existed).
         cancellationToken.ThrowIfCancellationRequested();
         var messages = await stream.ResultAsync(CancellationToken.None);
-        // Prefer the final assistant message from the result, falling back to
-        // the last turn_end message observed on the stream.
-        lastAssistant = messages.OfType<AssistantMessage>().LastOrDefault() ?? lastAssistant;
+        // The last turn_end message is the run's final reply. pigo prefers the
+        // result's last assistant message, but in pi-net an error reply that
+        // never entered the context (article 18.1) is not in the result: a run
+        // whose last turn failed would then read as turn 1's success (seen live,
+        // 24.1). The result only fills in when no turn ended.
+        lastAssistant ??= messages.OfType<AssistantMessage>().LastOrDefault();
 
         if (config.Mode == HeadlessMode.Print)
         {

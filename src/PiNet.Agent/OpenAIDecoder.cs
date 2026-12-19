@@ -44,7 +44,7 @@ public sealed class OpenAIDecoder : IDecoder
     private string? _responseModel;
     private int _inputTokens;
     private int _outputTokens;
-    private string? _stopReason; // mapped stop reason (null until finish_reason)
+    private string? _finishReason; // raw finish_reason (null until it arrives)
     private bool _done;
 
     /// <summary>Decode turns one OpenAI SSE data payload into zero or more events.</summary>
@@ -95,7 +95,7 @@ public sealed class OpenAIDecoder : IDecoder
             }
             if (choice.FinishReason is { Length: > 0 } reason)
             {
-                _stopReason = MapFinishReason(reason);
+                _finishReason = reason;
             }
         }
         return events;
@@ -144,6 +144,12 @@ public sealed class OpenAIDecoder : IDecoder
         {
             call.Name = name;
         }
+        // Gemini's OpenAI-compatible endpoint (24.1): the thought signature that
+        // must come back on the next request.
+        if (delta.ExtraContent?.Google?.ThoughtSignature is { Length: > 0 } signature)
+        {
+            call.ThoughtSignature = signature;
+        }
         call.Arguments.Append(delta.Function?.Arguments);
     }
 
@@ -158,24 +164,29 @@ public sealed class OpenAIDecoder : IDecoder
         }
         foreach (var call in _toolCalls.Values)
         {
-            content.Add(new ToolCallContent(call.Id, call.Name, call.Arguments.ToElement()));
+            content.Add(new ToolCallContent(call.Id, call.Name, call.Arguments.ToElement()) { ThoughtSignature = call.ThoughtSignature });
         }
         return new AssistantMessage(content)
         {
             Api = "openai",
             Provider = "openai",
-            StopReason = _stopReason,
+            StopReason = _finishReason is null ? null : MapFinishReason(_finishReason, _toolCalls.Count > 0),
             ResponseId = _responseId,
             ResponseModel = _responseModel,
             Usage = _inputTokens != 0 || _outputTokens != 0 ? new Usage(_inputTokens, _outputTokens) : null,
         };
     }
 
-    /// <summary>MapFinishReason maps an OpenAI finish_reason; unknown values are a natural end_turn.</summary>
-    internal static string MapFinishReason(string reason) => reason switch
+    /// <summary>
+    /// MapFinishReason maps an OpenAI finish_reason; unknown values are a
+    /// natural end_turn. "stop" next to tool calls is tool_use: Gemini's
+    /// OpenAI-compatible endpoint reports it that way (24.1).
+    /// </summary>
+    internal static string MapFinishReason(string reason, bool hasToolCalls = false) => reason switch
     {
         "length" => StopReasons.Length,
         "tool_calls" or "function_call" => StopReasons.ToolUse,
+        "stop" when hasToolCalls => StopReasons.ToolUse,
         _ => StopReasons.EndTurn, // stop, content_filter, and anything new
     };
 
@@ -184,6 +195,7 @@ public sealed class OpenAIDecoder : IDecoder
         public string Id { get; set; } = "";
         public string Name { get; set; } = "";
         public ToolArgumentsBuffer Arguments { get; } = new();
+        public string? ThoughtSignature { get; set; }
     }
 
     // Wire types: the streamed chat.completion.chunk envelope. Everything is
@@ -194,7 +206,12 @@ public sealed class OpenAIDecoder : IDecoder
 
     private sealed record WireDelta(string? Content, List<WireToolDelta>? ToolCalls);
 
-    private sealed record WireToolDelta(int Index, string? Id, string? Type, WireFunction? Function);
+    private sealed record WireToolDelta(int Index, string? Id, string? Type, WireFunction? Function, WireExtraContent? ExtraContent);
+
+    // extra_content.google: Gemini's vendor extension on a tool call.
+    private sealed record WireExtraContent(WireGoogle? Google);
+
+    private sealed record WireGoogle(string? ThoughtSignature);
 
     private sealed record WireFunction(string? Name, string? Arguments);
 
