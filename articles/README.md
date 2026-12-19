@@ -24,3 +24,4 @@
 | 14.1 | .NET 专属 | 优化：diff 先裁掉首尾相同的行 | [0014-1-diff-trim.md](0014-1-diff-trim.md) |
 | 15 | `9c182a4` | bash 工具：流式输出、超时与取消 | [0015-bash-tool.md](0015-bash-tool.md) |
 | 15.1 | .NET 专属 | 修复：bash 进程清理（Job Object、宽限期、找不到 bash 报错） | [0015-1-process-cleanup.md](0015-1-process-cleanup.md) |
+| 16 | `ef6b8eb` | 搜索工具 grep / find / ls，遵守 .gitignore | [0016-search-tools.md](0016-search-tools.md) |

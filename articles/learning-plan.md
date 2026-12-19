@@ -113,6 +113,10 @@ pigo 有不少提交只改文档（如 112～135 写电子书，314～329 建网
 | `SysProcAttr{Setpgid}` + 杀进程组 | Windows Job Object（`CreateJobObjectW` / `TerminateJobObject`） | 第 15.1 篇 |
 | cgo / `syscall` 调系统 API | P/Invoke：`[LibraryImport]` + `SafeHandle` | 第 15.1 篇 |
 | `exec.Cmd.WaitDelay` | `Task.WhenAny(pumps, Task.Delay(WaitDelay))` | 第 15.1 篇 |
+| `regexp`（RE2，线性时间） | `Regex` + `RegexOptions.NonBacktracking`（默认引擎会回溯，有 ReDoS 风险） | 第 16 篇 |
+| `filepath.Match` | 自己写的 `Glob.TryCompile`（编译成锚定的 Regex） | 第 16 篇 |
+| `filepath.WalkDir`（有序） | 递归迭代器 + `Array.Sort(..., CompareOrdinal)` | 第 16 篇 |
+| `filepath.Rel`（Windows 上是 `\`） | `Path.GetRelativePath(...).Replace('\\', '/')` | 第 16 篇 |
 
 ## 四、进度与薄弱点
 
@@ -140,6 +144,7 @@ pigo 有不少提交只改文档（如 112～135 写电子书，314～329 建网
 | 14.1 | .NET 专属：diff 首尾裁剪 | [0014-1](0014-1-diff-trim.md) | [ ] | [ ] | [ ] | [ ] |
 | 15 | `9c182a4` bash 工具：流式输出、超时与取消 | [0015](0015-bash-tool.md) | [ ] | [ ] | [ ] | [ ] |
 | 15.1 | .NET 专属：bash 进程清理 | [0015-1](0015-1-process-cleanup.md) | [ ] | [ ] | [ ] | [ ] |
+| 16 | `ef6b8eb` 搜索工具 grep / find / ls | [0016](0016-search-tools.md) | [ ] | [ ] | [ ] | [ ] |
 
 ### 薄弱点清单
 
@@ -149,7 +154,7 @@ pigo 有不少提交只改文档（如 112～135 写电子书，314～329 建网
 - 第 4 篇：Go 切片为何不受后续 append 影响（切片头复制、长度固定），只答出了现象
 - 第 5 篇：工具里抛异常做"不该执行"断言为何会被吞掉（执行器 catch → IsError=true → 断言反而成立）。改法答对，原因没说透
 - 答题习惯有进步：第 6～9 篇测验全部用自己的话作答，没有照抄
-- 第 7 篇（重点）：去掉 `Task.Run` 后，同步阻塞的工具会一个接一个执行（3 个 1 秒的工具约 3 秒）。答成了 1 秒。async 方法在第一个真正的 await 之前同步执行
+- 第 7 篇（重点）：去掉 `Task.Run` 后，同步阻塞的工具会一个接一个执行（3 个 1 秒的工具约 3 秒）。答成了 1 秒。async 方法在第一个真正的 await 之前同步执行（第 16 篇实测：两个 grep 同时调用，有 Task.Run 537 ms，去掉后 993 ms）
 - 第 7 篇：一个串行，整批串行（工具有副作用，比如先改后读）。答成了"WhenAll 保序"，把"执行方式"和"结果顺序"混在了一起
 - 第 6 篇：双失败模型的分界是"流对象有没有交给调用方"，不是"配置前/后"；以及为什么建流后只能通过终止事件报错
 - 第 9 篇：降级找不到时（只支持 XHigh、请求 Low），结果是关闭思考，不报错。提出了"更贵就报错"的设计思路，值得思考

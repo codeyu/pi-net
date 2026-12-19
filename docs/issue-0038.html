@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Implementation Notes — pi-net 第 16 篇（对应 pigo #38）</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: #FAF9F6;
+      color: #1a1a1a;
+      padding: 2.5rem 2rem;
+      line-height: 1.7;
+    }
+    .container { max-width: 800px; margin: 0 auto; }
+    h1 { font-size: 1.375rem; font-weight: 700; margin-bottom: 0.25rem; }
+    .meta { color: #8B8680; font-size: 0.8125rem; margin-bottom: 2rem; }
+    h2 {
+      font-size: 1rem;
+      font-weight: 600;
+      margin-top: 2rem;
+      margin-bottom: 0.75rem;
+      padding-bottom: 0.375rem;
+      border-bottom: 1px solid #E8E4DE;
+      display: flex; align-items: center; gap: 0.5rem;
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+    .dot.design { background: #5B8A72; }
+    .dot.deviation { background: #D97757; }
+    .dot.tradeoff { background: #4A6FA5; }
+    .dot.question { background: #D4A843; }
+    .item {
+      background: #FFFFFF;
+      border: 1px solid #E8E4DE;
+      border-radius: 8px;
+      padding: 1rem 1.25rem;
+      margin-bottom: 0.75rem;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.03);
+    }
+    .item h3 { font-size: 0.875rem; font-weight: 600; margin-bottom: 0.375rem; }
+    .item p { font-size: 0.8125rem; color: #4A4540; margin-bottom: 0.375rem; }
+    .label {
+      display: inline-block; font-size: 0.6875rem; font-weight: 500;
+      padding: 0.125rem 0.5rem; border-radius: 4px; margin-right: 0.375rem;
+    }
+    .label-design { background: #F5F8F6; color: #5B8A72; border: 1px solid #5B8A72; }
+    .label-deviation { background: #FFF5F0; color: #D97757; border: 1px solid #D97757; }
+    .label-tradeoff { background: #F0F4F8; color: #4A6FA5; border: 1px solid #4A6FA5; }
+    .label-question { background: #FDF8F0; color: #D4A843; border: 1px solid #D4A843; }
+    .none { color: #B0AAA4; font-style: italic; font-size: 0.8125rem; }
+    code { background: #F0EEE9; padding: 0.05rem 0.3rem; border-radius: 3px; font-size: 0.78rem; }
+    .footer { text-align: center; margin-top: 2.5rem; color: #B0AAA4; font-size: 0.6875rem; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Implementation Notes</h1>
+    <p class="meta">pi-net 第 16 篇 &mdash; 对应 pigo <code>ef6b8eb</code> / Issue <a href="https://github.com/smallnest/pigo/issues/38">#38</a> grep / find / ls 搜索工具，遵守 .gitignore（US-019） &mdash; 2026-12-19</p>
+    <p class="meta">结构仿照 pigo 的 <code>docs/issue#0038.html</code>（MIT, &copy; smallnest），内容是 C# 实现中的决策。</p>
+
+    <h2><span class="dot design"></span> Design Decisions</h2>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> grep 用 RegexOptions.NonBacktracking</h3>
+      <p><strong>Go 做法:</strong> <code>regexp</code> 是 RE2，匹配时间与输入长度成线性关系，任何模式都不会"爆炸"。</p>
+      <p><strong>Choice:</strong> .NET 默认的正则引擎会回溯。模式来自模型，<code>(a+)+$</code> 这样的模式遇到 "aaa…a!" 要指数时间（ReDoS）。实测默认引擎：n=16 用 27 ms，n=20 用 384 ms，n=24 用 6962 ms，长度每加 2 耗时约翻 4 倍；NonBacktracking 一直是 0.1 ms。NonBacktracking 和 RE2 一样不支持反向引用和环视，构造时抛 <code>NotSupportedException</code>，同样报告为 "invalid pattern"。</p>
+      <p><strong>Verified:</strong> 改回默认引擎，<code>CatastrophicPatternIsFast</code>（n=40）卡死，测试进程被 120 秒的时间上限杀掉；<code>BackreferenceIsReportedAsInvalid</code> 失败。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> Glob 编译成 Regex（Go filepath.Match 语义）</h3>
+      <p><strong>Choice:</strong> .NET 自带的 <code>FileSystemName.MatchesSimpleExpression</code> 只认 <code>*</code> 和 <code>?</code>，不认 <code>[...]</code>；<code>Microsoft.Extensions.FileSystemGlobbing</code> 是另一套语法，还要加依赖。所以自己写 <code>Glob.TryCompile</code>，把 Go 语法（<code>*</code>、<code>?</code>、<code>[a-z]</code>、<code>[^...]</code>、<code>\x</code>）翻译成锚定的 Regex，编译一次反复使用（Go 每次 Match 都重新解析）。字面字符一律写成 <code>\uXXXX</code>，正则元字符不会漏进去；结尾用 <code>\z</code> 而不是 <code>$</code>（.NET 的 <code>$</code> 也能匹配末尾 <code>\n</code> 之前的位置）；<code>?</code> 把代理对当成一个字符。格式错误的模式（未闭合的 <code>[</code>、倒序范围、结尾的 <code>\</code>）与 Go 的 <code>ErrBadPattern</code> 对应。</p>
+      <p><strong>Verified:</strong> 把 <code>\z</code> 换成 <code>$</code>，<code>"a"</code> 匹配到了 <code>"a\n"</code>；字面字符不转义，<code>a.b</code> 匹配到了 <code>aXb</code>，<code>(x)</code> 匹配不到 <code>(x)</code>，三个用例失败。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> 自己遍历，并按名字排序</h3>
+      <p><strong>Choice:</strong> Go 的 <code>filepath.WalkDir</code> 按名字排序遍历。.NET 枚举目录不保证顺序：NTFS 恰好按不区分大小写的顺序返回，ext4 完全不排序。<code>Search.WalkFiles</code> 每层都用 <code>string.CompareOrdinal</code> 排序，结果和 1000 条截断都是确定的。不进入符号链接或 junction 指向的目录（<code>LinkTarget != null</code>），和 WalkDir 一样不跟随。</p>
+      <p><strong>Verified:</strong> 去掉排序，NTFS 上 main.go 排到了 README.md 前面，<code>GrepOutputFormatAndOrder</code> 失败。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> 耗时的遍历放进 Task.Run</h3>
+      <p><strong>Choice:</strong> 遍历和读文件都是同步 IO。grep/find 是 Parallel 工具，如果 <code>ExecuteAsync</code> 在第一个 <code>await</code> 之前把活全干完了，批量执行时其实是排队执行的（第 7 篇）。实测两个 grep 同时调用：有 <code>Task.Run</code> 约 537 ms，去掉后约 993 ms。ls 只读一层目录，直接执行，用 <code>Task.FromResult/FromException</code> 返回。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> 共用 WorkspacePaths，失败时抛异常</h3>
+      <p><strong>Choice:</strong> pigo 又写了一份 <code>resolveWithin</code>（第三份边界检查代码）；pi-net 继续用 <code>WorkspacePaths.TryResolve</code>。失败时抛异常，由执行器标记 IsError（12.1 的约定）：越界 &rarr; <code>UnauthorizedAccessException</code>，不存在 &rarr; <code>DirectoryNotFoundException</code>，不是目录 &rarr; <code>IOException</code>，参数错误 &rarr; <code>ArgumentException</code>。</p>
+    </div>
+
+    <h2><span class="dot deviation"></span> Deviations</h2>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 输出路径一律用 /</h3>
+      <p><strong>Implemented:</strong> pigo 用 <code>filepath.Rel</code>，在 Windows 上会输出 <code>sub\deep.go</code>，它自己的 <code>TestFindGlob</code> 断言 <code>sub/deep.go</code>，在 Windows 上会失败。pi-net 在所有平台都输出 <code>/</code>，模型看到的格式不随平台变化；.gitignore 匹配用的也是 <code>/</code> 分隔的路径。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 三处报错代替"安静地什么都没找到"</h3>
+      <p><strong>Implemented:</strong> (1) grep/find 的 path 不存在：pigo 回答 "0 match(es)"，pi-net 报 "does not exist"。(2) find 的 glob 格式错误：pigo 忽略 <code>ErrBadPattern</code>，回答 "0 file(s)"，pi-net 报 "invalid glob"。(3) find 到 1000 条时 pigo 不说明被截断了，pi-net 加 "[truncated at 1000 files]"，和 grep 一致。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> grep 支持取消</h3>
+      <p><strong>Implemented:</strong> pigo 的 Execute 不看 ctx，大目录搜索中途无法停止。pi-net 每处理一个目录项、每读一行都检查 <code>CancellationToken</code>。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 正则语法是 .NET 的，不是 RE2</h3>
+      <p><strong>Implemented:</strong> 大部分常用语法相同。差异举例：.NET 的 <code>\d</code> 匹配所有 Unicode 数字（RE2 只匹配 ASCII 0-9）；命名分组 <code>(?P&lt;name&gt;...)</code> 是 Go 的写法，.NET 不认。工具描述只说 "Regular expression"，没有承诺具体语法。</p>
+    </div>
+
+    <h2><span class="dot tradeoff"></span> Tradeoffs</h2>
+    <div class="item">
+      <h3><span class="label label-tradeoff">Tradeoff</span> 自己写 Glob vs 用现成的库</h3>
+      <p><strong>Winner:</strong> 自己写。语义要和 pigo（Go 的 filepath.Match）一致，现成的库语法都不一样；代码不到 200 行，测试覆盖了每条规则。</p>
+    </div>
+
+    <h2><span class="dot question"></span> Open Questions</h2>
+    <div class="item">
+      <h3><span class="label label-question">Question</span> 与 pigo 相同：只读根目录的 .gitignore，不支持 **、嵌套 .gitignore、全局 excludesfile</h3>
+      <p><strong>Observed:</strong> 另外，Windows 上的 Git 默认 <code>core.ignorecase=true</code>，忽略规则不区分大小写；pi-net 与 pigo 一样区分大小写，<code>*.LOG</code> 不会忽略 <code>debug.log</code>。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-question">Question</span> 与 pigo 相同：二进制文件会被逐行扫描，超长行原样输出</h3>
+      <p><strong>Observed:</strong> 压缩过的 JS、图片里的某一"行"可能有几 MB，匹配后整行进入模型上下文。可以考虑嗅探 NUL 字节跳过二进制文件，并像 read 工具一样截断超长行。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-question">Question</span> 指向工作区外的符号链接文件</h3>
+      <p><strong>Observed:</strong> 不进入链接目录，但链接文件会被打开读取（Go 的 <code>os.Open</code> 也会跟随）。如果工作区里有一个指向外部文件的链接，grep 能读到工作区外的内容，第 17 篇的沙箱需要考虑这一点。</p>
+    </div>
+
+    <p class="footer">pi-net implementation notes</p>
+  </div>
+</body>
+</html>
