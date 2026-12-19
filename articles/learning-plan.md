@@ -117,6 +117,10 @@ pigo 有不少提交只改文档（如 112～135 写电子书，314～329 建网
 | `filepath.Match` | 自己写的 `Glob.TryCompile`（编译成锚定的 Regex） | 第 16 篇 |
 | `filepath.WalkDir`（有序） | 递归迭代器 + `Array.Sort(..., CompareOrdinal)` | 第 16 篇 |
 | `filepath.Rel`（Windows 上是 `\`） | `Path.GetRelativePath(...).Replace('\\', '/')` | 第 16 篇 |
+| `mvdan.cc/sh/v3` 解析 shell | 自己写的递归下降解析器（`ShellCommands`），看不懂就当作危险 | 第 17 篇 |
+| `filepath.EvalSymlinks` | 逐段 `LinkTarget` / `ResolveLinkTarget`（.NET 只解析最后一段） | 第 17 篇 |
+| `sort.SliceStable` | `OrderBy`（`List.Sort` 不稳定） | 第 17 篇 |
+| goroutine 栈自动增长 | 线程栈固定，深递归要加深度限制（`StackOverflowException` 无法捕获） | 第 17 篇 |
 
 ## 四、进度与薄弱点
 
@@ -145,6 +149,7 @@ pigo 有不少提交只改文档（如 112～135 写电子书，314～329 建网
 | 15 | `9c182a4` bash 工具：流式输出、超时与取消 | [0015](0015-bash-tool.md) | [ ] | [ ] | [ ] | [ ] |
 | 15.1 | .NET 专属：bash 进程清理 | [0015-1](0015-1-process-cleanup.md) | [ ] | [ ] | [ ] | [ ] |
 | 16 | `ef6b8eb` 搜索工具 grep / find / ls | [0016](0016-search-tools.md) | [ ] | [ ] | [ ] | [ ] |
+| 17 | `95f8f97` 进程内沙箱与密钥脱敏 | [0017](0017-sandbox.md) | [ ] | [ ] | [ ] | [ ] |
 
 ### 薄弱点清单
 

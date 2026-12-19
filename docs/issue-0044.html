@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Implementation Notes — pi-net 第 17 篇（对应 pigo #44）</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: #FAF9F6;
+      color: #1a1a1a;
+      padding: 2.5rem 2rem;
+      line-height: 1.7;
+    }
+    .container { max-width: 800px; margin: 0 auto; }
+    h1 { font-size: 1.375rem; font-weight: 700; margin-bottom: 0.25rem; }
+    .meta { color: #8B8680; font-size: 0.8125rem; margin-bottom: 2rem; }
+    h2 {
+      font-size: 1rem;
+      font-weight: 600;
+      margin-top: 2rem;
+      margin-bottom: 0.75rem;
+      padding-bottom: 0.375rem;
+      border-bottom: 1px solid #E8E4DE;
+      display: flex; align-items: center; gap: 0.5rem;
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+    .dot.design { background: #5B8A72; }
+    .dot.deviation { background: #D97757; }
+    .dot.tradeoff { background: #4A6FA5; }
+    .dot.question { background: #D4A843; }
+    .item {
+      background: #FFFFFF;
+      border: 1px solid #E8E4DE;
+      border-radius: 8px;
+      padding: 1rem 1.25rem;
+      margin-bottom: 0.75rem;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.03);
+    }
+    .item h3 { font-size: 0.875rem; font-weight: 600; margin-bottom: 0.375rem; }
+    .item p { font-size: 0.8125rem; color: #4A4540; margin-bottom: 0.375rem; }
+    .label {
+      display: inline-block; font-size: 0.6875rem; font-weight: 500;
+      padding: 0.125rem 0.5rem; border-radius: 4px; margin-right: 0.375rem;
+    }
+    .label-design { background: #F5F8F6; color: #5B8A72; border: 1px solid #5B8A72; }
+    .label-deviation { background: #FFF5F0; color: #D97757; border: 1px solid #D97757; }
+    .label-tradeoff { background: #F0F4F8; color: #4A6FA5; border: 1px solid #4A6FA5; }
+    .label-question { background: #FDF8F0; color: #D4A843; border: 1px solid #D4A843; }
+    .none { color: #B0AAA4; font-style: italic; font-size: 0.8125rem; }
+    code { background: #F0EEE9; padding: 0.05rem 0.3rem; border-radius: 3px; font-size: 0.78rem; }
+    .footer { text-align: center; margin-top: 2.5rem; color: #B0AAA4; font-size: 0.6875rem; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Implementation Notes</h1>
+    <p class="meta">pi-net 第 17 篇 &mdash; 对应 pigo <code>95f8f97</code> / Issue <a href="https://github.com/smallnest/pigo/issues/44">#44</a> 进程内沙箱门与密钥脱敏（US-026） &mdash; 2026-12-19</p>
+    <p class="meta">结构仿照 pigo 的 <code>docs/issue#0044.html</code>（MIT, &copy; smallnest），内容是 C# 实现中的决策。</p>
+
+    <h2><span class="dot design"></span> Design Decisions</h2>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> 自己写 bash 解析器，代替 mvdan.cc/sh</h3>
+      <p><strong>Go 做法:</strong> 用第三方库 <code>mvdan.cc/sh/v3</code> 把命令解析成语法树，遍历所有 <code>CallExpr</code> 取第一个词。</p>
+      <p><strong>Choice:</strong> .NET 没有对应的库。<code>ShellCommands</code> 是一个单遍的递归下降解析器，不建树，只记录"下一个词是不是在命令位置"。覆盖：<code>| || &amp;&amp; ; &amp;</code>、子 shell、<code>{ }</code>、<code>$(...)</code>、反引号、<code>&lt;(...)</code>、重定向（包括 <code>2&gt;&amp;1</code>）、赋值前缀、if/while/for/function、<code>[[ ]]</code>、<code>(( ))</code>、here-document（正文是数据）。不支持的结构（<code>case</code>、未加引号且正文里有 <code>$(</code> 的 here-document）一律当作解析失败 &rarr; risky。嵌套深度上限 64。</p>
+      <p><strong>Verified:</strong> 29 组解析用例、10 组解析失败用例。去掉深度上限，1 万层 <code>$(</code> 让测试进程栈溢出崩溃（<code>StackOverflowException</code> 无法捕获）。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> 命令名规范化：去掉 .exe、转小写（Windows 适配）</h3>
+      <p><strong>Choice:</strong> Go 只取 <code>filepath.Base</code>。Git Bash 里 <code>RM --version</code> 和 <code>rm.exe --version</code> 运行的都是 GNU rm（实测），所以必须都归为 rm。也认 <code>\</code> 分隔的 Windows 路径（加引号时 bash 会保留反斜杠）。</p>
+      <p><strong>Verified:</strong> 去掉规范化，三个用例从 Dangerous 变成 Safe。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> 路径比较跟随文件系统的大小写规则（Windows 适配）</h3>
+      <p><strong>Choice:</strong> NTFS、APFS 默认不区分大小写，<code>SECRETS/key.pem</code> 和 <code>secrets/key.pem</code> 是同一个文件。Go 按字节比较，在 Windows 上换个大小写就能绕过 DenyPaths 和 .git 保护。pi-net 在 Windows/macOS 上用 <code>OrdinalIgnoreCase</code>。另外 Windows 会去掉路径段末尾的点和空格，<code>GetFullPath</code> 把 <code>.git.</code> 规范化成 <code>.git</code>，所以先规范化再判断。</p>
+      <p><strong>Verified:</strong> 改成 <code>Ordinal</code>，<code>PathRulesFollowFileSystemCase</code> 失败。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> 逐段解析链接（符号链接与 junction）</h3>
+      <p><strong>Choice:</strong> Go 的 <code>filepath.EvalSymlinks</code> 解析路径里的每一段；.NET 的 <code>ResolveLinkTarget</code> 只解析最后一段。<code>SandboxPaths.ResolveLinksLenient</code> 逐段检查 <code>LinkTarget</code>，链接目标本身再递归解析，深度上限 40（和 Linux 一样）。不存在的部分原样拼回（写入目标常常还不存在）。</p>
+      <p><strong>Verified:</strong> 这台机器创建符号链接需要管理员权限，测试改用 junction（不需要权限，<code>LinkTarget</code> 同样认得）。去掉链接解析，<code>EvaluateWriteLinkEscape</code> 失败。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> 稳定排序：OrderByDescending 而不是 List.Sort</h3>
+      <p><strong>Choice:</strong> pigo 依赖 <code>sort.SliceStable</code>，让等长的 anthropic-key 排在 openai-key 前面。.NET 的 <code>List.Sort</code> 不保证稳定；LINQ 的 <code>OrderBy</code> 保证稳定。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> PromptApprover 是异步的，抛异常视为拒绝</h3>
+      <p><strong>Choice:</strong> 审批要等人回答，所以是 <code>ValueTask&lt;bool&gt;</code>。执行器不捕获 hook 的异常，审批界面出错会让整个循环崩溃；SandboxGate 捕获后当作"不同意"（fail-closed）。</p>
+      <p><strong>Verified:</strong> 去掉 catch，<code>FailingApproverBlocks</code> 失败。</p>
+    </div>
+
+    <h2><span class="dot deviation"></span> Deviations</h2>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> SandboxPolicy 的默认值就是安全的</h3>
+      <p><strong>Implemented:</strong> Go 的零值 Policy 里 ProtectGit=false，需要 <code>NewPolicy</code> 打开。C# 的属性可以有默认值，<code>new SandboxPolicy()</code> 就是 ProtectGit=true、PromptOnRiskyExec=true。用 record + <code>with</code> 修改。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> Classify 返回 null 表示不检查</h3>
+      <p><strong>Implemented:</strong> Go 返回 <code>(Request, bool)</code>；C# 用 <code>Func&lt;AgentToolCall, SandboxRequest?&gt;</code>。</p>
+    </div>
+
+    <h2><span class="dot tradeoff"></span> Tradeoffs</h2>
+    <div class="item">
+      <h3><span class="label label-tradeoff">Tradeoff</span> 忠实移植 pigo 的逻辑 bug，像 15.1 一样单独修复</h3>
+      <p><strong>Winner:</strong> 第 17 篇只做 Windows/.NET 必需的适配；下面列出的 pigo 逻辑问题在 17.1 中先写失败的测试再修复，便于对照。</p>
+    </div>
+
+    <h2><span class="dot question"></span> Open Questions（已复现的 pigo 问题，计划 17.1 修复）</h2>
+    <div class="item">
+      <h3><span class="label label-question">Question</span> 允许清单 + 解析失败 &rarr; 放行（fail-open）</h3>
+      <p><strong>Observed:</strong> <code>AllowCommands = ["ls"]</code> 时，<code>ls "oops; rm -rf /</code> 解析失败，<code>names</code> 为空，"全部在清单里"对空集合成立 &rarr; <strong>Allow</strong>。动态命令名 <code>$x -rf /</code> 同理。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-question">Question</span> 动态命令名被跳过 &rarr; 当作安全</h3>
+      <p><strong>Observed:</strong> mvdan 的 <code>wordLiteral</code> 对变量返回空串，pigo 直接跳过。默认策略下 <code>x=rm; $x -rf /</code> &rarr; <strong>Allow</strong>。这违反了 pigo 自己写的原则"看不懂的命令绝不默默放行"。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-question">Question</span> 重叠的密钥只脱敏一半</h3>
+      <p><strong>Observed:</strong> 注册 A=<code>abcdef123</code>、B=<code>123ghi456</code>，文本 <code>key=abcdef123ghi456</code> 的输出是 <code>key=abcdef[REDACTED:B]</code>：A 的前半段泄露。原因是逐个 <code>ReplaceAll</code>，先替换的值会破坏后一个值的出现位置。改法：在原文上找出所有匹配区间，合并重叠区间后一次替换。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-question">Question</span> 悬空的文件符号链接可以写到工作区外</h3>
+      <p><strong>Observed:</strong> 链接目标不存在时 <code>Directory.Exists/File.Exists</code> 都返回 false（Go 的 EvalSymlinks 报错），于是链接被当作普通的"还不存在的文件"，判断在工作区内 &rarr; 允许；写入时却跟随链接，在外面创建文件。这台机器没有符号链接权限，无法测试，17.1 的测试会在能创建符号链接的环境里运行。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-question">Question</span> 设计本身的局限：按命令名分类</h3>
+      <p><strong>Observed:</strong> <code>bash -c 'rm -rf /'</code>、<code>python -c ...</code>、<code>find . -delete</code>、<code>xargs rm</code> 都被判为安全。名单式分类只能防"手滑"，防不住刻意绕过；pigo 也明确不做操作系统级隔离。流式的部分结果（ToolExecutionUpdateEvent）不经过 AfterToolCall，未脱敏就到了 UI；结果的 Details（如 edit 的 diff）也不脱敏。</p>
+    </div>
+
+    <p class="footer">pi-net implementation notes</p>
+  </div>
+</body>
+</html>
