@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Implementation Notes — pi-net 第 21 篇（对应 pigo #30）</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: #FAF9F6;
+      color: #1a1a1a;
+      padding: 2.5rem 2rem;
+      line-height: 1.7;
+    }
+    .container { max-width: 800px; margin: 0 auto; }
+    h1 { font-size: 1.375rem; font-weight: 700; margin-bottom: 0.25rem; }
+    .meta { color: #8B8680; font-size: 0.8125rem; margin-bottom: 2rem; }
+    h2 {
+      font-size: 1rem;
+      font-weight: 600;
+      margin-top: 2rem;
+      margin-bottom: 0.75rem;
+      padding-bottom: 0.375rem;
+      border-bottom: 1px solid #E8E4DE;
+      display: flex; align-items: center; gap: 0.5rem;
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+    .dot.design { background: #5B8A72; }
+    .dot.deviation { background: #D97757; }
+    .dot.tradeoff { background: #4A6FA5; }
+    .dot.question { background: #D4A843; }
+    .item {
+      background: #FFFFFF;
+      border: 1px solid #E8E4DE;
+      border-radius: 8px;
+      padding: 1rem 1.25rem;
+      margin-bottom: 0.75rem;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.03);
+    }
+    .item h3 { font-size: 0.875rem; font-weight: 600; margin-bottom: 0.375rem; }
+    .item p { font-size: 0.8125rem; color: #4A4540; margin-bottom: 0.375rem; }
+    .label {
+      display: inline-block; font-size: 0.6875rem; font-weight: 500;
+      padding: 0.125rem 0.5rem; border-radius: 4px; margin-right: 0.375rem;
+    }
+    .label-design { background: #F5F8F6; color: #5B8A72; border: 1px solid #5B8A72; }
+    .label-deviation { background: #FFF5F0; color: #D97757; border: 1px solid #D97757; }
+    .label-tradeoff { background: #F0F4F8; color: #4A6FA5; border: 1px solid #4A6FA5; }
+    .label-question { background: #FDF8F0; color: #D4A843; border: 1px solid #D4A843; }
+    .none { color: #B0AAA4; font-style: italic; font-size: 0.8125rem; }
+    code { background: #F0EEE9; padding: 0.05rem 0.3rem; border-radius: 3px; font-size: 0.78rem; }
+    .footer { text-align: center; margin-top: 2.5rem; color: #B0AAA4; font-size: 0.6875rem; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Implementation Notes</h1>
+    <p class="meta">pi-net 第 21 篇 &mdash; 对应 pigo <code>5f374f4</code> / Issue <a href="https://github.com/smallnest/pigo/issues/30">#30</a> Gemini streamGenerateContent 解码器（US-010） &mdash; 2026-12-19</p>
+    <p class="meta">结构仿照 pigo 的 <code>docs/issue#0030.html</code>（MIT, &copy; smallnest），内容是 C# 实现中的决策。</p>
+
+    <h2><span class="dot design"></span> Design Decisions</h2>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> 照 pigo 实现 generateContent 版本，Interactions 版本放到 21.1</h3>
+      <p><strong>Context:</strong> Google 在 2026 年推出 Interactions API 并推荐新项目使用；generateContent 被称为 legacy，但官方文档写明仍然完全支持，没有停用日期。</p>
+      <p><strong>Choice:</strong> 用户决定两个都做：本篇一比一移植 pigo 的 <code>GeminiDecoder</code>，21.1 作为 .NET 专属篇实现 Interactions 解码器。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> 参数直接反序列化为 JsonElement</h3>
+      <p><strong>Choice:</strong> Gemini 一次给出完整的 <code>args</code> 对象，不需要第 19、20 篇的 <code>ToolArgumentsBuffer</code>。线协议 record 里 <code>Args</code> 声明为 <code>JsonElement</code>：序列化器为这类属性生成独立的克隆，<code>Decode</code> 返回后仍可读（<code>ArgsSurviveTheParse</code>）。缺失或 null &rarr; <code>{}</code>。</p>
+      <p><strong>Verified:</strong> 去掉 <code>{}</code> 兜底 &rarr; <code>MissingArgsBecomeAnEmptyObject</code> 失败。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> camelCase 用 JsonSerializerOptions.Web</h3>
+      <p><strong>Choice:</strong> Gemini 的字段是 camelCase（<code>responseId</code>、<code>usageMetadata</code>），<code>JsonSerializerOptions.Web</code> 正好是 camelCase + 大小写不敏感，不必像前两篇那样自建 SnakeCaseLower 选项。</p>
+    </div>
+
+    <h2><span class="dot deviation"></span> Deviations</h2>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> STOP + functionCall 映射为 tool_use（沿用 pigo）</h3>
+      <p><strong>Implemented:</strong> 与 pigo 相同，出现过函数调用就是 tool_use，包括流被切断、没有 finishReason 的情况。</p>
+      <p><strong>Verified:</strong> 把 STOP 照字面映射为 end_turn &rarr; <code>ToolCallStream</code>、<code>ThroughTransport</code> 等 4 个测试失败。第 18 篇的循环会因此不执行工具。</p>
+    </div>
+
+    <h2><span class="dot question"></span> Open Questions</h2>
+    <div class="item">
+      <h3><span class="label label-question">Question</span> thoughtSignature 被丢弃（pigo 遗漏，未修复）</h3>
+      <p><strong>Observed:</strong> Gemini 官方文档：Gemini 3 及以后的模型在函数调用时必须把 functionCall part 上的 <code>thoughtSignature</code> 原样传回，否则返回 400。pigo 的 <code>geminiPart</code> 没有这个字段，pi-net 照搬。C# 的 <code>ToolCallContent</code> 已有 <code>ThoughtSignature</code> 属性（第 2 篇），修复只需在解码时保留。</p>
+      <p><strong>Plan:</strong> 目前还没有构造 Gemini 请求的代码，这个问题暂时观察不到；在实现请求构造之前修复。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-question">Question</span> 合成 id 与 functionCall.id</h3>
+      <p><strong>Assumption:</strong> 沿用 pigo 的 <code>call_0</code>、<code>call_1</code>。新版 Gemini 的 functionCall 是否带 <code>id</code>，这次搜索没有找到明确答案；Interactions API 的工具调用确定带 id（21.1）。</p>
+    </div>
+
+    <p class="footer">pi-net implementation notes</p>
+  </div>
+</body>
+</html>

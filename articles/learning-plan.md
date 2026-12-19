@@ -133,6 +133,7 @@ pigo 有不少提交只改文档（如 112～135 写电子书，314～329 建网
 | 结构体 tag `json:"stop_reason"` | `JsonNamingPolicy.SnakeCaseLower` | 第 19 篇 |
 | JSON null → 零值，`range nil` 不出错 | 字段声明可空，遍历用 `?? []`；`!` 只压警告不做检查 | 第 20 篇 |
 | 同一个包内的测试共享辅助函数 | internal 静态类（`SseFixtures`） | 第 20 篇 |
+| `json.RawMessage` 字段透传 | `JsonElement` 属性（序列化器自动克隆）；camelCase 用 `JsonSerializerOptions.Web` | 第 21 篇 |
 
 ## 四、进度与薄弱点
 
@@ -167,6 +168,7 @@ pigo 有不少提交只改文档（如 112～135 写电子书，314～329 建网
 | 18.1 | .NET 专属：运行结果单独记录 | [0018-1](0018-1-run-messages.md) | [ ] | [ ] | [ ] | [ ] |
 | 19 | `16af03b` Anthropic 流式解码器 | [0019](0019-anthropic-decoder.md) | [ ] | [ ] | [ ] | [ ] |
 | 20 | `0d7bf81` OpenAI 兼容解码器 | [0020](0020-openai-decoder.md) | [ ] | [ ] | [ ] | [ ] |
+| 21 | `5f374f4` Gemini 解码器（generateContent） | [0021](0021-gemini-decoder.md) | [ ] | [ ] | [ ] | [ ] |
 
 ### 薄弱点清单
 

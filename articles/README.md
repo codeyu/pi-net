@@ -31,3 +31,4 @@
 | 18.1 | .NET 专属 | 修复：运行结果单独记录，不再靠下标 | [0018-1-run-messages.md](0018-1-run-messages.md) |
 | 19 | `16af03b` | Anthropic 流式解码器 | [0019-anthropic-decoder.md](0019-anthropic-decoder.md) |
 | 20 | `0d7bf81` | OpenAI 兼容解码器 | [0020-openai-decoder.md](0020-openai-decoder.md) |
+| 21 | `5f374f4` | Gemini 解码器（generateContent） | [0021-gemini-decoder.md](0021-gemini-decoder.md) |
