@@ -82,6 +82,9 @@ pigo 有不少提交只改文档（如 112～135 写电子书，314～329 建网
 | `go func(){}()` | `Task.Run(() => ...)`（async 方法在首个 await 前是同步执行的） | 第 7 篇 |
 | `sync.WaitGroup` + 按下标回填 | `Task.WhenAll`（返回数组自带顺序） | 第 7 篇 |
 | 结构体内嵌 | 组合（持有属性） | 第 7 篇 |
+| `client.Do`（收到头即返回） | `SendAsync(req, ResponseHeadersRead, ct)`（必须显式指定） | 第 8 篇 |
+| `select` + `time.Timer` 看门狗 | `CancellationTokenSource(timeout)` + `CancelAfter` + linked token | 第 8 篇 |
+| `httptest.NewServer` | 自定义 `HttpMessageHandler` | 第 8 篇 |
 
 ## 四、进度与薄弱点
 
@@ -97,6 +100,7 @@ pigo 有不少提交只改文档（如 112～135 写电子书，314～329 建网
 | 5 | `2044c54` 三阶段工具执行 | [0005](0005-three-phase-tool-execution.md) | [ ] | [ ] | [ ] | [ ] |
 | 6 | `56177ab` Provider 接口 + 双失败模型 | [0006](0006-provider-interface.md) | [ ] | [ ] | [ ] | [ ] |
 | 7 | `a7d5b8c` 批量工具执行：并行与串行 | [0007](0007-batch-tool-execution.md) | [ ] | [ ] | [ ] | [ ] |
+| 8 | `ddb5cc9` 共享传输层：SSE + 重试 + 双看门狗 | [0008](0008-sse-transport.md) | [ ] | [ ] | [ ] | [ ] |
 
 ### 薄弱点清单
 

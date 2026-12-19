@@ -12,3 +12,4 @@
 | 5 | `2044c54` | 三阶段工具执行 prepare/execute/finalize | [0005-three-phase-tool-execution.md](0005-three-phase-tool-execution.md) |
 | 6 | `56177ab` | 统一的 Provider 接口与双失败模型 | [0006-provider-interface.md](0006-provider-interface.md) |
 | 7 | `a7d5b8c` | 批量工具执行：并行与串行 | [0007-batch-tool-execution.md](0007-batch-tool-execution.md) |
+| 8 | `ddb5cc9` | 共享传输层：SSE + 重试 + 双看门狗 | [0008-sse-transport.md](0008-sse-transport.md) |

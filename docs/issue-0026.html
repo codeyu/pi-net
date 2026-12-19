@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Implementation Notes — pi-net 第 8 篇（对应 pigo #26）</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: #FAF9F6;
+      color: #1a1a1a;
+      padding: 2.5rem 2rem;
+      line-height: 1.7;
+    }
+    .container { max-width: 800px; margin: 0 auto; }
+    h1 { font-size: 1.375rem; font-weight: 700; margin-bottom: 0.25rem; }
+    .meta { color: #8B8680; font-size: 0.8125rem; margin-bottom: 2rem; }
+    h2 {
+      font-size: 1rem;
+      font-weight: 600;
+      margin-top: 2rem;
+      margin-bottom: 0.75rem;
+      padding-bottom: 0.375rem;
+      border-bottom: 1px solid #E8E4DE;
+      display: flex; align-items: center; gap: 0.5rem;
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+    .dot.design { background: #5B8A72; }
+    .dot.deviation { background: #D97757; }
+    .dot.tradeoff { background: #4A6FA5; }
+    .dot.question { background: #D4A843; }
+    .item {
+      background: #FFFFFF;
+      border: 1px solid #E8E4DE;
+      border-radius: 8px;
+      padding: 1rem 1.25rem;
+      margin-bottom: 0.75rem;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.03);
+    }
+    .item h3 { font-size: 0.875rem; font-weight: 600; margin-bottom: 0.375rem; }
+    .item p { font-size: 0.8125rem; color: #4A4540; margin-bottom: 0.375rem; }
+    .label {
+      display: inline-block; font-size: 0.6875rem; font-weight: 500;
+      padding: 0.125rem 0.5rem; border-radius: 4px; margin-right: 0.375rem;
+    }
+    .label-design { background: #F5F8F6; color: #5B8A72; border: 1px solid #5B8A72; }
+    .label-deviation { background: #FFF5F0; color: #D97757; border: 1px solid #D97757; }
+    .label-tradeoff { background: #F0F4F8; color: #4A6FA5; border: 1px solid #4A6FA5; }
+    .label-question { background: #FDF8F0; color: #D4A843; border: 1px solid #D4A843; }
+    .none { color: #B0AAA4; font-style: italic; font-size: 0.8125rem; }
+    code { background: #F0EEE9; padding: 0.05rem 0.3rem; border-radius: 3px; font-size: 0.78rem; }
+    .footer { text-align: center; margin-top: 2.5rem; color: #B0AAA4; font-size: 0.6875rem; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Implementation Notes</h1>
+    <p class="meta">pi-net 第 8 篇 &mdash; 对应 pigo <code>ddb5cc9</code> / Issue <a href="https://github.com/smallnest/pigo/issues/26">#26</a> 共享 transport driver（SSE + retry + 双看门狗） &mdash; 2026-12-19</p>
+    <p class="meta">结构仿照 pigo 的 <code>docs/issue#0026.html</code>（MIT, &copy; smallnest），内容是 C# 实现中的决策。</p>
+
+    <h2><span class="dot design"></span> Design Decisions</h2>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> SendAsync 必须用 ResponseHeadersRead</h3>
+      <p><strong>Context:</strong> <code>HttpClient.SendAsync</code> 默认是 <code>ResponseContentRead</code>：先把整个响应体读进内存再返回。SSE 流可能持续几分钟甚至永不结束。</p>
+      <p><strong>Choice:</strong> <code>HttpCompletionOption.ResponseHeadersRead</code>，收到响应头就返回，响应体由 pump 边读边处理。Go 的 <code>client.Do</code> 本来就是这样，没有这个选项。</p>
+      <p><strong>Verify:</strong> 去掉该选项后，<code>IdleWatchdog</code> 测试卡住，40 秒内没有任何结果，<code>StreamRequestAsync</code> 一直没有返回。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> 看门狗用 CancellationTokenSource + CancelAfter</h3>
+      <p><strong>Go 做法:</strong> 一个读行 goroutine 把行送进 channel，主循环 <code>select</code> 同时等待：行、读错误、ctx、idle timer、stall timer；还要一个 <code>done</code> channel 防止读行 goroutine 泄漏。</p>
+      <p><strong>Choice:</strong> 两个带超时的 <code>CancellationTokenSource</code>（idle、stall），和调用方的 token 合成一个 linked token，传给 <code>StreamReader.ReadLineAsync(token)</code>。收到任何一行就调用 <code>idleCts.CancelAfter(idle)</code> 重新计时，flush 一个事件就重置 stall。读被取消时，检查是哪个源触发的，就知道是"调用方取消 / 空闲超时 / 内容停滞"中的哪一种。</p>
+      <p><strong>Rationale:</strong> 不需要单独的读线程、channel 和 done 信号，代码更短，也没有 goroutine 泄漏这一类问题。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> 用 TransportException 表示早期失败</h3>
+      <p><strong>Go 做法:</strong> <code>fmt.Errorf</code> 包装出不同前缀的 error（"transport: upstream 429"、"transport: network timeout: ..."）。</p>
+      <p><strong>Choice:</strong> 一个 <code>TransportException</code>，带可选的 <code>StatusCode</code>，调用方可以 <code>catch</code> 具体类型并按状态码判断，不用解析文案。调用方主动取消时直接抛出 <code>OperationCanceledException</code>，不包装。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> "不重放请求"由 HttpClient 强制保证</h3>
+      <p><strong>Choice:</strong> 与 pigo 相同，每次连接都调用 <code>NewRequest()</code> 新建请求。</p>
+      <p><strong>Verify:</strong> 实验改成复用同一个 <code>HttpRequestMessage</code>，第二次发送时 <code>HttpClient</code> 直接抛 <code>InvalidOperationException</code>："The request message was already sent"。.NET 在框架层面禁止了重放。</p>
+    </div>
+
+    <h2><span class="dot deviation"></span> Deviations</h2>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> TransportConfig.IdleTimeout</h3>
+      <p><strong>Implemented:</strong> 新增可选的 <code>IdleTimeout</code>，优先于环境变量。Go 测试用 <code>t.Setenv</code> 修改进程环境变量；xUnit 会并行运行不同测试类，改环境变量会互相干扰。环境变量名改为 <code>PINET_STREAM_IDLE_TIMEOUT</code>，仍接受 Go 的时长语法（"100ms"、"3m"、"1h30m"），由 <code>ResolveIdleTimeout</code> 解析并单独测试。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> IDecoder.Decode 接收 string；不定义 StreamEvent 别名</h3>
+      <p><strong>Implemented:</strong> Go 是 <code>Decode(payload []byte)</code>，因为 Go 里 string 和 []byte 互转很便宜。C# 的 <code>StreamReader</code> 读出来就是 string，<code>JsonSerializer.Deserialize</code> 也直接接受 string。Go 的 <code>type StreamEvent = AssistantMessageEvent</code> 只是起个别名，C# 版直接用 <code>AssistantMessageEvent</code>。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 测试不起 HTTP 服务器</h3>
+      <p><strong>Implemented:</strong> Go 用 <code>httptest.NewServer</code>；C# 用自定义 <code>HttpMessageHandler</code> 直接返回 <code>HttpResponseMessage</code>，不经过网络。需要控制"什么时候来数据"的测试（idle、stall）用一个基于 <code>Channel</code> 的 <code>ChannelStream</code> 作为响应体。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 多两个测试</h3>
+      <p><strong>Implemented:</strong> <code>StallWatchdog</code>：每 20ms 一个 <code>: ping</code> 心跳，idle 不会触发，但没有任何事件完成，stall（idle×1.2）触发，pigo 没有测试这条路径。<code>IdleTimeoutFromEnvironment</code>：8 组时长解析用例。</p>
+    </div>
+
+    <h2><span class="dot tradeoff"></span> Tradeoffs</h2>
+    <div class="item">
+      <h3><span class="label label-tradeoff">Tradeoff</span> SSE 解析与 pigo 保持一致，而不是严格按规范</h3>
+      <p><strong>Observation:</strong> SSE 规范要求多行 <code>data:</code> 用换行符拼接，并且只去掉冒号后的一个空格。pigo 直接拼接、去掉两端所有空白。</p>
+      <p><strong>Winner:</strong> 按 1:1 规则保持 pigo 的行为。对 JSON 载荷来说两者结果一样；如果以后遇到依赖换行的载荷，再作为 .NET 专属提交修正。</p>
+    </div>
+
+    <h2><span class="dot question"></span> Open Questions</h2>
+    <div class="item">
+      <h3><span class="label label-question">Question</span> "Retry-After: 0" 被当作没有这个头</h3>
+      <p><strong>Observation:</strong> 与 pigo 相同，等待时间为 0 时退回指数退避（第一次 1 秒）。所以两个重试测试各要等约 1 秒。</p>
+      <p><strong>Verify:</strong> 服务端明确说"立刻重试"时是否应该立刻重试，等接入真实 Provider 后再看。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-question">Question</span> 非 429/503/529 的错误体不做结构化解析</h3>
+      <p><strong>Observation:</strong> 与 pigo 相同，只读前 4096 个字符拼进异常消息。各家 API 的 JSON 错误结构留给具体 Provider 解析。</p>
+    </div>
+
+    <p class="footer">pi-net implementation notes</p>
+  </div>
+</body>
+</html>
