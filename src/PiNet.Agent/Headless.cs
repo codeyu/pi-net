@@ -1,0 +1,189 @@
+// This file implements the headless / stdio run modes (US-020, FR-18): a
+// non-interactive driver that runs the agent loop over a single prompt for
+// scripting and CI. Two output modes are supported, mirroring pi's print-mode
+// and rpc/stream-json protocols:
+//
+//   - Print: run the loop to completion and write only the final assistant
+//     text to the output (the "-p / --print" mode).
+//   - StreamJson: serialize every AgentEvent as a line-delimited JSON object
+//     as it is emitted (the "--output-format stream-json" mode), so a parent
+//     process can consume the run incrementally.
+//
+// The run's success/failure is reported to the caller so the CLI can map it
+// to a process exit code: a run whose final assistant message carries
+// stopReason error/aborted throws RunFailedException; a run whose stream
+// result fails rethrows that failure. The library never exits the process.
+
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+namespace PiNet.Agent;
+
+/// <summary>HeadlessMode selects how a headless run reports its progress and result.</summary>
+public enum HeadlessMode
+{
+    /// <summary>Print runs the loop to completion and writes only the final assistant text.</summary>
+    Print,
+
+    /// <summary>StreamJson writes each AgentEvent as a line-delimited JSON object as it is emitted.</summary>
+    StreamJson,
+}
+
+/// <summary>HeadlessConfig configures a headless run.</summary>
+public sealed class HeadlessConfig
+{
+    /// <summary>Run is the loop configuration (provider stream, tools, hooks).</summary>
+    public required RunConfig Run { get; init; }
+
+    /// <summary>Mode selects print vs stream-json output. Defaults to Print.</summary>
+    public HeadlessMode Mode { get; init; }
+
+    /// <summary>Out receives the run output (final text or JSON lines). Required.</summary>
+    public TextWriter? Out { get; init; }
+}
+
+/// <summary>
+/// RunFailedException is thrown by RunAsync when the agent run ended in a
+/// failure state (stopReason error/aborted). The CLI maps it to a non-zero
+/// exit code.
+/// </summary>
+public sealed class RunFailedException(string reason) : Exception(reason.Length == 0 ? "agent run failed" : "agent run failed: " + reason)
+{
+    /// <summary>Reason is the stopReason (or error message) that marked the run as failed.</summary>
+    public string Reason { get; } = reason;
+}
+
+/// <summary>Headless runs the agent loop non-interactively.</summary>
+public static class Headless
+{
+    // Go's json.Marshal escapes only HTML-significant characters; the default
+    // .NET encoder would also escape every non-ASCII character (Chinese text
+    // becomes \uXXXX). The relaxed encoder keeps the line readable; it is not
+    // meant to be embedded in HTML.
+    private static readonly JsonSerializerOptions LineOptions = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+
+    /// <summary>
+    /// RunAsync runs the agent loop for the already-assembled agentContext and
+    /// drives output per config.Mode. It completes when the run ends: normally
+    /// on success, or by throwing (RunFailedException, the stream's own failure,
+    /// the first output write failure, or OperationCanceledException when
+    /// cancellationToken was cancelled). It never returns before the event
+    /// stream is fully drained, so the loop's producer is never left blocked.
+    /// </summary>
+    /// <exception cref="ArgumentException">config.Out is null.</exception>
+    public static async Task RunAsync(AgentContext agentContext, HeadlessConfig config, CancellationToken cancellationToken = default)
+    {
+        var output = config.Out ?? throw new ArgumentException("headless: nil output writer", nameof(config));
+        var stream = AgentLoop.Start(agentContext, config.Run, cancellationToken);
+
+        AssistantMessage? lastAssistant = null;
+        // writeError holds the first stream-json write failure. Draining goes on
+        // after it so the loop's producer never blocks on an emit nobody reads
+        // (the no-leak contract holds even on a broken pipe).
+        Exception? writeError = null;
+        await foreach (var ev in stream.Events(CancellationToken.None))
+        {
+            if (config.Mode == HeadlessMode.StreamJson && writeError is null)
+            {
+                try
+                {
+                    await WriteEventJsonAsync(output, ev);
+                }
+                catch (Exception e) when (e is IOException or ObjectDisposedException)
+                {
+                    writeError = e;
+                }
+            }
+            if (ev is TurnEndEvent turnEnd)
+            {
+                lastAssistant = turnEnd.Message;
+            }
+        }
+        if (writeError is not null)
+        {
+            throw writeError;
+        }
+
+        // Go reads the result with the run's context: once it is cancelled,
+        // Result reports the cancellation, so a cancelled run never counts as a
+        // success (even when it ended before any assistant message existed).
+        cancellationToken.ThrowIfCancellationRequested();
+        var messages = await stream.ResultAsync(CancellationToken.None);
+        // Prefer the final assistant message from the result, falling back to
+        // the last turn_end message observed on the stream.
+        lastAssistant = messages.OfType<AssistantMessage>().LastOrDefault() ?? lastAssistant;
+
+        if (config.Mode == HeadlessMode.Print)
+        {
+            var text = lastAssistant is null ? "" : Providers.ContentToText(lastAssistant.Content);
+            await output.WriteAsync(text);
+            if (text.Length > 0 && !text.EndsWith('\n'))
+            {
+                await output.WriteAsync('\n');
+            }
+            await output.FlushAsync(CancellationToken.None);
+        }
+
+        switch (lastAssistant?.StopReason)
+        {
+            case StopReasons.Error:
+                throw new RunFailedException(lastAssistant.ErrorMessage is { Length: > 0 } reason ? reason : "error");
+            case StopReasons.Aborted:
+                throw new RunFailedException("aborted");
+        }
+    }
+
+    // WriteEventJsonAsync serializes one AgentEvent as a single line of JSON,
+    // terminated by a newline. The envelope always carries a "type"
+    // discriminant so a consumer can dispatch without positional knowledge.
+    private static async Task WriteEventJsonAsync(TextWriter output, AgentEvent ev)
+    {
+        await output.WriteAsync(EventEnvelope(ev).ToJsonString(LineOptions) + "\n");
+        await output.FlushAsync(CancellationToken.None);
+    }
+
+    /// <summary>
+    /// EventEnvelope maps an AgentEvent onto a JSON object with a "type"
+    /// discriminant plus the event's observable payload. Only fields that are
+    /// safe and useful over the wire are included (assistant text, tool
+    /// ids/names, stop reasons) — never secrets.
+    /// </summary>
+    internal static JsonObject EventEnvelope(AgentEvent ev)
+    {
+        var envelope = new JsonObject { ["type"] = ev.EventType };
+        switch (ev)
+        {
+            case AgentEndEvent e:
+                envelope["messageCount"] = e.Messages.Count;
+                break;
+            case TurnEndEvent e:
+                envelope["stopReason"] = e.Message.StopReason;
+                if (Providers.ContentToText(e.Message.Content) is { Length: > 0 } turnText)
+                {
+                    envelope["text"] = turnText;
+                }
+                if (e.Message.ToolCalls() is { Count: > 0 } calls)
+                {
+                    envelope["toolCalls"] = new JsonArray([.. calls.Select(c => JsonValue.Create(c.Name))]);
+                }
+                break;
+            case MessageUpdateEvent { Message: AssistantMessage assistant }:
+                if (Providers.ContentToText(assistant.Content) is { Length: > 0 } updateText)
+                {
+                    envelope["text"] = updateText;
+                }
+                break;
+            case ToolExecutionStartEvent e:
+                envelope["toolCallId"] = e.ToolCallId;
+                envelope["toolName"] = e.ToolName;
+                break;
+            case ToolExecutionEndEvent e:
+                envelope["toolCallId"] = e.ToolCallId;
+                envelope["toolName"] = e.ToolName;
+                envelope["isError"] = e.IsError;
+                break;
+        }
+        return envelope;
+    }
+}

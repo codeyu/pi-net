@@ -1,0 +1,125 @@
+// Tests for the pinet command (Go: cmd/pigo/main.go, untested there). They run
+// CliApp.RunAsync in-process with their own writers and an empty environment, so
+// no test reads a real API key or touches the network.
+
+using PiNet.Agent;
+using PiNet.Cli;
+
+namespace PiNet.Agent.Tests;
+
+public class CliTests
+{
+    // An empty environment: no API key is ever found.
+    private static CredentialStore NoKeys() => new(getEnvironmentVariable: _ => null);
+
+    private static async Task<(int Code, string Stdout, string Stderr)> Run(params string[] args)
+    {
+        var stdout = new StringWriter();
+        var stderr = new StringWriter();
+        var code = await CliApp.RunAsync(args, stdout, stderr, Path.GetTempPath(), NoKeys());
+        return (code, stdout.ToString(), stderr.ToString());
+    }
+
+    [Theory]
+    [InlineData(new[] { "-p", "hello" }, "hello")]
+    [InlineData(new[] { "--print", "hello" }, "hello")]
+    [InlineData(new[] { "-p=hello" }, "hello")]
+    [InlineData(new[] { "--print=a=b" }, "a=b")]
+    [InlineData(new[] { "read", "the", "README" }, "read the README")]
+    [InlineData(new[] { "--no-tools", "summarize", "-p" }, "summarize -p")] // parsing stops at the first positional
+    [InlineData(new[] { "--", "-p", "x" }, "-p x")]
+    public void PromptFromFlagsOrPositionalArgs(string[] args, string expected)
+    {
+        Assert.True(CliApp.TryParse(args, out var options, out _));
+
+        Assert.Equal(expected, options.Prompt);
+    }
+
+    [Fact]
+    public void FlagsAndDefaults()
+    {
+        Assert.True(CliApp.TryParse(["-p", "x"], out var defaults, out _));
+        Assert.Equal(("openai/gpt-4o", "", "text", false), (defaults.Model, defaults.BaseUrl, defaults.OutputFormat, defaults.NoTools));
+
+        Assert.True(CliApp.TryParse(["--model", "ollama/llama3", "-base-url=http://h:11434/v1", "--output-format", "stream-json", "--no-tools", "-p", "x"], out var set, out _));
+        Assert.Equal(("ollama/llama3", "http://h:11434/v1", "stream-json", true), (set.Model, set.BaseUrl, set.OutputFormat, set.NoTools));
+    }
+
+    [Theory]
+    [InlineData(new[] { "--bogus" }, "flag provided but not defined: -bogus")]
+    [InlineData(new[] { "--model" }, "flag needs an argument: -model")]
+    [InlineData(new[] { "--no-tools=maybe", "x" }, "invalid boolean value \"maybe\" for -no-tools")]
+    public async Task BadFlagsAreUsageErrors(string[] args, string message)
+    {
+        var (code, _, stderr) = await Run(args);
+
+        Assert.Equal(CliApp.ExitUsage, code);
+        Assert.Contains(message, stderr);
+    }
+
+    [Fact]
+    public async Task NoPromptIsAUsageError()
+    {
+        var (code, stdout, stderr) = await Run();
+
+        Assert.Equal(CliApp.ExitUsage, code);
+        Assert.Equal("", stdout);
+        Assert.Contains("no prompt", stderr);
+    }
+
+    [Fact]
+    public async Task UnknownOutputFormatIsAUsageError()
+    {
+        var (code, _, stderr) = await Run("--output-format", "xml", "-p", "x");
+
+        Assert.Equal(CliApp.ExitUsage, code);
+        Assert.Contains("unknown --output-format \"xml\"", stderr);
+    }
+
+    [Fact]
+    public async Task MissingKeyFailsWithExitOneAndNoNetwork()
+    {
+        // OpenRouter needs a key; with an empty environment the provider refuses
+        // before any request is built, so this never leaves the machine.
+        var (code, stdout, stderr) = await Run("--no-tools", "-p", "hi");
+
+        Assert.Equal(CliApp.ExitFailure, code);
+        Assert.Equal("", stdout);
+        Assert.Contains("openrouter: missing API key", stderr);
+    }
+
+    [Theory]
+    [InlineData("openai/gpt-4o", "", "openrouter", "openai/gpt-4o")]
+    [InlineData("ollama/llama3", "", "ollama", "llama3")]
+    [InlineData("llama3", "http://localhost:11434/v1", "ollama", "llama3")]
+    public void ResolveProvider(string model, string baseUrl, string expectedName, string expectedId)
+    {
+        var (provider, name) = CliApp.ResolveProvider(model, baseUrl);
+
+        Assert.Equal(expectedName, name);
+        Assert.Equal(expectedName, provider.Name);
+        Assert.Equal(expectedId, Assert.Single(provider.Models).Id);
+    }
+
+    [Fact]
+    public void BuiltinToolsAreRootedAtTheWorkingDirectory()
+    {
+        var tools = CliApp.BuiltinTools("C:/work", disabled: false);
+
+        Assert.Equal(["read", "write", "edit", "grep", "find", "bash"], tools.Select(t => t.Name));
+        Assert.Equal("C:/work", tools.OfType<ReadTool>().Single().Root);
+        Assert.Equal("C:/work", tools.OfType<BashTool>().Single().Dir);
+        Assert.Empty(CliApp.BuiltinTools("C:/work", disabled: true));
+    }
+
+    [Fact]
+    public void SystemPromptNamesTheEnvironment()
+    {
+        var prompt = CliApp.SystemPrompt("C:/work", new DateTime(2026, 12, 19));
+
+        Assert.StartsWith("You are pi-net", prompt);
+        Assert.Contains("- Working directory: C:/work", prompt);
+        Assert.Contains("- Date: 2026-12-19", prompt);
+        Assert.Matches(@"- OS: (windows|linux|darwin)/\w+", prompt);
+    }
+}

@@ -1,0 +1,18 @@
+// Command pinet is the headless / stdio CLI entry point for the pi-net agent
+// (US-020). It runs the agent loop over a single prompt for scripting and CI:
+//
+//	pinet -p "read README and summarize"          # print mode: final text
+//	pinet -p "..." --output-format stream-json     # line-delimited JSON events
+//
+// The provider is resolved from --model against the built-in OpenAI-compatible
+// gateways (OpenRouter by default, Ollama for local models), with the API key
+// taken from the environment. The process exit code reflects success (0),
+// failure (1) or a usage error (2), so the command composes cleanly in pipelines.
+
+using System.Text;
+using PiNet.Cli;
+
+// Windows consoles default to a legacy code page; model output is UTF-8 text.
+Console.OutputEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+
+return await CliApp.RunAsync(args, Console.Out, Console.Error, Directory.GetCurrentDirectory(), new PiNet.Agent.CredentialStore());

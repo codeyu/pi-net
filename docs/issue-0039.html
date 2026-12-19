@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Implementation Notes — pi-net 第 24 篇（对应 pigo #39）</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: #FAF9F6;
+      color: #1a1a1a;
+      padding: 2.5rem 2rem;
+      line-height: 1.7;
+    }
+    .container { max-width: 800px; margin: 0 auto; }
+    h1 { font-size: 1.375rem; font-weight: 700; margin-bottom: 0.25rem; }
+    .meta { color: #8B8680; font-size: 0.8125rem; margin-bottom: 2rem; }
+    h2 {
+      font-size: 1rem;
+      font-weight: 600;
+      margin-top: 2rem;
+      margin-bottom: 0.75rem;
+      padding-bottom: 0.375rem;
+      border-bottom: 1px solid #E8E4DE;
+      display: flex; align-items: center; gap: 0.5rem;
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+    .dot.design { background: #5B8A72; }
+    .dot.deviation { background: #D97757; }
+    .dot.tradeoff { background: #4A6FA5; }
+    .dot.question { background: #D4A843; }
+    .item {
+      background: #FFFFFF;
+      border: 1px solid #E8E4DE;
+      border-radius: 8px;
+      padding: 1rem 1.25rem;
+      margin-bottom: 0.75rem;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.03);
+    }
+    .item h3 { font-size: 0.875rem; font-weight: 600; margin-bottom: 0.375rem; }
+    .item p { font-size: 0.8125rem; color: #4A4540; margin-bottom: 0.375rem; }
+    .label {
+      display: inline-block; font-size: 0.6875rem; font-weight: 500;
+      padding: 0.125rem 0.5rem; border-radius: 4px; margin-right: 0.375rem;
+    }
+    .label-design { background: #F5F8F6; color: #5B8A72; border: 1px solid #5B8A72; }
+    .label-deviation { background: #FFF5F0; color: #D97757; border: 1px solid #D97757; }
+    .label-tradeoff { background: #F0F4F8; color: #4A6FA5; border: 1px solid #4A6FA5; }
+    .label-question { background: #FDF8F0; color: #D4A843; border: 1px solid #D4A843; }
+    .none { color: #B0AAA4; font-style: italic; font-size: 0.8125rem; }
+    code { background: #F0EEE9; padding: 0.05rem 0.3rem; border-radius: 3px; font-size: 0.78rem; }
+    .footer { text-align: center; margin-top: 2.5rem; color: #B0AAA4; font-size: 0.6875rem; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Implementation Notes</h1>
+    <p class="meta">pi-net 第 24 篇 &mdash; 对应 pigo <code>59957c5</code> / Issue <a href="https://github.com/smallnest/pigo/issues/39">#39</a> headless/stdio 运行模式与 CLI 入口（US-020） &mdash; 2026-12-19</p>
+    <p class="meta">结构仿照 pigo 的 <code>docs/issue#0039.html</code>（MIT, &copy; smallnest），内容是 C# 实现中的决策。</p>
+
+    <h2><span class="dot design"></span> Design Decisions</h2>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> 库只报告结果，退出码由 CLI 决定（沿用 pigo）</h3>
+      <p><strong>Choice:</strong> <code>Headless.RunAsync</code> 成功时正常返回，失败时抛异常（<code>RunFailedException</code>、流自身的错误、输出写入错误）。<code>CliApp.RunAsync</code> 把它们映射成退出码：0 成功、1 失败、2 用法错误。库从不退出进程。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> stream-json 用白名单字段的 envelope（沿用 pigo）</h3>
+      <p><strong>Choice:</strong> <code>EventEnvelope</code> 对每种事件只挑 type、text、toolCallId/toolName、isError、stopReason、messageCount。工具参数不在白名单里，测试确认参数里的内容不会出现在输出中。</p>
+      <p><strong>Verified:</strong> 改成整体序列化事件 &rarr; 3 个测试失败。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> CLI 逻辑放进可测试的 CliApp</h3>
+      <p><strong>Choice:</strong> pigo 的 <code>main.go</code> 没有测试。pi-net 的 <code>Program.cs</code> 只有两行，参数解析、provider 选择、工具集、系统提示都在 <code>CliApp</code> 里，测试可以传入自己的 writer、工作目录和一个空环境的 <code>CredentialStore</code>，不读真实 key，也不发网络请求。</p>
+      <p><strong>Ambiguity:</strong> 类名不能叫 <code>Cli</code>：在 <code>PiNet.Agent.Tests</code> 命名空间里，<code>Cli</code> 会先解析成 <code>PiNet.Cli</code> 命名空间（CS0234）。</p>
+    </div>
+
+    <h2><span class="dot deviation"></span> Deviations</h2>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 参数解析按 Go flag 包的规则手写</h3>
+      <p><strong>Implemented:</strong> <code>-name</code> 和 <code>--name</code> 等价；值用空格或 <code>=</code> 给出；布尔 flag 不带值；遇到第一个非 flag 参数或 <code>--</code> 停止解析，其余参数拼成 prompt。错误信息沿用 Go 的措辞（<code>flag provided but not defined</code>）。没有引入 System.CommandLine 等第三方库。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 取消的 run 不算成功</h3>
+      <p><strong>Observed:</strong> 第一版里，run 在还没有助手消息时被取消，结果为空，<code>RunAsync</code> 正常返回，CLI 会以 0 退出。</p>
+      <p><strong>Implemented:</strong> Go 用 run 的 ctx 调 <code>Result(ctx)</code>，取消后会拿到 <code>context.Canceled</code>。pi-net 在读结果前 <code>ThrowIfCancellationRequested()</code>，让取消总是失败。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 必要的适配</h3>
+      <p><strong>Implemented:</strong> 命令名 <code>pinet</code>，系统提示写 "You are pi-net"；OS/架构名对齐 Go 的 GOOS/GOARCH（windows/amd64）；JSON 用宽松编码器，中文不被转成 <code>\uXXXX</code>（Go 只转义 HTML 字符），字段按插入顺序输出（Go 的 map 按 key 排序）；Windows 控制台输出编码设为 UTF-8。</p>
+    </div>
+
+    <h2><span class="dot question"></span> Open Questions</h2>
+    <div class="item">
+      <h3><span class="label label-question">Question</span> Ctrl+C 不会优雅停止</h3>
+      <p><strong>Observed:</strong> 和 pigo 一样，CLI 用的是不会取消的上下文（Go 的 <code>context.Background()</code>）。按 Ctrl+C 时进程直接结束，不会走取消路径。可以用 <code>Console.CancelKeyPress</code> 接一个 <code>CancellationTokenSource</code>。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-question">Question</span> 提前失败时 stream-json 的事件序列</h3>
+      <p><strong>Observed:</strong> 终端实测缺 key 的 stream-json 输出是 agent_start、turn_start、turn_end(error)、agent_end(messageCount 0)：错误消息没有 message_start/end，也不在 run 的结果里（第 18.1 篇的规则：只记录真正进入上下文的回复）。退出码和错误信息都正确，因为 headless 会回退到 turn_end 里的消息。</p>
+    </div>
+
+    <p class="footer">pi-net implementation notes</p>
+  </div>
+</body>
+</html>

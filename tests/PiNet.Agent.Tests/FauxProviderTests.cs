@@ -24,7 +24,7 @@ public class FauxProviderTests
     private static readonly JsonElement EmptyArgs = JsonSerializer.SerializeToElement(new { });
 
     // TextTurn scripts a turn that streams text as start → text delta → done(end_turn).
-    private static AssistantMessageEvent[] TextTurn(string text)
+    internal static AssistantMessageEvent[] TextTurn(string text)
     {
         var partial = new AssistantMessage([]);
         var withText = partial with { Content = [new TextContent(text)] };
@@ -38,10 +38,10 @@ public class FauxProviderTests
 
     // ToolCallTurn scripts a turn that streams one tool call as
     // start → toolcall delta → done(tool_use).
-    private static AssistantMessageEvent[] ToolCallTurn(string id, string name, string args) =>
+    internal static AssistantMessageEvent[] ToolCallTurn(string id, string name, string args) =>
         ToolCallsTurn(StopReasons.ToolUse, new ToolCallContent(id, name, JsonDocument.Parse(args).RootElement.Clone()));
 
-    private static AssistantMessageEvent[] ToolCallsTurn(string stopReason, params ToolCallContent[] calls)
+    internal static AssistantMessageEvent[] ToolCallsTurn(string stopReason, params ToolCallContent[] calls)
     {
         var withCalls = new AssistantMessage([.. calls]);
         return
@@ -58,7 +58,7 @@ public class FauxProviderTests
     /// can assert what the loop actually sent. Once the script is exhausted it
     /// replays a plain end_turn turn.
     /// </summary>
-    private sealed class FauxProvider(params AssistantMessageEvent[][] turns) : IProvider
+    internal sealed class FauxProvider(params AssistantMessageEvent[][] turns) : IProvider
     {
         private readonly Lock _gate = new();
         private readonly List<CompletionRequest> _requests = [];
@@ -123,7 +123,7 @@ public class FauxProviderTests
     }
 
     // ExecTool is a tool whose body is a delegate.
-    private sealed class ExecTool(string name, Func<CancellationToken, Task<AgentToolResult>> run) : IAgentTool
+    internal sealed class ExecTool(string name, Func<CancellationToken, Task<AgentToolResult>> run) : IAgentTool
     {
         public string Name => name;
         public string Description => "faux seam tool";
@@ -134,17 +134,17 @@ public class FauxProviderTests
             run(cancellationToken);
     }
 
-    private static ExecTool EchoTool(string name = "echo") =>
+    internal static ExecTool EchoTool(string name = "echo") =>
         new(name, _ => Task.FromResult(new AgentToolResult([new TextContent(name)])));
 
     // NewRunConfig wires a provider into the loop via AsStreamFn (the real seam)
     // and registers the given tools. No loop-internal function is mocked — only
     // the provider boundary.
-    private static RunConfig NewRunConfig(IProvider provider, params IAgentTool[] tools) => NewRunConfig(provider, tools, null);
+    internal static RunConfig NewRunConfig(IProvider provider, params IAgentTool[] tools) => NewRunConfig(provider, tools, null);
 
     // RunConfig is a class with init-only hooks (not a record), so the hooks are
     // passed in here rather than set with `with`.
-    private static RunConfig NewRunConfig(
+    internal static RunConfig NewRunConfig(
         IProvider provider,
         IAgentTool[] tools,
         Func<AgentContext, CancellationToken, ValueTask<IReadOnlyList<AgentMessage>>>? followUp,

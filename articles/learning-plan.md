@@ -138,6 +138,9 @@ pigo 有不少提交只改文档（如 112～135 写电子书，314～329 建网
 | `map[string]any` 拼 JSON；`bytes.NewReader(body)` 每次重建 | `JsonObject`/`JsonArray`；`byte[]` 共享、每次新建 `ByteArrayContent`（HttpContent 发送后被释放） | 第 22 篇 |
 | `httptest.Server` capture server | 注入 `HttpClient` + 自定义 `HttpMessageHandler` 记录请求 | 第 22 篇 |
 | 在 struct 副本上直接改钩子字段 | 非 record 的 class 不能用 `with`（CS8858），改为构造参数；`TaskCompletionSource` 观察后台工作是否收到取消 | 第 23 篇 |
+| `os.Exit` 只在 `main` 里；库返回 `error` | 库抛异常，`Main` 返回 `int` 退出码；逻辑放进可注入 writer/环境的 `CliApp` | 第 24 篇 |
+| `flag` 包 | 按 flag 规则手写解析；类名不要与命名空间同名（CS0234） | 第 24 篇 |
+| `json.Marshal`（只转义 HTML 字符，map 按 key 排序） | `JavaScriptEncoder.UnsafeRelaxedJsonEscaping`；`JsonObject` 按插入顺序 | 第 24 篇 |
 
 ## 四、进度与薄弱点
 
@@ -178,6 +181,7 @@ pigo 有不少提交只改文档（如 112～135 写电子书，314～329 建网
 | 22 | `41bf758` 第一批 Provider | [0022](0022-first-providers.md) | [ ] | [ ] | [ ] | [ ] |
 | 22.1 | .NET 专属：Anthropic 请求修正（model、is_error、input） | [0022-1](0022-1-anthropic-request-fixes.md) | [ ] | [ ] | [ ] | [ ] |
 | 23 | `58a0b05` faux provider 与循环集成测试 | [0023](0023-faux-provider.md) | [ ] | [ ] | [ ] | [ ] |
+| 24 | `59957c5` headless 运行模式与 pinet 命令 | [0024](0024-headless-cli.md) | [ ] | [ ] | [ ] | [ ] |
 
 ### 薄弱点清单
 
