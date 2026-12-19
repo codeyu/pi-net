@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Implementation Notes — pi-net 第 15 篇（对应 pigo #37）</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: #FAF9F6;
+      color: #1a1a1a;
+      padding: 2.5rem 2rem;
+      line-height: 1.7;
+    }
+    .container { max-width: 800px; margin: 0 auto; }
+    h1 { font-size: 1.375rem; font-weight: 700; margin-bottom: 0.25rem; }
+    .meta { color: #8B8680; font-size: 0.8125rem; margin-bottom: 2rem; }
+    h2 {
+      font-size: 1rem;
+      font-weight: 600;
+      margin-top: 2rem;
+      margin-bottom: 0.75rem;
+      padding-bottom: 0.375rem;
+      border-bottom: 1px solid #E8E4DE;
+      display: flex; align-items: center; gap: 0.5rem;
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+    .dot.design { background: #5B8A72; }
+    .dot.deviation { background: #D97757; }
+    .dot.tradeoff { background: #4A6FA5; }
+    .dot.question { background: #D4A843; }
+    .item {
+      background: #FFFFFF;
+      border: 1px solid #E8E4DE;
+      border-radius: 8px;
+      padding: 1rem 1.25rem;
+      margin-bottom: 0.75rem;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.03);
+    }
+    .item h3 { font-size: 0.875rem; font-weight: 600; margin-bottom: 0.375rem; }
+    .item p { font-size: 0.8125rem; color: #4A4540; margin-bottom: 0.375rem; }
+    .label {
+      display: inline-block; font-size: 0.6875rem; font-weight: 500;
+      padding: 0.125rem 0.5rem; border-radius: 4px; margin-right: 0.375rem;
+    }
+    .label-design { background: #F5F8F6; color: #5B8A72; border: 1px solid #5B8A72; }
+    .label-deviation { background: #FFF5F0; color: #D97757; border: 1px solid #D97757; }
+    .label-tradeoff { background: #F0F4F8; color: #4A6FA5; border: 1px solid #4A6FA5; }
+    .label-question { background: #FDF8F0; color: #D4A843; border: 1px solid #D4A843; }
+    .none { color: #B0AAA4; font-style: italic; font-size: 0.8125rem; }
+    code { background: #F0EEE9; padding: 0.05rem 0.3rem; border-radius: 3px; font-size: 0.78rem; }
+    .footer { text-align: center; margin-top: 2.5rem; color: #B0AAA4; font-size: 0.6875rem; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Implementation Notes</h1>
+    <p class="meta">pi-net 第 15 篇 &mdash; 对应 pigo <code>9c182a4</code> / Issue <a href="https://github.com/smallnest/pigo/issues/37">#37</a> bash 工具：流式输出、超时、取消（US-018） &mdash; 2026-12-19</p>
+    <p class="meta">结构仿照 pigo 的 <code>docs/issue#0037.html</code>（MIT, &copy; smallnest），内容是 C# 实现中的决策。</p>
+
+    <h2><span class="dot design"></span> Design Decisions</h2>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> 在 Windows 上找 Git Bash，而不是直接用 "bash"</h3>
+      <p><strong>Go 做法:</strong> 直接执行 <code>bash</code>，测试在 Windows 上全部跳过。</p>
+      <p><strong>Choice:</strong> pi-net 要在 Windows 上用。Windows 上裸的 <code>bash</code> 不可靠：PATH 里常有 <code>WindowsApps\bash.exe</code>，它是 WSL 的应用执行别名（0 字节）；老系统还有 <code>System32\bash.exe</code>。这台机器上 PowerShell 的 <code>where.exe bash</code> 找到的就是 WindowsApps 那个。<code>ResolveShell()</code> 依次找：Git for Windows 的常见安装位置 &rarr; PATH 上 <code>git.exe</code> 旁边的 <code>..\bin\bash.exe</code> &rarr; PATH 上其他 <code>bash.exe</code>（排除 WindowsApps 和 System32）。测试在 Git Bash 下真正运行，从 Git Bash 和 PowerShell 启动都通过。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> 非零退出码抛 BashCommandException</h3>
+      <p><strong>Go 做法:</strong> 返回 Go error，让执行器设置 <code>isError</code>。pigo 的笔记明确写了"executor 只在工具返回 Go error 时才置 isError=true；普通 errorResult 结果不会"，这正是 12.1 修复的原因。</p>
+      <p><strong>Choice:</strong> 自定义 <code>BashCommandException(ExitCode, Output)</code>，消息里带退出码和完整输出。超时 &rarr; <code>TimeoutException</code>，取消 &rarr; <code>OperationCanceledException</code>，shell 启动失败 &rarr; <code>InvalidOperationException</code>，缺少 command &rarr; <code>ArgumentException</code>（pigo 这里返回不带错误标志的结果，沿用 12.1 的约定改为抛异常）。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> 自己读原始字节流，每个流一个 Decoder</h3>
+      <p><strong>Choice:</strong> 不用 <code>OutputDataReceived</code>：它按行回调，<code>printf 'a'</code> 这种没有换行的输出要等到结束才出来，也丢掉了换行符本身。改为 <code>BaseStream.ReadAsync</code> 读字节，stdout、stderr 各用一个 <code>Decoder</code>，一个多字节 UTF-8 字符被拆在两次读取之间时也能正确拼回来。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> 用 ArgumentList 传参，关闭 stdin</h3>
+      <p><strong>Choice:</strong> <code>ArgumentList.Add("-c"); ArgumentList.Add(command)</code>，由 .NET 负责引号转义，不手拼命令行。启动后立刻关闭 stdin，读 stdin 的命令（如裸 <code>cat</code>）马上读到 EOF（Go 的 <code>Stdin = nil</code> 就是 <code>/dev/null</code>）。实验不关 stdin：<code>cat</code> 一直等待，而且超时也救不了它（见 Open Questions），测试卡住超过 10 分钟，最后手动停止。</p>
+    </div>
+
+    <h2><span class="dot deviation"></span> Deviations</h2>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 超时/取消时杀整个进程树</h3>
+      <p><strong>Implemented:</strong> pigo 的 <code>exec.CommandContext</code> 只杀直接子进程（它的笔记把孙进程残留列为 Open Question）。.NET 有现成的 <code>Process.Kill(entireProcessTree: true)</code>。实验改成 <code>Kill()</code>：<code>bash -c "sleep 5"</code> 超时后 <code>sleep</code> 仍然持有输出管道，超时和取消测试都要等满 5 秒才结束，两个测试失败。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> onUpdate 在锁内调用，快照只增不减</h3>
+      <p><strong>Implemented:</strong> pigo 的 <code>streamWriter</code> 在锁内取快照、锁外调用 <code>onUpdate</code>。stdout 和 stderr 两个线程同时写时，较旧的快照可能晚于较新的快照到达，UI 上的输出会"倒退"。C# 版在锁内调用。新测试 <code>SnapshotsOnlyGrow</code> 交替输出 stdout/stderr，检查每个快照都是下一个的前缀。实验改回锁外调用，8 次里失败 2 次：这是一个间歇出现的竞态。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 多八个测试</h3>
+      <p><strong>Implemented:</strong> <code>ExecutorFlagsFailuresAsErrors</code>、<code>SnapshotsOnlyGrow</code>、<code>StdinIsClosed</code>、<code>WorkingDirectoryAndUtf8Output</code>、<code>MissingShellIsReported</code>、<code>DurationFormatMatchesGo</code>（3 组）。</p>
+    </div>
+
+    <h2><span class="dot tradeoff"></span> Tradeoffs</h2>
+    <div class="item">
+      <h3><span class="label label-tradeoff">Tradeoff</span> 合并 stdout/stderr</h3>
+      <p><strong>Winner:</strong> 与 pigo 相同，合并到一个缓冲区，保留交错的时间顺序，贴近终端里看到的样子。</p>
+    </div>
+
+    <h2><span class="dot question"></span> Open Questions</h2>
+    <div class="item">
+      <h3><span class="label label-question">Question</span> Git Bash 下复合命令的超时不生效</h3>
+      <p><strong>Observed:</strong> 实测（超时 300 ms）：<code>sleep 5</code> 0.5 秒结束，<code>echo start; sleep 5</code> 0.4 秒，<code>sleep 5; echo x</code> 却要 <strong>5.2 秒</strong>。Git Bash（MSYS2）模拟 Unix 的 fork/exec：复合命令里的 <code>sleep</code> 跑在一个新的 Windows 进程里，它的父进程可能已经不在了，<code>Kill(entireProcessTree)</code> 沿父子关系找不到它。bash 被杀了，<code>sleep</code> 还活着，还持有输出管道，工具一直等到它自己结束。换成 <code>tail -f</code> 这种不会结束的命令，就会永远卡住。不关 stdin 时 <code>cat</code> 卡住也是同一个原因（诊断确认：bash 已退出，<code>cat</code> 仍在运行，输出读取一直等不到 EOF）。</p>
+      <p><strong>pigo:</strong> 在 Linux 上也有同类问题：只杀直接子进程，<code>bash -c "sleep 5; echo x"</code> 的 <code>sleep</code> 同样会留下来持有管道。</p>
+      <p><strong>Status:</strong> 第 15 篇记录在案，计划作为 15.1 修复：Windows 上把进程放进 Job Object，超时/取消时 <code>TerminateJobObject</code> 杀掉作业里的所有进程（包括失去父进程的）；再加一个"管道宽限期"兜底（类似 Go 1.20 的 <code>cmd.WaitDelay</code>），进程结束后最多再等几秒，读不完就关掉管道，不再无限等待。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-question">Question</span> 输出大小没有上限</h3>
+      <p><strong>Observed:</strong> 与 pigo 相同，全部输出都缓存在内存里；每次更新都复制一份完整快照，输出很大时开销是平方级的。</p>
+    </div>
+
+    <p class="footer">pi-net implementation notes</p>
+  </div>
+</body>
+</html>
