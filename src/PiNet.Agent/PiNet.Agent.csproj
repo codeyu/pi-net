@@ -11,4 +11,8 @@
     <Using Include="PiNet.Agent.Message" Alias="AgentMessage" />
   </ItemGroup>
 
+  <ItemGroup>
+    <PackageReference Include="JsonSchema.Net" Version="9.7.3" />
+  </ItemGroup>
+
 </Project>

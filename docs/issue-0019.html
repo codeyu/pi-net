@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Implementation Notes — pi-net 第 3 篇（对应 pigo #19）</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: #FAF9F6;
+      color: #1a1a1a;
+      padding: 2.5rem 2rem;
+      line-height: 1.7;
+    }
+    .container { max-width: 800px; margin: 0 auto; }
+    h1 { font-size: 1.375rem; font-weight: 700; margin-bottom: 0.25rem; }
+    .meta { color: #8B8680; font-size: 0.8125rem; margin-bottom: 2rem; }
+    h2 {
+      font-size: 1rem;
+      font-weight: 600;
+      margin-top: 2rem;
+      margin-bottom: 0.75rem;
+      padding-bottom: 0.375rem;
+      border-bottom: 1px solid #E8E4DE;
+      display: flex; align-items: center; gap: 0.5rem;
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+    .dot.design { background: #5B8A72; }
+    .dot.deviation { background: #D97757; }
+    .dot.tradeoff { background: #4A6FA5; }
+    .dot.question { background: #D4A843; }
+    .item {
+      background: #FFFFFF;
+      border: 1px solid #E8E4DE;
+      border-radius: 8px;
+      padding: 1rem 1.25rem;
+      margin-bottom: 0.75rem;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.03);
+    }
+    .item h3 { font-size: 0.875rem; font-weight: 600; margin-bottom: 0.375rem; }
+    .item p { font-size: 0.8125rem; color: #4A4540; margin-bottom: 0.375rem; }
+    .label {
+      display: inline-block; font-size: 0.6875rem; font-weight: 500;
+      padding: 0.125rem 0.5rem; border-radius: 4px; margin-right: 0.375rem;
+    }
+    .label-design { background: #F5F8F6; color: #5B8A72; border: 1px solid #5B8A72; }
+    .label-deviation { background: #FFF5F0; color: #D97757; border: 1px solid #D97757; }
+    .label-tradeoff { background: #F0F4F8; color: #4A6FA5; border: 1px solid #4A6FA5; }
+    .label-question { background: #FDF8F0; color: #D4A843; border: 1px solid #D4A843; }
+    .none { color: #B0AAA4; font-style: italic; font-size: 0.8125rem; }
+    code { background: #F0EEE9; padding: 0.05rem 0.3rem; border-radius: 3px; font-size: 0.78rem; }
+    .footer { text-align: center; margin-top: 2.5rem; color: #B0AAA4; font-size: 0.6875rem; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Implementation Notes</h1>
+    <p class="meta">pi-net 第 3 篇 &mdash; 对应 pigo <code>b099e4e</code> / Issue <a href="https://github.com/smallnest/pigo/issues/19">#19</a> 工具注册表 + JSON Schema 校验（US-014） &mdash; 2026-12-19</p>
+    <p class="meta">结构仿照 pigo 的 <code>docs/issue#0019.html</code>（MIT, &copy; smallnest），内容是 C# 实现中的决策。</p>
+
+    <h2><span class="dot design"></span> Design Decisions</h2>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> 校验库选 JsonSchema.Net 9.x</h3>
+      <p><strong>Go 做法:</strong> <code>santhosh-tekuri/jsonschema/v6</code>，编译后得到 <code>*jsonschema.Schema</code>。</p>
+      <p><strong>Choice:</strong> <code>JsonSchema.Net</code> 9.7.3（json-everything）。它直接基于 <code>System.Text.Json</code> 的 <code>JsonElement</code>，和 <code>ToolCallContent.Arguments</code> 的类型一致，不需要额外转换；9.x 有显式的 <code>JsonSchema.Build</code> 步骤，对应 Go 的 <code>Compile</code>。</p>
+      <p><strong>Rationale:</strong> 备选的 NJsonSchema 基于 Newtonsoft.Json，会给项目引入第二套 JSON 库。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> 注册时预编译 Schema，坏 Schema 早失败</h3>
+      <p><strong>Choice:</strong> 与 pigo 相同。<code>Register</code> 时调用 <code>JsonSchema.Build</code> 并缓存结果；<code>Build</code> 对非法关键字（如 <code>{"type": 123}</code>）抛 <code>JsonSchemaException</code>，非对象/布尔的 Schema 抛 <code>ArgumentException</code>，两者统一包装成 <code>ArgumentException</code> 抛出。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> 每个工具一个独立的 SchemaRegistry</h3>
+      <p><strong>Go 做法:</strong> 每个工具一个 <code>jsonschema.NewCompiler()</code>，资源 URL 为 <code>mem:///{name}.json</code>。</p>
+      <p><strong>Choice:</strong> <code>new BuildOptions { SchemaRegistry = new SchemaRegistry() }</code>，base URI 同样是 <code>mem:///{name}.json</code>。</p>
+      <p><strong>Rationale:</strong> 在 C# 里这不只是"更干净"，而是必需的。默认 <code>BuildOptions</code> 使用进程级的 <code>SchemaRegistry.Global</code>，同一个 URI 第二次注册会抛 "Overwriting registered schemas is not permitted"。实验：改回默认后，因为多个测试都注册名为 <code>person</code> 的工具，23 个测试里有 7 个失败。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> 并发保护用 System.Threading.Lock</h3>
+      <p><strong>Go 做法:</strong> <code>sync.RWMutex</code>，读用 <code>RLock</code>，写用 <code>Lock</code>。</p>
+      <p><strong>Choice:</strong> .NET 9 引入的 <code>System.Threading.Lock</code> 配合 <code>lock</code> 语句，读写都用同一把互斥锁。</p>
+      <p><strong>Rationale:</strong> 临界区只是字典查找，持锁时间极短，读写锁（<code>ReaderWriterLockSlim</code>）自身的开销反而更大。Schema 校验（耗时部分）在锁外执行。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> 空参数按 <code>{}</code> 校验</h3>
+      <p><strong>Choice:</strong> 与 pigo 相同。<code>JsonElement</code> 为 <code>Undefined</code>（即 <code>default</code>）时替换成一个静态的 <code>{}</code>。</p>
+    </div>
+
+    <h2><span class="dot deviation"></span> Deviations</h2>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 没有"参数不是合法 JSON"分支</h3>
+      <p><strong>Spec:</strong> Go 的 <code>Validate</code> 接收 <code>json.RawMessage</code>（原始字节），先解码，解码失败返回 "arguments are not valid JSON"。</p>
+      <p><strong>Implemented:</strong> C# 的参数类型是 <code>JsonElement</code>，到这里时已经是解析过的 JSON，不可能非法。参数字符串的解析错误要在 Provider 解码时处理（后续提交）。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 错误与"查找"的 API 形态</h3>
+      <p><strong>Implemented:</strong> <code>Register</code> 出错抛异常（Go 返回 <code>error</code>）；<code>Get</code> 改为 <code>TryGet(name, out tool)</code>（Go 返回 <code>(tool, ok)</code>）；<code>Validate</code> 合法时返回空列表（Go 返回 <code>nil</code>）；<code>ValidationErrorResult</code> 是 <code>ToolRegistry</code> 的静态方法（Go 是包级函数）。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 多一个 SeparateRegistriesDoNotClash 测试</h3>
+      <p><strong>Implemented:</strong> 同一个工具注册进两个 <code>ToolRegistry</code>，防止有人把独立 SchemaRegistry 改回全局注册表。Go 版没有这个坑，所以没有这个测试。</p>
+    </div>
+
+    <h2><span class="dot tradeoff"></span> Tradeoffs</h2>
+    <div class="item">
+      <h3><span class="label label-tradeoff">Tradeoff</span> 只保留叶子错误</h3>
+      <p><strong>Alternatives:</strong> JsonSchema.Net 的 List 输出默认包含 applicator 汇总错误（如 <code>properties: Some properties did not match the required schema: ["age"]</code>）。</p>
+      <p><strong>Winner:</strong> <code>IncludeApplicatorErrors = false</code>，只留最具体的失败（<code>/age: Value is "string" but should be "integer"</code>），与 pigo 只取叶子 cause 一致，模型拿到的信息更聚焦。</p>
+    </div>
+
+    <h2><span class="dot question"></span> Open Questions</h2>
+    <div class="item">
+      <h3><span class="label label-question">Question</span> 部分错误文案对模型不够直白</h3>
+      <p><strong>Observation:</strong> <code>additionalProperties: false</code> 时，多余字段 <code>zzz</code> 的报错是 <code>/zzz: All values fail against the false schema</code>，没有直接说"不允许这个字段"。</p>
+      <p><strong>Verify:</strong> 等 Agent 循环接入后观察模型能否据此自我修正；如果不能，可以针对 <code>additionalProperties</code> 改写文案。错误文案通过 <code>Culture = CultureInfo.InvariantCulture</code> 固定为英文，与 pigo 的英文 printer 对应；实测当前版本在其他语言环境下本来也输出英文，这一行用于显式表达意图、防止库以后加入多语言文案后行为变化。</p>
+    </div>
+
+    <p class="footer">pi-net implementation notes</p>
+  </div>
+</body>
+</html>

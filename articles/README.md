@@ -7,3 +7,4 @@
 | 1 | `ddc802e` | Initial commit：仓库骨架 | [0001-initial-commit.md](0001-initial-commit.md) |
 | 2 | `484a774` | 核心类型基座与 EventStream | [0002-core-types-and-event-stream.md](0002-core-types-and-event-stream.md) |
 | 2.1 | .NET 专属 | 升级 .NET 10，改用内置 JSON 多态 | [0002-1-dotnet10-json-polymorphism.md](0002-1-dotnet10-json-polymorphism.md) |
+| 3 | `b099e4e` | 工具注册表与 JSON Schema 校验 | [0003-tool-registry-and-schema-validation.md](0003-tool-registry-and-schema-validation.md) |

@@ -67,6 +67,9 @@ pigo 有不少提交只改文档（如 112～135 写电子书，314～329 建网
 | `error` 返回值 | 异常 或 `Result<T>` 风格 | 第 6 篇 |
 | `os/exec` | `System.Diagnostics.Process` | 第 15 篇 |
 | `go test` + table-driven | xUnit `[Theory]` + `[InlineData]` | 第 2 篇 |
+| `go.mod` 的 `require` | csproj 的 `<PackageReference>` | 第 3 篇 |
+| 返回 `(T, bool)` | `TryXxx(..., out T)` + `[NotNullWhen(true)]` | 第 3 篇 |
+| `sync.RWMutex` | `System.Threading.Lock` + `lock`（临界区很短时） | 第 3 篇 |
 
 ## 四、进度与薄弱点
 
@@ -77,9 +80,10 @@ pigo 有不少提交只改文档（如 112～135 写电子书，314～329 建网
 | 1 | `ddc802e` Initial commit | [0001](0001-initial-commit.md) | — | [ ] | [ ] | [ ] |
 | 2 | `484a774` 核心类型 + EventStream | [0002](0002-core-types-and-event-stream.md) | [ ] | [ ] | [ ] | [ ] |
 | 2.1 | .NET 专属：升级 .NET 10 + 内置多态 | [0002-1](0002-1-dotnet10-json-polymorphism.md) | [ ] | [ ] | [ ] | [ ] |
+| 3 | `b099e4e` 工具注册表 + Schema 校验 | [0003](0003-tool-registry-and-schema-validation.md) | [ ] | [ ] | [ ] | [ ] |
 
 ### 薄弱点清单
 
 （答错或卡住的知识点记在这里，复习时优先考查）
 
-- 暂无
+- 暂无（第 3 篇的 `Details` 用途经两轮补考已掌握；曾与"叶子错误"概念混淆，复习时可顺带抽查）
