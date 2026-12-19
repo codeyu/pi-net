@@ -123,6 +123,10 @@ pigo 有不少提交只改文档（如 112～135 写电子书，314～329 建网
 | goroutine 栈自动增长 | 线程栈固定，深递归要加深度限制（`StackOverflowException` 无法捕获） | 第 17 篇 |
 | `for` 遍历 nil 切片执行零次 | `All()` 对空集合为 true（空真）：安全判断要区分"没有"和"不知道" | 第 17.1 篇 |
 | 指针共享一个 bool | `StrongBox<bool>`（引用类型的盒子） | 第 17.1 篇 |
+| 结构体按值传参（隐式复制） | class 按引用共享，需要时 `MemberwiseClone` 浅拷贝 | 第 18 篇 |
+| goroutine 里 panic 让进程崩溃 | `Task.Run` 里的异常没人 await 就消失，fire-and-forget 必须自己 catch | 第 18 篇 |
+| 哨兵错误 `err == ErrX` | 异常类型 `catch (XException)` | 第 18 篇 |
+| 每次 emit 后 `if err != nil { finish() }` | `OperationCanceledException` + 外层统一捕获 | 第 18 篇 |
 
 ## 四、进度与薄弱点
 
@@ -153,6 +157,7 @@ pigo 有不少提交只改文档（如 112～135 写电子书，314～329 建网
 | 16 | `ef6b8eb` 搜索工具 grep / find / ls | [0016](0016-search-tools.md) | [ ] | [ ] | [ ] | [ ] |
 | 17 | `95f8f97` 进程内沙箱与密钥脱敏 | [0017](0017-sandbox.md) | [ ] | [ ] | [ ] | [ ] |
 | 17.1 | .NET 专属：沙箱 fail-open 修复 | [0017-1](0017-1-sandbox-fail-open.md) | [ ] | [ ] | [ ] | [ ] |
+| 18 | `d879f9b` 两层的 Agent 循环 runLoop | [0018](0018-agent-loop.md) | [ ] | [ ] | [ ] | [ ] |
 
 ### 薄弱点清单
 

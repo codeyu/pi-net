@@ -49,6 +49,13 @@ public sealed class LoopConfig
 
     /// <summary>Extra is forwarded to StreamConfig.Extra.</summary>
     public IReadOnlyDictionary<string, object?>? Extra { get; set; }
+
+    /// <summary>
+    /// Clone returns a shallow copy. Go copies a struct when it is passed by
+    /// value; a C# class is shared by reference, so the loop clones before it
+    /// changes Model or ThinkingLevel for a run.
+    /// </summary>
+    internal LoopConfig Clone() => (LoopConfig)MemberwiseClone();
 }
 
 /// <summary>
