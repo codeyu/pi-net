@@ -113,13 +113,47 @@ public class CliTests
     }
 
     [Fact]
-    public void SystemPromptNamesTheEnvironment()
+    public void SystemPromptReadsOnlyTheWorkingDirectorysAgentsFile()
     {
-        var prompt = CliApp.SystemPrompt("C:/work", new DateTime(2026, 12, 19));
+        var parent = Path.Combine(Path.GetTempPath(), "pinet-cli-" + Guid.NewGuid().ToString("N"));
+        var cwd = Path.Combine(parent, "app");
+        Directory.CreateDirectory(cwd);
+        try
+        {
+            File.WriteAllText(Path.Combine(parent, "AGENTS.md"), "PARENT RULE");
+            File.WriteAllText(Path.Combine(cwd, "AGENTS.md"), "Always answer in haiku.");
 
-        Assert.StartsWith("You are pi-net", prompt);
-        Assert.Contains("- Working directory: C:/work", prompt);
-        Assert.Contains("- Date: 2026-12-19", prompt);
-        Assert.Matches(@"- OS: (windows|linux|darwin)/\w+", prompt);
+            var prompt = CliApp.BuildSystemPrompt(cwd);
+
+            Assert.StartsWith(SystemPrompt.DefaultBaseInstruction, prompt);
+            Assert.Contains("- Working directory: " + cwd, prompt);
+            Assert.Matches(@"- OS: (windows|linux|darwin)/\w+", prompt);
+            Assert.EndsWith("Always answer in haiku.", prompt);
+            Assert.DoesNotContain("PARENT RULE", prompt);
+        }
+        finally
+        {
+            Directory.Delete(parent, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task UnreadableAgentsFileFailsWithExitOne()
+    {
+        var cwd = Path.Combine(Path.GetTempPath(), "pinet-cli-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(Path.Combine(cwd, "AGENTS.md")); // a directory: exists, unreadable
+        try
+        {
+            var stderr = new StringWriter();
+
+            var code = await CliApp.RunAsync(["-p", "hi"], new StringWriter(), stderr, cwd, NoKeys());
+
+            Assert.Equal(CliApp.ExitFailure, code);
+            Assert.StartsWith("pinet: read " + Path.Combine(cwd, "AGENTS.md"), stderr.ToString());
+        }
+        finally
+        {
+            Directory.Delete(cwd, recursive: true);
+        }
     }
 }

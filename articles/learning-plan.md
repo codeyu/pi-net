@@ -142,6 +142,8 @@ pigo 有不少提交只改文档（如 112～135 写电子书，314～329 建网
 | `flag` 包 | 按 flag 规则手写解析；类名不要与命名空间同名（CS0234） | 第 24 篇 |
 | `json.Marshal`（只转义 HTML 字符，map 按 key 排序） | `JavaScriptEncoder.UnsafeRelaxedJsonEscaping`；`JsonObject` 按插入顺序 | 第 24 篇 |
 | 录制真实响应做 golden 文件（`testdata/`） | `Fixtures/**/*.sse` + `CopyToOutputDirectory`；`.gitattributes` 里 `*.sse -text` 防止换行被改 | 第 24.1 篇 |
+| `os.IsNotExist(err)` 区分"没有"和"读不了" | `catch (FileNotFoundException or DirectoryNotFoundException)` 跳过，其余包装重抛 | 第 25 篇 |
+| `filepath.Clean` / `filepath.Dir` / `cur == root` | `Path.GetFullPath` + `TrimEndingDirectorySeparator` / `Path.GetDirectoryName`（根返回 null）/ 按平台忽略大小写 | 第 25 篇 |
 
 ## 四、进度与薄弱点
 
@@ -184,6 +186,7 @@ pigo 有不少提交只改文档（如 112～135 写电子书，314～329 建网
 | 23 | `58a0b05` faux provider 与循环集成测试 | [0023](0023-faux-provider.md) | [ ] | [ ] | [ ] | [ ] |
 | 24 | `59957c5` headless 运行模式与 pinet 命令 | [0024](0024-headless-cli.md) | [ ] | [ ] | [ ] | [ ] |
 | 24.1 | .NET 专属：真实 Gemini 流量验证（thought_signature、退出码、真 id） | [0024-1](0024-1-gemini-live.md) | [ ] | [ ] | [ ] | [ ] |
+| 25 | `b9548ff` 系统提示组装与 AGENTS.md 注入 | [0025](0025-system-prompt.md) | [ ] | [ ] | [ ] | [ ] |
 
 ### 薄弱点清单
 

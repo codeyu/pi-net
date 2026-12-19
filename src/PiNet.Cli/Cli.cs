@@ -2,8 +2,6 @@
 // in-process with their own writers, working directory and credential store
 // (Go: cmd/pigo/main.go, which is not unit tested).
 
-using System.Runtime.InteropServices;
-using System.Text;
 using PiNet.Agent;
 
 namespace PiNet.Cli;
@@ -58,11 +56,22 @@ internal static class CliApp
                 return ExitUsage;
         }
 
+        string systemPrompt;
+        try
+        {
+            systemPrompt = BuildSystemPrompt(cwd);
+        }
+        catch (IOException e)
+        {
+            await stderr.WriteLineAsync("pinet: " + e.Message);
+            return ExitFailure;
+        }
+
         var (provider, providerName) = ResolveProvider(options.Model, options.BaseUrl);
         var tools = BuiltinTools(cwd, options.NoTools);
         var agentContext = new AgentContext
         {
-            SystemPrompt = SystemPrompt(cwd, DateTime.Now),
+            SystemPrompt = systemPrompt,
             Messages = [new UserMessage([new TextContent(options.Prompt)])],
             Tools = [.. tools],
         };
@@ -99,6 +108,14 @@ internal static class CliApp
             return ExitFailure;
         }
     }
+
+    /// <summary>
+    /// BuildSystemPrompt is the CLI's prompt: Root = WorkingDir = cwd, as pigo
+    /// does, so only the working directory's own AGENTS.md is read, never one in
+    /// a parent such as the home folder.
+    /// </summary>
+    internal static string BuildSystemPrompt(string cwd) =>
+        SystemPrompt.Build(new PromptConfig { WorkingDir = cwd, Root = cwd });
 
     /// <summary>
     /// TryParse reads the flags with Go's flag-package rules: -name and --name
@@ -203,38 +220,4 @@ internal static class CliApp
                 new FindTool { Root = cwd },
                 new BashTool { Dir = cwd },
             ];
-
-    /// <summary>
-    /// SystemPrompt assembles the base instruction plus environment info (cwd,
-    /// OS, date), a minimal version of pi's system-prompt assembly (fuller
-    /// context assembly lands in US-021).
-    /// </summary>
-    internal static string SystemPrompt(string cwd, DateTime now)
-    {
-        var sb = new StringBuilder();
-        sb.Append("You are pi-net, a helpful coding agent running headlessly. ");
-        sb.Append("Use the available tools to inspect files and answer the user's request concisely.\n\n");
-        sb.Append("Environment:\n");
-        sb.Append($"- Working directory: {cwd}\n");
-        sb.Append($"- OS: {OsName()}/{ArchName()}\n");
-        sb.Append($"- Date: {now:yyyy-MM-dd}\n");
-        return sb.ToString();
-    }
-
-    // ArchName mirrors Go's runtime.GOARCH values.
-    private static string ArchName() => RuntimeInformation.OSArchitecture switch
-    {
-        Architecture.X64 => "amd64",
-        Architecture.X86 => "386",
-        Architecture.Arm64 => "arm64",
-        Architecture.Arm => "arm",
-        var other => other.ToString().ToLowerInvariant(),
-    };
-
-    // OsName mirrors Go's runtime.GOOS values.
-    private static string OsName() =>
-        OperatingSystem.IsWindows() ? "windows"
-        : OperatingSystem.IsMacOS() ? "darwin"
-        : OperatingSystem.IsLinux() ? "linux"
-        : RuntimeInformation.OSDescription;
 }
