@@ -400,6 +400,132 @@ public class AgentLoopTests
         Assert.IsType<AssistantMessage>(messages[0]);
     }
 
+    // --- 18.1: the run's messages are tracked, not sliced by index ---------------
+
+    // Shape describes messages compactly: role plus the first text or tool call id.
+    private static string Shape(IEnumerable<AgentMessage> messages) => string.Join(",", messages.Select(m => m switch
+    {
+        AssistantMessage { Content: [TextContent t, ..] } => "assistant:" + t.Text,
+        AssistantMessage { Content: [ToolCallContent c, ..] } => "assistant:call " + c.Id,
+        ToolResultMessage r => "toolResult:" + r.ToolCallId,
+        UserMessage { Content: [TextContent t, ..] } => "user:" + t.Text,
+        _ => m.Role,
+    }));
+
+    private const string ExpectedRun = "assistant:call c1,toolResult:c1,assistant:final";
+
+    private static async Task<(List<AgentEvent> Events, IReadOnlyList<AgentMessage> Messages)> RunWithPrepare(
+        AgentContext ctx, Func<AgentContext, TurnUpdate?> prepare)
+    {
+        var calls = 0;
+        var config = With(NewRunConfig(ScriptedStream([OneToolAssistant("c1", "echo"), EndTurn("final")]), EchoTool()),
+            prepare: (c, _) => ValueTask.FromResult(calls++ == 0 ? prepare(c) : null));
+        return await Collect(AgentLoop.Start(ctx, config));
+    }
+
+    private static AgentContext History(int n) =>
+        NewContext([.. Enumerable.Range(0, n).Select(i => (AgentMessage)User("old" + i))]);
+
+    [Fact]
+    public async Task TrimmedContextKeepsTheRunsMessages()
+    {
+        // The common use of PrepareNextTurn: keep only the tail of a long history.
+        // pigo slices Messages[startIdx..]; the trimmed list is shorter than
+        // startIdx, so the run reported no messages at all.
+        var (events, messages) = await RunWithPrepare(History(6), c => new TurnUpdate { Messages = c.Messages[^2..] });
+
+        Assert.Equal(ExpectedRun, Shape(messages));
+        Assert.Equal(ExpectedRun, Shape(((AgentEndEvent)events[^1]).Messages));
+    }
+
+    [Fact]
+    public async Task GrownContextDoesNotShiftTheResult()
+    {
+        // Inserting a note at the front shifts every index by one: the slice
+        // would start one message too early and pick up the last prompt.
+        var (_, messages) = await RunWithPrepare(History(3), c => new TurnUpdate { Messages = [User("summary"), .. c.Messages] });
+
+        Assert.Equal(ExpectedRun, Shape(messages));
+    }
+
+    [Fact]
+    public async Task ReplacedContextKeepsTheRunsMessages()
+    {
+        // Compaction: the whole history becomes one summary message.
+        var (_, messages) = await RunWithPrepare(History(2), _ => new TurnUpdate { Messages = [User("summary")] });
+
+        Assert.Equal(ExpectedRun, Shape(messages));
+    }
+
+    [Fact]
+    public async Task InjectedMessagesBelongToTheRun()
+    {
+        var steered = false;
+        var followed = false;
+        var config = With(NewRunConfig(ScriptedStream([OneToolAssistant("c1", "echo"), EndTurn("a"), EndTurn("b")]), EchoTool()),
+            steering: _ => ValueTask.FromResult<IReadOnlyList<AgentMessage>>(steered ? [] : [User("steer")]),
+            followUp: (_, _) => ValueTask.FromResult<IReadOnlyList<AgentMessage>>(followed ? [] : [User("more")]));
+        config = With(config, prepare: (_, _) => { steered = true; return ValueTask.FromResult<TurnUpdate?>(null); });
+        var followUp = config.GetFollowUpMessages!;
+        config = With(config, followUp: async (c, ct) => { var r = await followUp(c, ct); followed = true; return r; });
+
+        var (_, messages) = await Collect(AgentLoop.Start(NewContext(User("prompt")), config));
+
+        Assert.Equal("assistant:call c1,toolResult:c1,user:steer,assistant:a,user:more,assistant:b", Shape(messages));
+    }
+
+    [Fact]
+    public async Task CancelledStreamKeepsThePartialReply()
+    {
+        // Cancelled while the reply is still streaming: the partial message is
+        // in the context, so it belongs in the result too.
+        using var cts = new CancellationTokenSource();
+        var started = new TaskCompletionSource();
+        StreamFn stream = (model, llm, config, ct) =>
+        {
+            var s = ProviderStream.Create();
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    await s.EmitAsync(new StreamStartEvent(new AssistantMessage([new TextContent("half")])), ct);
+                    started.SetResult();
+                    await Task.Delay(Timeout.Infinite, ct);
+                }
+                catch (Exception e)
+                {
+                    s.SetError(e);
+                }
+                finally
+                {
+                    s.Close();
+                }
+            }, CancellationToken.None);
+            return Task.FromResult(s);
+        };
+        var run = Collect(AgentLoop.Start(NewContext(User()), NewRunConfig(stream), cts.Token));
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        cts.Cancel();
+
+        var (_, messages) = await run;
+
+        Assert.Equal("assistant:half", Shape(messages));
+    }
+
+    [Fact]
+    public async Task ResultMatchesWhatTheContextGained()
+    {
+        // A stream that cannot even be built yields an error reply that is not
+        // back-filled into the context; the result must not invent it.
+        var config = NewRunConfig((_, _, _, _) => throw new InvalidOperationException("no network"));
+        var ctx = NewContext(User("prompt"));
+
+        var (events, messages) = await Collect(AgentLoop.Start(ctx, config));
+
+        Assert.Equal(ctx.Messages.Skip(1), messages);
+        Assert.Equal(StopReasons.Error, events.OfType<TurnEndEvent>().Single().Message.StopReason);
+    }
+
     // With returns a copy of config with the given hooks set.
     private static RunConfig With(
         RunConfig config,

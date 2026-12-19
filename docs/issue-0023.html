@@ -102,7 +102,7 @@
 
     <h2><span class="dot question"></span> Open Questions</h2>
     <div class="item">
-      <h3><span class="label label-question">Question</span> PrepareNextTurn 替换消息列表后，运行结果为空（pigo 问题，计划 18.1）</h3>
+      <h3><span class="label label-question">Question</span> PrepareNextTurn 替换消息列表后，运行结果为空（pigo 问题，已在 18.1 修复）</h3>
       <p><strong>Observed:</strong> 运行结果是 <code>Messages[startIdx..]</code>。PrepareNextTurn 把 8 条历史裁剪为 2 条后，<code>Count &lt;= startIdx</code>，结果和 agent_end 的消息列表都是空的（应为 assistant、toolResult、assistant 三条）。临时测试已复现。</p>
       <p><strong>Fix idea:</strong> 像 pi 一样在运行过程中单独记录新产生的消息，而不是依赖下标。</p>
     </div>
@@ -114,6 +114,22 @@
     <div class="item">
       <h3><span class="label label-question">Question</span> 沿用 pigo 的两个问题</h3>
       <p><strong>Assumption:</strong> 取消时是否需要 aborted 标记、steering 是否只在有工具执行的 turn 后拉取，都按 pigo 的选择实现（<code>SteeringIsNotPulledAfterATextOnlyTurn</code> 守住后者）。</p>
+    </div>
+
+    <h2><span class="dot design"></span> 18.1 Update（.NET 专属修复）</h2>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> 运行结果单独记录，不再用 Messages[startIdx..]</h3>
+      <p><strong>Choice:</strong> 私有类 <code>RunMessages</code> 把"追加到上下文"和"记录"合在一个 <code>AddRange</code> 里，工具结果、截断错误、steering、follow-up 都经过它（与 pi 的 newMessages 一致）。</p>
+      <p><strong>Verified:</strong> 修复前裁剪 / 压缩后结果为空，前插后结果错位（混入 <code>user:old2</code>、丢失最终回复），3 个测试失败；修复后通过。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> 流式回复：只记录，不追加</h3>
+      <p><strong>Choice:</strong> 回复由 <code>StreamAssistantResponseAsync</code> 回填进上下文。<code>BeginStreaming</code> 记下当时的长度；正常结束时 <code>EndStreaming</code> 仅在上下文末尾就是这个对象（<code>ReferenceEquals</code>）时记录；取消时 <code>Snapshot</code> 补上半截回复。流式期间不调用钩子，这段下标是安全的。</p>
+      <p><strong>Verified:</strong> 去掉取消处理 &rarr; <code>CancelledStreamKeepsThePartialReply</code> 失败；无条件记录 &rarr; <code>ResultMatchesWhatTheContextGained</code> 失败（建流失败时错误消息没有回填，结果会多出一条上下文里没有的消息）。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-question">Question</span> 建流失败的错误消息不进上下文</h3>
+      <p><strong>Observed:</strong> 第 7 篇的 <code>StreamAssistantResponseAsync</code> 在建流失败时返回错误消息但不回填（与 pigo 一致）。18.1 让运行结果与上下文保持一致，不改这一行为。</p>
     </div>
 
     <p class="footer">pi-net implementation notes</p>

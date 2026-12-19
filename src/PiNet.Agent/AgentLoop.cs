@@ -120,19 +120,15 @@ internal static class AgentLoop
     // during the run. It never throws: the stream is always closed.
     private static async Task RunLoopAsync(AgentContext agentContext, RunConfig config, LoopEventStream stream, CancellationToken ct)
     {
-        var startIdx = agentContext.Messages.Count;
+        var run = new RunMessages(agentContext);
         // Go copies the RunConfig struct; PrepareNextTurn must not change the
         // caller's LoopConfig object.
         var loop = config.Loop.Clone();
         EmitFunc emit = (ev, c) => stream.EmitAsync(ev, c);
 
-        // NewMessages returns a copy of the messages appended since the run began.
-        List<AgentMessage> NewMessages() =>
-            agentContext.Messages.Count <= startIdx ? [] : agentContext.Messages[startIdx..];
-
         try
         {
-            await RunTurnsAsync(agentContext, config, loop, emit, ct);
+            await RunTurnsAsync(run, config, loop, emit, ct);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -149,7 +145,7 @@ internal static class AgentLoop
         }
 
         // finish: agent_end (dropped if the token is cancelled), result, close.
-        var messages = NewMessages();
+        var messages = run.Snapshot();
         try
         {
             await stream.EmitAsync(new AgentEndEvent(messages), ct);
@@ -163,8 +159,9 @@ internal static class AgentLoop
 
     // RunTurnsAsync is the body of runLoop between agent_start and finish. A
     // plain return means "finish now".
-    private static async Task RunTurnsAsync(AgentContext agentContext, RunConfig config, LoopConfig loop, EmitFunc emit, CancellationToken ct)
+    private static async Task RunTurnsAsync(RunMessages run, RunConfig config, LoopConfig loop, EmitFunc emit, CancellationToken ct)
     {
+        var agentContext = run.Context;
         await emit(new AgentStartEvent(), ct);
 
         while (true) // outer loop: pending / follow-up messages
@@ -173,15 +170,18 @@ internal static class AgentLoop
             {
                 await emit(new TurnStartEvent(), ct);
 
+                run.BeginStreaming();
                 var assistant = await StreamResponse.StreamAssistantResponseAsync(agentContext, loop, emit, ct);
+                run.EndStreaming(assistant);
 
                 if (assistant.StopReason == StopReasons.Length)
                 {
                     // Truncated by the token cap: fail every tool call so the
                     // model resends, then continue feeding back.
-                    var failed = FailToolCallsFromTruncatedMessage(agentContext, assistant);
+                    var failed = FailToolCallsFromTruncatedMessage(assistant);
+                    run.AddRange(failed);
                     await emit(new TurnEndEvent(assistant, failed), ct);
-                    if (await AfterTurnAsync(agentContext, config, loop, hadToolExecution: true, ct))
+                    if (await AfterTurnAsync(run, config, loop, hadToolExecution: true, ct))
                     {
                         return;
                     }
@@ -199,7 +199,7 @@ internal static class AgentLoop
                 {
                     // Natural turn end: no tools to run.
                     await emit(new TurnEndEvent(assistant, []), ct);
-                    if (await AfterTurnAsync(agentContext, config, loop, hadToolExecution: false, ct))
+                    if (await AfterTurnAsync(run, config, loop, hadToolExecution: false, ct))
                     {
                         return;
                     }
@@ -207,14 +207,14 @@ internal static class AgentLoop
                 }
 
                 var (results, allTerminate) = await BatchExecutor.ExecuteToolCallsAsync(config.Batch, calls, emit, ct);
-                agentContext.Messages.AddRange(results);
+                run.AddRange(results);
                 await emit(new TurnEndEvent(assistant, results), ct);
                 if (allTerminate)
                 {
                     // Every tool asked to terminate the run.
                     return;
                 }
-                if (await AfterTurnAsync(agentContext, config, loop, hadToolExecution: true, ct))
+                if (await AfterTurnAsync(run, config, loop, hadToolExecution: true, ct))
                 {
                     return;
                 }
@@ -225,7 +225,7 @@ internal static class AgentLoop
             if (config.GetFollowUpMessages is not null
                 && await config.GetFollowUpMessages(agentContext, ct) is { Count: > 0 } followUps)
             {
-                agentContext.Messages.AddRange(followUps);
+                run.AddRange(followUps);
                 continue; // outer loop with the follow-ups as new input
             }
             return;
@@ -236,12 +236,13 @@ internal static class AgentLoop
     // after tool execution), then PrepareNextTurn, then ShouldStopAfterTurn.
     // It returns true when the run should end.
     private static async Task<bool> AfterTurnAsync(
-        AgentContext agentContext, RunConfig config, LoopConfig loop, bool hadToolExecution, CancellationToken ct)
+        RunMessages run, RunConfig config, LoopConfig loop, bool hadToolExecution, CancellationToken ct)
     {
+        var agentContext = run.Context;
         if (hadToolExecution && config.GetSteeringMessages is not null
             && await config.GetSteeringMessages(ct) is { Count: > 0 } steering)
         {
-            agentContext.Messages.AddRange(steering);
+            run.AddRange(steering);
         }
         if (config.PrepareNextTurn is not null && await config.PrepareNextTurn(agentContext, ct) is { } update)
         {
@@ -277,14 +278,64 @@ internal static class AgentLoop
     }
 
     // FailToolCallsFromTruncatedMessage produces an error tool result for every
-    // tool call of a truncated (stopReason=length) assistant message, appends
-    // them to the context and returns them. Mirrors pi.
-    internal static IReadOnlyList<ToolResultMessage> FailToolCallsFromTruncatedMessage(AgentContext agentContext, AssistantMessage assistant)
-    {
-        var results = assistant.ToolCalls()
+    // tool call of a truncated (stopReason=length) assistant message. Mirrors pi.
+    internal static IReadOnlyList<ToolResultMessage> FailToolCallsFromTruncatedMessage(AssistantMessage assistant) =>
+        assistant.ToolCalls()
             .Select(c => new ToolResultMessage(c.Id, c.Name, [new TextContent(TruncatedToolCallMessage)]) { IsError = true })
             .ToList();
-        agentContext.Messages.AddRange(results);
-        return results;
+
+    /// <summary>
+    /// RunMessages appends to the context and, at the same time, records what
+    /// this run produced. pigo computes the result as Messages[startIdx..], which
+    /// breaks as soon as PrepareNextTurn replaces the list: a trimmed list gives
+    /// an empty result, a grown one a shifted result (pi-net 18.1). pi keeps a
+    /// separate newMessages array; so does this.
+    /// </summary>
+    private sealed class RunMessages(AgentContext context)
+    {
+        private readonly List<AgentMessage> _produced = [];
+
+        // The context's length when the current reply started streaming, or -1.
+        // StreamAssistantResponseAsync appends the partial reply itself, and no
+        // hook runs while it streams, so the index stays valid until it returns.
+        private int _streamingFrom = -1;
+
+        public AgentContext Context => context;
+
+        public void AddRange(IEnumerable<AgentMessage> messages)
+        {
+            foreach (var message in messages)
+            {
+                context.Messages.Add(message);
+                _produced.Add(message);
+            }
+        }
+
+        public void BeginStreaming() => _streamingFrom = context.Messages.Count;
+
+        // The reply is normally already in the context (back-filled), so only
+        // record it. A request that failed before streaming returns an error
+        // message that was never appended; the result then leaves it out too,
+        // so the result is always what the run added to the context.
+        public void EndStreaming(AssistantMessage reply)
+        {
+            if (context.Messages.Count > _streamingFrom && ReferenceEquals(context.Messages[^1], reply))
+            {
+                _produced.Add(reply);
+            }
+            _streamingFrom = -1;
+        }
+
+        // Snapshot returns a copy of the run's messages, including a partial
+        // reply when the run was cancelled mid-stream.
+        public List<AgentMessage> Snapshot()
+        {
+            List<AgentMessage> messages = [.. _produced];
+            if (_streamingFrom >= 0 && context.Messages.Count > _streamingFrom)
+            {
+                messages.Add(context.Messages[^1]);
+            }
+            return messages;
+        }
     }
 }
