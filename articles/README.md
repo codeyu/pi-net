@@ -26,3 +26,4 @@
 | 15.1 | .NET 专属 | 修复：bash 进程清理（Job Object、宽限期、找不到 bash 报错） | [0015-1-process-cleanup.md](0015-1-process-cleanup.md) |
 | 16 | `ef6b8eb` | 搜索工具 grep / find / ls，遵守 .gitignore | [0016-search-tools.md](0016-search-tools.md) |
 | 17 | `95f8f97` | 进程内沙箱与密钥脱敏 | [0017-sandbox.md](0017-sandbox.md) |
+| 17.1 | .NET 专属 | 修复：沙箱的 fail-open（允许清单、动态命令名、重叠脱敏、悬空链接） | [0017-1-sandbox-fail-open.md](0017-1-sandbox-fail-open.md) |

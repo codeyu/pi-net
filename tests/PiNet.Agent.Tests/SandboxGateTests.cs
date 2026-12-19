@@ -237,4 +237,57 @@ public class SandboxGateTests
         Assert.True(failed.IsError);
         Assert.Equal("tool \"echo\" failed: connect failed for [REDACTED:DB_PASSWORD]", TextOf(failed.Content));
     }
+
+    // --- 17.1: overlapping redactions -----------------------------------------
+
+    [Fact]
+    public void OverlappingSecretsAreFullyRedacted()
+    {
+        var reg = new SecretRegistry();
+        reg.Register("A", "abcdef123");
+        reg.Register("B", "123ghi456");
+
+        var output = SecretRedactor.Scrub("key=abcdef123ghi456 end", reg);
+
+        // Replacing one value first used to destroy the other's occurrence and
+        // leave half of it in clear text.
+        Assert.DoesNotContain("abcdef", output);
+        Assert.DoesNotContain("ghi456", output);
+        Assert.Matches(@"^key=\[REDACTED:[AB]\] end$", output);
+    }
+
+    [Fact]
+    public void PatternOverlappingARegisteredValue()
+    {
+        // The AWS pattern is exactly 20 characters, so it stops inside the
+        // registered value that continues after it.
+        var reg = new SecretRegistry();
+        reg.Register("TAIL", "EXAMPLEtail99");
+
+        var output = SecretRedactor.Scrub("AKIAIOSFODNN7EXAMPLEtail99 end", reg);
+
+        Assert.DoesNotContain("tail99", output);
+        Assert.Equal("[REDACTED:aws-access-key] end", output);
+    }
+
+    [Fact]
+    public void EveryOccurrenceAndNeighboursAreRedacted()
+    {
+        var reg = new SecretRegistry();
+        reg.Register("K", "secret99");
+
+        Assert.Equal("[REDACTED:K] and [REDACTED:K][REDACTED:K]!", SecretRedactor.Scrub("secret99 and secret99secret99!", reg));
+    }
+
+    [Fact]
+    public void MarkersAreNotRedactedAgain()
+    {
+        // A registered value that happens to occur inside a marker must not
+        // rewrite markers produced in the same pass.
+        var reg = new SecretRegistry();
+        reg.Register("TOKEN", "REDACTED");
+        reg.Register("K", "secret99");
+
+        Assert.Equal("[REDACTED:K] [REDACTED:TOKEN]", SecretRedactor.Scrub("secret99 REDACTED", reg));
+    }
 }

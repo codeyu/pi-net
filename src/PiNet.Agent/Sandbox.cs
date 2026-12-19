@@ -155,13 +155,21 @@ public sealed record SandboxPolicy
         {
             return SandboxDecision.Deny;
         }
-        var names = ShellCommands.Names(request.Command) ?? [];
+        var parsed = ShellCommands.Parse(request.Command);
+        var names = parsed?.Names ?? [];
         if (names.Any(n => DenyCommands.Contains(n, StringComparer.OrdinalIgnoreCase)))
         {
             return SandboxDecision.Deny;
         }
         if (AllowCommands.Count > 0)
         {
+            // An allow-list must see every command. An unparseable line or a
+            // dynamic name ($x) could be anything; All() over an empty list is
+            // true, which is how pigo ends up allowing them (pi-net 17.1).
+            if (parsed is null || parsed.HasDynamicName)
+            {
+                return SandboxDecision.Deny;
+            }
             return names.All(n => AllowCommands.Contains(n, StringComparer.OrdinalIgnoreCase))
                 ? SandboxDecision.Allow
                 : SandboxDecision.Deny;
@@ -281,24 +289,31 @@ internal static class SandboxPaths
         for (var k = 0; k < parts.Length; k++)
         {
             var next = Path.Combine(current, parts[k]);
-            FileSystemInfo? info = Directory.Exists(next) ? new DirectoryInfo(next)
-                : File.Exists(next) ? new FileInfo(next)
-                : null;
-            if (info is null)
+            // Ask about the link before asking whether the path exists: Exists
+            // follows links, so a link whose target is missing looks like "nothing
+            // here yet", while writing to it creates the target — outside the
+            // jail (pi-net 17.1). LinkTarget reads the link itself.
+            var probe = new FileInfo(next);
+            if (probe.LinkTarget is not null)
+            {
+                if (depth >= MaxLinkDepth)
+                {
+                    // Too many links: refuse rather than treat the link as a plain
+                    // directory (the caller turns this into Deny).
+                    throw new IOException("too many levels of links");
+                }
+                var target = probe.ResolveLinkTarget(returnFinalTarget: false)
+                    ?? throw new IOException("unreadable link");
+                // The target may itself be a link, or have links among its parents.
+                current = Resolve(target.FullName, depth + 1);
+                continue;
+            }
+            if (!Directory.Exists(next) && !File.Exists(next))
             {
                 // Does not exist (yet): keep the rest as written.
                 return Path.Combine([current, .. parts[k..]]);
             }
-            if (info.LinkTarget is not null && depth < MaxLinkDepth
-                && info.ResolveLinkTarget(returnFinalTarget: true) is { } target)
-            {
-                // The target's own parents may be links too.
-                current = Resolve(target.FullName, depth + 1);
-            }
-            else
-            {
-                current = next;
-            }
+            current = next;
         }
         return current;
     }

@@ -8,6 +8,7 @@
 // fails toward caution (risky), never toward safe.
 
 using System.Collections.Frozen;
+using System.Runtime.CompilerServices;
 using System.Text;
 
 namespace PiNet.Agent;
@@ -19,6 +20,12 @@ internal enum RiskLevel
     Risky,
     Dangerous,
 }
+
+/// <summary>
+/// ParsedCommand is what the parser found: the static command names, and
+/// whether some command's name is only known at run time ($cmd, $(...)).
+/// </summary>
+internal sealed record ParsedCommand(IReadOnlyList<string> Names, bool HasDynamicName);
 
 /// <summary>ShellCommands extracts and classifies the commands of a bash command line.</summary>
 internal static class ShellCommands
@@ -40,16 +47,18 @@ internal static class ShellCommands
 
     /// <summary>
     /// ClassifyRisk returns the highest risk among the command's simple commands.
-    /// A command that cannot be parsed is risky, so it is never silently allowed.
+    /// A command that cannot be parsed, or whose name is only known at run time,
+    /// is at least risky, so it is never silently allowed (pi-net 17.1: pigo
+    /// skips dynamic names, so "x=rm; $x -rf /" counts as safe there).
     /// </summary>
     public static RiskLevel ClassifyRisk(string command)
     {
-        if (Names(command) is not { } names)
+        if (Parse(command) is not { } parsed)
         {
             return RiskLevel.Risky;
         }
-        var worst = RiskLevel.Safe;
-        foreach (var name in names)
+        var worst = parsed.HasDynamicName ? RiskLevel.Risky : RiskLevel.Safe;
+        foreach (var name in parsed.Names)
         {
             var level = DangerousCommands.Contains(name) ? RiskLevel.Dangerous
                 : RiskyCommands.Contains(name) ? RiskLevel.Risky
@@ -69,13 +78,17 @@ internal static class ShellCommands
     /// so callers can tell "no commands" from "unparseable". A first word whose
     /// value is only known at run time ($cmd, $(...)) is skipped, as in pigo.
     /// </summary>
-    public static IReadOnlyList<string>? Names(string command)
+    public static IReadOnlyList<string>? Names(string command) => Parse(command)?.Names;
+
+    /// <summary>Parse returns the command names and whether any name is dynamic; null when unparseable.</summary>
+    public static ParsedCommand? Parse(string command)
     {
         var names = new List<string>();
+        var parser = new Parser(command, names, depth: 0);
         try
         {
-            new Parser(command, names, depth: 0).ParseList(closer: '\0');
-            return names;
+            parser.ParseList(closer: '\0');
+            return new ParsedCommand(names, parser.Dynamic.Value);
         }
         catch (ShellSyntaxException)
         {
@@ -110,6 +123,10 @@ internal static class ShellCommands
         private readonly List<string> names;
         private readonly int depth;
         private int i;
+
+        // Dynamic is shared by a parser and the child parsers it starts for
+        // $(...), `...` and <(...): one flag for the whole command line.
+        public StrongBox<bool> Dynamic { get; private init; } = new();
 
         public Parser(string s, List<string> names, int depth)
         {
@@ -275,6 +292,10 @@ internal static class ShellCommands
                     }
                     names.Add(NormalizeName(word));
                 }
+                else
+                {
+                    Dynamic.Value = true;   // a command whose name we cannot know
+                }
                 expectCommand = false;
             }
         }
@@ -416,7 +437,7 @@ internal static class ShellCommands
                     return;
                 }
                 i += 2;
-                new Parser(s, names, depth + 1) { i = i }.ParseNested(this);
+                new Parser(s, names, depth + 1) { i = i, Dynamic = Dynamic }.ParseNested(this);
                 return;
             }
             if (next == '{')
@@ -542,7 +563,7 @@ internal static class ShellCommands
                 body.Append(c);
                 i++;
             }
-            new Parser(body.ToString(), names, depth + 1).ParseList(closer: '\0');
+            new Parser(body.ToString(), names, depth + 1) { Dynamic = Dynamic }.ParseList(closer: '\0');
         }
 
         // SkipArithmetic skips "(( ... ))" starting at the first '(' — the
@@ -560,7 +581,7 @@ internal static class ShellCommands
                 if (c == '$' && Peek(1) == '(' && Peek(2) != '(')
                 {
                     i += 2;
-                    new Parser(s, names, depth + 1) { i = i }.ParseNested(this);
+                    new Parser(s, names, depth + 1) { i = i, Dynamic = Dynamic }.ParseNested(this);
                     continue;
                 }
                 i++;
@@ -596,7 +617,7 @@ internal static class ShellCommands
             {
                 // Process substitution <(...) / >(...): a command list.
                 i += 2;
-                new Parser(s, names, depth + 1) { i = i }.ParseNested(this);
+                new Parser(s, names, depth + 1) { i = i, Dynamic = Dynamic }.ParseNested(this);
                 return;
             }
             // <<< > >> >& <& <> >| < : the operator, then its target word.

@@ -129,6 +129,32 @@
       <p><strong>Observed:</strong> <code>bash -c 'rm -rf /'</code>、<code>python -c ...</code>、<code>find . -delete</code>、<code>xargs rm</code> 都被判为安全。名单式分类只能防"手滑"，防不住刻意绕过；pigo 也明确不做操作系统级隔离。流式的部分结果（ToolExecutionUpdateEvent）不经过 AfterToolCall，未脱敏就到了 UI；结果的 Details（如 edit 的 diff）也不脱敏。</p>
     </div>
 
+    <h2><span class="dot design"></span> 17.1 Update（.NET 专属修复）</h2>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> 允许清单遇到解析失败或动态命令名时拒绝</h3>
+      <p><strong>Choice:</strong> <code>ShellCommands.Parse</code> 返回 <code>ParsedCommand(Names, HasDynamicName)</code>；<code>AllowCommands</code> 非空时，<code>parsed is null || HasDynamicName</code> &rarr; Deny。根因：空集合的 <code>All()</code> 为 true（Go：for 遍历 nil 执行零次）。</p>
+      <p><strong>Verified:</strong> 修复前 4 个用例失败；去掉这个检查后同样 4 个失败。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> 动态命令名至少 Risky</h3>
+      <p><strong>Choice:</strong> 命令位置上无法静态确定的词设置共享标记（<code>StrongBox&lt;bool&gt;</code>，父子解析器共用），分类时至少 Risky。动态参数（<code>echo $HOME</code>）不受影响。</p>
+      <p><strong>Verified:</strong> 子解析器不共享标记时，<code>echo $($x y)</code> 与 <code>cat &lt;(`which tool` --list)</code> 失败。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> 脱敏改为区间合并</h3>
+      <p><strong>Choice:</strong> 在原文上收集所有匹配区间（注册值的每一处出现 + 正则匹配），按起点排序后合并重叠区间，每段输出一个标记（最长匹配的标签，等长取先找到的）。解决半个密钥泄露，以及注册值匹配到已写出的标记。</p>
+      <p><strong>Verified:</strong> 修复前 <code>OverlappingSecretsAreFullyRedacted</code>、<code>PatternOverlappingARegisteredValue</code>、<code>MarkersAreNotRedactedAgain</code> 失败。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> 先判断链接，再判断存在</h3>
+      <p><strong>Choice:</strong> 用 <code>new FileInfo(path).LinkTarget</code> 读链接本身（目标不存在也能读），再判断存在；逐层 <code>ResolveLinkTarget(returnFinalTarget: false)</code> 递归；超过深度上限抛 <code>IOException</code> &rarr; Deny（原来是把链接当普通目录继续）。</p>
+      <p><strong>Not verified here:</strong> Windows 上悬空的 junction 依然"存在"，修复前就处理正确；文件符号链接需要管理员权限，<code>DanglingFileSymlinkIsStillALink</code> 在本机直接返回。修复依据是 Linux 上 Exists 跟随符号链接的行为。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-question">Question</span> 仍未处理</h3>
+      <p><strong>Observed:</strong> 流式部分结果与结果的 Details 不经过脱敏，需要执行器为部分结果增加 hook。</p>
+    </div>
+
     <p class="footer">pi-net implementation notes</p>
   </div>
 </body>

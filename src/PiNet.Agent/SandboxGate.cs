@@ -8,6 +8,7 @@
 // applied longest-first so a broad pattern never clobbers a more specific one.
 
 using System.Collections.Concurrent;
+using System.Text;
 using System.Text.RegularExpressions;
 
 namespace PiNet.Agent;
@@ -38,7 +39,10 @@ public sealed class SecretRegistry
     internal IEnumerable<KeyValuePair<string, string>> Entries => values;
 }
 
-/// <summary>SecretRedactor replaces secrets in tool output with "[REDACTED:&lt;label&gt;]".</summary>
+/// <summary>
+/// SecretRedactor replaces secrets in tool output with "[REDACTED:&lt;label&gt;]".
+/// Overlapping matches merge into one marker, so no part of a secret survives.
+/// </summary>
 internal static class SecretRedactor
 {
     // Each pattern is a distinctive prefix plus a bounded token body, so prose is
@@ -67,15 +71,20 @@ internal static class SecretRedactor
         {
             return text;
         }
-        var found = new List<(string Value, string Label)>();
-        // 1. Registered exact values (we know these are secret).
+        // Every match is a span of the ORIGINAL text. pigo replaces the values one
+        // after another; once one is replaced, an overlapping one no longer
+        // occurs and its other half stays in clear text, and a value may even
+        // match inside a marker written earlier (pi-net 17.1).
+        var spans = new List<Span>();
+        // 1. Registered exact values (we know these are secret): every occurrence.
         if (registry is not null)
         {
             foreach (var (label, value) in registry.Entries)
             {
-                if (text.Contains(value, StringComparison.Ordinal))
+                for (var at = text.IndexOf(value, StringComparison.Ordinal); at >= 0;
+                     at = text.IndexOf(value, at + 1, StringComparison.Ordinal))
                 {
-                    found.Add((value, label));
+                    spans.Add(new Span(at, at + value.Length, label, spans.Count));
                 }
             }
         }
@@ -84,20 +93,45 @@ internal static class SecretRedactor
         {
             foreach (Match m in pattern.Matches(text))
             {
-                found.Add((m.Value, label));
+                spans.Add(new Span(m.Index, m.Index + m.Length, label, spans.Count));
             }
         }
-        if (found.Count == 0)
+        if (spans.Count == 0)
         {
             return text;
         }
-        // Longest first, so a substring never pre-empts its superset. OrderBy is a
-        // stable sort (List.Sort is not), so ties keep the order above (Go: sort.SliceStable).
-        foreach (var (value, label) in found.OrderByDescending(f => f.Value.Length))
+
+        // Merge overlapping spans; each merged run becomes one marker named after
+        // its longest span (ties: the earlier found, so registered values beat
+        // patterns and anthropic-key beats openai-key).
+        spans.Sort(static (a, b) => a.Start != b.Start ? a.Start.CompareTo(b.Start) : a.Order.CompareTo(b.Order));
+        var sb = new StringBuilder(text.Length);
+        var copied = 0;
+        var k = 0;
+        while (k < spans.Count)
         {
-            text = text.Replace(value, $"[REDACTED:{label}]", StringComparison.Ordinal);
+            var start = spans[k].Start;
+            var end = spans[k].End;
+            var best = spans[k];
+            for (k++; k < spans.Count && spans[k].Start < end; k++)
+            {
+                end = Math.Max(end, spans[k].End);
+                if (spans[k].Length > best.Length || (spans[k].Length == best.Length && spans[k].Order < best.Order))
+                {
+                    best = spans[k];
+                }
+            }
+            sb.Append(text, copied, start - copied).Append("[REDACTED:").Append(best.Label).Append(']');
+            copied = end;
         }
-        return text;
+        return sb.Append(text, copied, text.Length - copied).ToString();
+    }
+
+    // Span is one match: [Start, End) of the original text, its label, and the
+    // order it was found in (the tie-breaker).
+    private readonly record struct Span(int Start, int End, string Label, int Order)
+    {
+        public int Length => End - Start;
     }
 
     /// <summary>ScrubContent scrubs every text block; other blocks pass through.</summary>

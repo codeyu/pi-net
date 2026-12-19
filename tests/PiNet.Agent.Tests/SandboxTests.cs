@@ -278,4 +278,71 @@ public sealed class SandboxTests : IDisposable
         Assert.Equal(SandboxDecision.Deny, p.Evaluate(new SandboxRequest { Kind = AccessKind.Write, Path = ".git/HEAD" }));
         Assert.Equal(SandboxDecision.Deny, default(SandboxDecision));
     }
+
+    // --- 17.1: fail-open fixes ----------------------------------------------
+
+    [Fact]
+    public void AllowListRejectsUnparseable()
+    {
+        // The quote never closes: no command names can be extracted, and "every
+        // name is allowed" is vacuously true for an empty list.
+        var p = NewPolicy() with { AllowCommands = ["ls"] };
+        Assert.Equal(SandboxDecision.Deny, Exec(p, "ls \"oops; rm -rf /"));
+    }
+
+    [Theory]
+    [InlineData("$x -rf /")]
+    [InlineData("ls; $(echo rm) x")]
+    [InlineData("\"$CMD\" x")]
+    public void AllowListRejectsDynamicNames(string command) =>
+        Assert.Equal(SandboxDecision.Deny, Exec(NewPolicy() with { AllowCommands = ["ls", "echo"] }, command));
+
+    [Theory]
+    [InlineData("x=rm; $x -rf /")]
+    [InlineData("$(echo rm) -rf /")]
+    [InlineData("`echo rm` -rf /")]
+    [InlineData("${TOOL} build")]
+    [InlineData("echo $($x y)")]                  // inside a substitution
+    [InlineData("cat <(`which tool` --list)")]
+    public void DynamicCommandNameIsRisky(string command)
+    {
+        Assert.Equal(RiskLevel.Risky, ShellCommands.ClassifyRisk(command));
+        Assert.Equal(SandboxDecision.Prompt, Exec(NewPolicy(), command));
+    }
+
+    [Theory]
+    [InlineData("echo $HOME")]
+    [InlineData("ls \"$DIR\"")]
+    [InlineData("cat $(ls)")]
+    public void DynamicArgumentsStaySafe(string command) =>
+        Assert.Equal(RiskLevel.Safe, ShellCommands.ClassifyRisk(command));
+
+    [Fact]
+    public void DanglingLinkIsStillALink()
+    {
+        var p = NewPolicy();
+        var target = NewDir("gone");
+        if (!TryLinkDirectory(Path.Combine(p.Root, "dangling"), target)) return;
+        // The link stays; its target disappears. It must still count as pointing outside.
+        Directory.Delete(target);
+
+        Assert.Equal(SandboxDecision.Deny, p.Evaluate(new SandboxRequest { Kind = AccessKind.Write, Path = "dangling/new.txt" }));
+    }
+
+    [Fact]
+    public void DanglingFileSymlinkIsStillALink()
+    {
+        var p = NewPolicy();
+        var outside = Path.Combine(NewDir("outside-file"), "created-by-write.txt");   // does not exist
+        try
+        {
+            File.CreateSymbolicLink(Path.Combine(p.Root, "link.txt"), outside);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return;   // no symlink privilege (Windows without Developer Mode)
+        }
+
+        Assert.Equal(SandboxDecision.Deny, p.Evaluate(new SandboxRequest { Kind = AccessKind.Write, Path = "link.txt" }));
+    }
 }
