@@ -10,3 +10,4 @@
 | 3 | `b099e4e` | 工具注册表与 JSON Schema 校验 | [0003-tool-registry-and-schema-validation.md](0003-tool-registry-and-schema-validation.md) |
 | 4 | `249f88e` | 流式回填 streamAssistantResponse | [0004-stream-assistant-response.md](0004-stream-assistant-response.md) |
 | 5 | `2044c54` | 三阶段工具执行 prepare/execute/finalize | [0005-three-phase-tool-execution.md](0005-three-phase-tool-execution.md) |
+| 6 | `56177ab` | 统一的 Provider 接口与双失败模型 | [0006-provider-interface.md](0006-provider-interface.md) |

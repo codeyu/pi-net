@@ -76,6 +76,9 @@ pigo 有不少提交只改文档（如 112～135 写电子书，314～329 建网
 | `error` 返回值 + `panic`/`recover` | 异常（失败的 Task 与同步抛出都要在 `try` 内 `await`） | 第 5 篇 |
 | 多返回值 `a, b := f()` | 命名元组 + 解构 `var (a, b) = f()` | 第 5 篇 |
 | 测试里 `t.Fatal` | 无等价物；被测代码吞异常时改用计数器断言 | 第 5 篇 |
+| 结构体零值（无必填） | `required` + `init` | 第 6 篇 |
+| tag `omitempty` / `json:"-"` | `JsonIgnore(Condition = WhenWritingDefault)` / `[JsonIgnore]` | 第 6 篇 |
+| 包级辅助函数 | C# 14 扩展块 `extension(T x) { ... }` | 第 6 篇 |
 
 ## 四、进度与薄弱点
 
@@ -89,9 +92,13 @@ pigo 有不少提交只改文档（如 112～135 写电子书，314～329 建网
 | 3 | `b099e4e` 工具注册表 + Schema 校验 | [0003](0003-tool-registry-and-schema-validation.md) | [ ] | [ ] | [ ] | [ ] |
 | 4 | `249f88e` 流式回填 streamAssistantResponse | [0004](0004-stream-assistant-response.md) | [ ] | [ ] | [ ] | [ ] |
 | 5 | `2044c54` 三阶段工具执行 | [0005](0005-three-phase-tool-execution.md) | [ ] | [ ] | [ ] | [ ] |
+| 6 | `56177ab` Provider 接口 + 双失败模型 | [0006](0006-provider-interface.md) | [ ] | [ ] | [ ] | [ ] |
 
 ### 薄弱点清单
 
 （答错或卡住的知识点记在这里，复习时优先考查）
 
-- 暂无（第 3 篇的 `Details` 用途经两轮补考已掌握；曾与"叶子错误"概念混淆，复习时可顺带抽查）
+- 答题习惯：倾向于照抄文章原文。第 4 篇第 1 题照抄了文章的图，漏掉了题目多出的一个 text 事件。要求用自己的话作答
+- 第 4 篇：Go 切片为何不受后续 append 影响（切片头复制、长度固定），只答出了现象
+- 第 5 篇：工具里抛异常做"不该执行"断言为何会被吞掉（执行器 catch → IsError=true → 断言反而成立）。改法答对，原因没说透
+- （已掌握）第 3 篇 `Details` 用途；曾与"叶子错误"混淆，复习时可顺带抽查

@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Implementation Notes — pi-net 第 6 篇（对应 pigo #25）</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: #FAF9F6;
+      color: #1a1a1a;
+      padding: 2.5rem 2rem;
+      line-height: 1.7;
+    }
+    .container { max-width: 800px; margin: 0 auto; }
+    h1 { font-size: 1.375rem; font-weight: 700; margin-bottom: 0.25rem; }
+    .meta { color: #8B8680; font-size: 0.8125rem; margin-bottom: 2rem; }
+    h2 {
+      font-size: 1rem;
+      font-weight: 600;
+      margin-top: 2rem;
+      margin-bottom: 0.75rem;
+      padding-bottom: 0.375rem;
+      border-bottom: 1px solid #E8E4DE;
+      display: flex; align-items: center; gap: 0.5rem;
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+    .dot.design { background: #5B8A72; }
+    .dot.deviation { background: #D97757; }
+    .dot.tradeoff { background: #4A6FA5; }
+    .dot.question { background: #D4A843; }
+    .item {
+      background: #FFFFFF;
+      border: 1px solid #E8E4DE;
+      border-radius: 8px;
+      padding: 1rem 1.25rem;
+      margin-bottom: 0.75rem;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.03);
+    }
+    .item h3 { font-size: 0.875rem; font-weight: 600; margin-bottom: 0.375rem; }
+    .item p { font-size: 0.8125rem; color: #4A4540; margin-bottom: 0.375rem; }
+    .label {
+      display: inline-block; font-size: 0.6875rem; font-weight: 500;
+      padding: 0.125rem 0.5rem; border-radius: 4px; margin-right: 0.375rem;
+    }
+    .label-design { background: #F5F8F6; color: #5B8A72; border: 1px solid #5B8A72; }
+    .label-deviation { background: #FFF5F0; color: #D97757; border: 1px solid #D97757; }
+    .label-tradeoff { background: #F0F4F8; color: #4A6FA5; border: 1px solid #4A6FA5; }
+    .label-question { background: #FDF8F0; color: #D4A843; border: 1px solid #D4A843; }
+    .none { color: #B0AAA4; font-style: italic; font-size: 0.8125rem; }
+    code { background: #F0EEE9; padding: 0.05rem 0.3rem; border-radius: 3px; font-size: 0.78rem; }
+    .footer { text-align: center; margin-top: 2.5rem; color: #B0AAA4; font-size: 0.6875rem; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Implementation Notes</h1>
+    <p class="meta">pi-net 第 6 篇 &mdash; 对应 pigo <code>56177ab</code> / Issue <a href="https://github.com/smallnest/pigo/issues/25">#25</a> Provider 接口 + 双失败模型（US-007） &mdash; 2026-12-19</p>
+    <p class="meta">结构仿照 pigo 的 <code>docs/issue#0025.html</code>（MIT, &copy; smallnest），内容是 C# 实现中的决策。</p>
+
+    <h2><span class="dot design"></span> Design Decisions</h2>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> IProvider 接口，StreamCompletionAsync 返回第 4 篇的 Provider 流</h3>
+      <p><strong>Choice:</strong> 与 pigo 相同，复用 <code>AssistantMessageEventStream</code> 和 <code>AssistantMessageEvent</code>，不另造一套流类型。<code>Name</code> / <code>Models</code> 在 C# 里是只读属性（Go 是方法）。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> 适配函数用 C# 14 扩展成员</h3>
+      <p><strong>Go 做法:</strong> 包级函数 <code>StreamFnFromProvider(p)</code>。</p>
+      <p><strong>Choice:</strong> <code>extension(IProvider provider) { public StreamFn AsStreamFn() =&gt; ... }</code>，调用写成 <code>provider.AsStreamFn()</code>。C# 14（.NET 10）的扩展块语法；效果与传统的 <code>this IProvider provider</code> 扩展方法相同，但同一块里以后还可以声明扩展属性。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> Model 用 required + init 属性</h3>
+      <p><strong>Choice:</strong> <code>Provider</code>、<code>Id</code> 标记 <code>required</code>，对象初始化器漏写它们会编译报错；其余能力字段可选。Go 的结构体没有"必填字段"的概念，只能靠零值。</p>
+    </div>
+
+    <h2><span class="dot deviation"></span> Deviations</h2>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 早期失败是抛异常，不是返回 error</h3>
+      <p><strong>Implemented:</strong> 与第 4 篇 <code>StreamFn</code> 一致：建流失败时 <code>StreamCompletionAsync</code> 抛异常；运行时失败走流里的 <code>StreamErrorEvent</code>。测试 <code>EarlyBuildFailureThrows</code> 用 <code>Assert.ThrowsAsync</code> 验证。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 多一个 ModelJsonOmitsDefaultsAndThinkingLevels 测试</h3>
+      <p><strong>Implemented:</strong> Go 的 <code>omitempty</code> / <code>json:"-"</code> 在 C# 里是 <code>JsonIgnore(Condition = WhenWritingDefault)</code> / <code>[JsonIgnore]</code> 特性，漏写也能编译，所以用一个线格式测试固定下来。实验：去掉 <code>ThinkingLevels</code> 的 <code>[JsonIgnore]</code> 后输出多出 <code>"ThinkingLevels":{...}</code>（连属性名都是 PascalCase，因为它也没有 <code>JsonPropertyName</code>）；去掉 <code>contextWindow</code> 的条件后多出 <code>"contextWindow":0</code>。两次都只有这一个测试失败。</p>
+    </div>
+
+    <h2><span class="dot tradeoff"></span> Tradeoffs</h2>
+    <div class="item">
+      <h3><span class="label label-tradeoff">Tradeoff</span> ThinkingLevels 排除出 JSON</h3>
+      <p><strong>Winner:</strong> 与 pigo 相同，<code>[JsonIgnore]</code>。<code>ThinkingLevelMap</code> 的三态（值为 null / 缺键 / 有值）是运行时语义，JSON 里表达不清；Model 的 JSON 只服务于 UI 展示能力标记。</p>
+    </div>
+
+    <h2><span class="dot question"></span> Open Questions</h2>
+    <div class="item">
+      <h3><span class="label label-question">Question</span> 类型名 Model 与大量名为 Model 的字符串属性同名</h3>
+      <p><strong>Observation:</strong> <code>AssistantMessage.Model</code>、<code>LoopConfig.Model</code>、<code>CompletionRequest.Model</code> 都是 <code>string</code>（模型 id），而 <code>Model</code> 类型是元数据。C# 能正确区分（"Color Color" 规则），但读代码时容易混淆。</p>
+      <p><strong>Verify:</strong> 保持与 pigo 同名；如果后续出现歧义，再考虑改名为 <code>ModelInfo</code>（作为 .NET 专属提交）。</p>
+    </div>
+
+    <p class="footer">pi-net implementation notes</p>
+  </div>
+</body>
+</html>
