@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Implementation Notes — pi-net 第 23 篇（对应 pigo #24）</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: #FAF9F6;
+      color: #1a1a1a;
+      padding: 2.5rem 2rem;
+      line-height: 1.7;
+    }
+    .container { max-width: 800px; margin: 0 auto; }
+    h1 { font-size: 1.375rem; font-weight: 700; margin-bottom: 0.25rem; }
+    .meta { color: #8B8680; font-size: 0.8125rem; margin-bottom: 2rem; }
+    h2 {
+      font-size: 1rem;
+      font-weight: 600;
+      margin-top: 2rem;
+      margin-bottom: 0.75rem;
+      padding-bottom: 0.375rem;
+      border-bottom: 1px solid #E8E4DE;
+      display: flex; align-items: center; gap: 0.5rem;
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+    .dot.design { background: #5B8A72; }
+    .dot.deviation { background: #D97757; }
+    .dot.tradeoff { background: #4A6FA5; }
+    .dot.question { background: #D4A843; }
+    .item {
+      background: #FFFFFF;
+      border: 1px solid #E8E4DE;
+      border-radius: 8px;
+      padding: 1rem 1.25rem;
+      margin-bottom: 0.75rem;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.03);
+    }
+    .item h3 { font-size: 0.875rem; font-weight: 600; margin-bottom: 0.375rem; }
+    .item p { font-size: 0.8125rem; color: #4A4540; margin-bottom: 0.375rem; }
+    .label {
+      display: inline-block; font-size: 0.6875rem; font-weight: 500;
+      padding: 0.125rem 0.5rem; border-radius: 4px; margin-right: 0.375rem;
+    }
+    .label-design { background: #F5F8F6; color: #5B8A72; border: 1px solid #5B8A72; }
+    .label-deviation { background: #FFF5F0; color: #D97757; border: 1px solid #D97757; }
+    .label-tradeoff { background: #F0F4F8; color: #4A6FA5; border: 1px solid #4A6FA5; }
+    .label-question { background: #FDF8F0; color: #D4A843; border: 1px solid #D4A843; }
+    .none { color: #B0AAA4; font-style: italic; font-size: 0.8125rem; }
+    code { background: #F0EEE9; padding: 0.05rem 0.3rem; border-radius: 3px; font-size: 0.78rem; }
+    .footer { text-align: center; margin-top: 2.5rem; color: #B0AAA4; font-size: 0.6875rem; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Implementation Notes</h1>
+    <p class="meta">pi-net 第 23 篇 &mdash; 对应 pigo <code>58a0b05</code> / Issue <a href="https://github.com/smallnest/pigo/issues/24">#24</a> faux provider + 循环集成测试（主 seam，US-002） &mdash; 2026-12-19</p>
+    <p class="meta">结构仿照 pigo 的 <code>docs/issue#0024.html</code>（MIT, &copy; smallnest），内容是 C# 实现中的决策。</p>
+
+    <h2><span class="dot design"></span> Design Decisions</h2>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> faux provider 回放细粒度事件（沿用 pigo）</h3>
+      <p><strong>Choice:</strong> <code>FauxProvider</code> 是真正的 <code>IProvider</code>，每次调用回放一整轮 start &rarr; delta &rarr; done，经 <code>AsStreamFn()</code> 接入循环；记录每次请求，脚本用完后回放空的 end_turn。只在 provider 边界替换，循环内部什么都不 mock。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> 钩子通过构造参数传入</h3>
+      <p><strong>Ambiguity:</strong> <code>RunConfig</code> 是带 init 属性的 class，不是 record，不能用 <code>with</code>；Go 是在 struct 副本上直接赋值。</p>
+      <p><strong>Choice:</strong> <code>NewRunConfig</code> 接受四个可选的 per-turn 钩子参数；<code>LoopConfig</code> 的钩子是可写属性，直接赋值。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> 断言副作用，而不只是"被调用"</h3>
+      <p><strong>Choice:</strong> 和 pigo 一样，七个回调都记录是否触发；<code>GetApiKey</code> 的结果和 <code>PrepareNextTurn</code> 换的模型，都在 provider 收到的请求里检查。</p>
+    </div>
+
+    <h2><span class="dot deviation"></span> Deviations</h2>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 取消测试：结果只可能是正常结果</h3>
+      <p><strong>Spec:</strong> pigo 接受"nil 或 context.Canceled"。</p>
+      <p><strong>Implemented:</strong> 移植时保留了同样宽松的断言（<code>ResultAsync</code> 抛 <code>OperationCanceledException</code> 也算通过）。实际上第 18 篇的 pi-net 循环在取消时总是带着已有消息正常结束，从不把取消设成错误。</p>
+    </div>
+
+    <h2><span class="dot tradeoff"></span> Tradeoffs</h2>
+    <div class="item">
+      <h3><span class="label label-tradeoff">Tradeoff</span> 新增一条"真 provider + 循环"的全链路测试</h3>
+      <p><strong>Context:</strong> pigo 的笔记把"字节 &rarr; 事件 &rarr; 循环"的全链路冒烟测试列为未来的可选项。第 22 篇之后这条路已经能走通。</p>
+      <p><strong>Choice:</strong> <code>RealProviderThroughTheLoop</code> 用 Ollama provider + 按请求回放 SSE 的 handler，跑一次"工具调用 &rarr; 结果 &rarr; 文字"，并检查第二个请求里的 <code>tool_calls</code> 和 <code>role: tool</code>。faux 仍然是主 seam，这条只做冒烟。</p>
+    </div>
+
+    <h2><span class="dot question"></span> Open Questions</h2>
+    <div class="item">
+      <h3><span class="label label-question">Question</span> 实验发现的测试缺口：provider 有没有收到取消</h3>
+      <p><strong>Observed:</strong> 让循环传给 provider 的令牌变成 <code>CancellationToken.None</code>，第一版测试全部通过：循环自己读流时会响应取消，run 照样很快结束，provider 却在后台继续跑。</p>
+      <p><strong>Fix:</strong> <code>FauxProvider.Cancelled</code> 在 provider 自己的工作收到取消时完成；<code>CancellationReachesTheProvider</code> 等它，改坏后测试在 5 秒超时失败。</p>
+    </div>
+
+    <p class="footer">pi-net implementation notes</p>
+  </div>
+</body>
+</html>

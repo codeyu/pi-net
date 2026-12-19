@@ -36,3 +36,4 @@
 | 21.2 | .NET 专属 | 别丢掉 thoughtSignature | [0021-2-thought-signature.md](0021-2-thought-signature.md) |
 | 22 | `41bf758` | 第一批 Provider（OpenRouter、Ollama、Bedrock） | [0022-first-providers.md](0022-first-providers.md) |
 | 22.1 | .NET 专属 | 让 Anthropic 请求符合 API 规则 | [0022-1-anthropic-request-fixes.md](0022-1-anthropic-request-fixes.md) |
+| 23 | `58a0b05` | faux provider 与循环集成测试 | [0023-faux-provider.md](0023-faux-provider.md) |
