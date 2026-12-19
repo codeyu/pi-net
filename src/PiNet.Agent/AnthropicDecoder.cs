@@ -25,16 +25,6 @@ using System.Text.Json.Serialization;
 namespace PiNet.Agent;
 
 /// <summary>
-/// AnthropicStreamException is an Anthropic `error` event received mid-stream
-/// (for example overloaded_error). ErrorType keeps the wire type so callers can
-/// tell retryable errors apart later.
-/// </summary>
-public sealed class AnthropicStreamException(string errorType, string message) : Exception(message)
-{
-    public string ErrorType { get; } = errorType;
-}
-
-/// <summary>
 /// AnthropicDecoder is the stateful SSE decoder for the Anthropic Messages API.
 /// It is not thread-safe: the transport drives it from a single task.
 /// </summary>
@@ -44,8 +34,6 @@ public sealed class AnthropicDecoder : IDecoder
     {
         PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
     };
-
-    private static readonly JsonElement EmptyObject = JsonDocument.Parse("{}").RootElement.Clone();
 
     // Blocks keyed by Anthropic's content-block index. A SortedDictionary keeps
     // them in index order, which is what Go gets from order + sort.Ints.
@@ -94,13 +82,7 @@ public sealed class AnthropicDecoder : IDecoder
             case "message_stop":
                 return FinishDone();
             case "error":
-                var type = ev.Error?.Type is { Length: > 0 } t ? t : "";
-                var message = type.Length > 0 ? "anthropic " + type : "anthropic stream error";
-                if (ev.Error?.Message is { Length: > 0 } m)
-                {
-                    message += ": " + m;
-                }
-                throw new AnthropicStreamException(type, message);
+                throw ProviderStreamException.Build("anthropic", ev.Error?.Type, ev.Error?.Message);
             default:
                 // ping and unknown event types are ignored (forward-compatible).
                 return [];
@@ -186,7 +168,7 @@ public sealed class AnthropicDecoder : IDecoder
                 block.ThinkingSignature += delta.Signature;
                 return [new StreamThinkingEvent(Partial())];
             case "input_json_delta":
-                block.AppendToolJson(delta.PartialJson);
+                block.ToolArguments.Append(delta.PartialJson);
                 return [new StreamToolCallEvent(Partial())];
             default:
                 return [];
@@ -250,7 +232,7 @@ public sealed class AnthropicDecoder : IDecoder
                     ThinkingSignature = block.ThinkingSignature.Length > 0 ? block.ThinkingSignature : null,
                     Redacted = block.Redacted,
                 },
-                "tool_use" => new ToolCallContent(block.ToolId, block.ToolName, block.Arguments()),
+                "tool_use" => new ToolCallContent(block.ToolId, block.ToolName, block.ToolArguments.ToElement()),
                 _ => new TextContent(block.Text.ToString()),
             });
         }
@@ -276,9 +258,6 @@ public sealed class AnthropicDecoder : IDecoder
     // Block accumulates one content block's streaming state.
     private sealed class Block
     {
-        private readonly StringBuilder _toolJson = new();
-        private JsonElement? _parsedArguments;
-
         public string Kind { get; init; } = ""; // text | thinking | redacted_thinking | tool_use
         public StringBuilder Text { get; } = new();
         public StringBuilder Thinking { get; } = new();
@@ -286,50 +265,14 @@ public sealed class AnthropicDecoder : IDecoder
         public bool Redacted { get; set; }
         public string ToolId { get; set; } = "";
         public string ToolName { get; set; } = "";
-        public bool Closed { get; set; }
+        public ToolArgumentsBuffer ToolArguments { get; } = new();
 
-        public void AppendToolJson(string? fragment)
+        // Closed marks the block complete (content_block_stop, or the end of the
+        // stream); only then are tool arguments parsed.
+        public bool Closed
         {
-            _toolJson.Append(fragment);
-            _parsedArguments = null;
-        }
-
-        /// <summary>
-        /// Arguments returns the tool input as a JsonElement. Go keeps the raw,
-        /// possibly incomplete JSON in a json.RawMessage; a JsonElement can only
-        /// hold valid JSON. So:
-        ///   - empty input → {} (as in Go);
-        ///   - an open block → the raw text as a JSON string, cheap and visible to
-        ///     a UI, without parsing every fragment;
-        ///   - a closed block → parsed once and cached. Input that still does not
-        ///     parse stays a JSON string: the tool's object schema then rejects it
-        ///     and the tool is not run, like invalid raw JSON in Go.
-        /// </summary>
-        public JsonElement Arguments()
-        {
-            var raw = _toolJson.ToString().Trim();
-            if (raw.Length == 0)
-            {
-                return EmptyObject;
-            }
-            if (!Closed)
-            {
-                return JsonSerializer.SerializeToElement(raw);
-            }
-            if (_parsedArguments is { } cached)
-            {
-                return cached;
-            }
-            try
-            {
-                using var doc = JsonDocument.Parse(raw);
-                _parsedArguments = doc.RootElement.Clone();
-            }
-            catch (JsonException)
-            {
-                _parsedArguments = JsonSerializer.SerializeToElement(raw);
-            }
-            return _parsedArguments.Value;
+            get => ToolArguments.Closed;
+            set => ToolArguments.Closed = value;
         }
     }
 

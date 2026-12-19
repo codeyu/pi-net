@@ -1,4 +1,3 @@
-using System.Net;
 using System.Text;
 using System.Text.Json;
 using PiNet.Agent;
@@ -63,32 +62,7 @@ public class AnthropicDecoderTests
 
         """;
 
-    // FeedSse splits a recorded SSE body into events (blank-line separated),
-    // extracts each data: payload, and drives the decoder as the transport pump
-    // would, returning every emitted event plus the final message.
-    private static (List<AssistantMessageEvent> Events, AssistantMessage? Final) FeedSse(IDecoder decoder, string body)
-    {
-        var events = new List<AssistantMessageEvent>();
-        foreach (var block in body.Replace("\r\n", "\n").Split("\n\n"))
-        {
-            var payload = new StringBuilder();
-            foreach (var line in block.Split('\n'))
-            {
-                if (line.StartsWith("data:", StringComparison.Ordinal))
-                {
-                    payload.Append(line["data:".Length..].Trim());
-                }
-            }
-            if (payload.Length > 0)
-            {
-                events.AddRange(decoder.Decode(payload.ToString()));
-            }
-        }
-        events.AddRange(decoder.Finish());
-        return (events, events.OfType<StreamDoneEvent>().LastOrDefault()?.Message);
-    }
-
-    private static string Lines(params string[] payloads) => string.Concat(payloads.Select(p => "data: " + p + "\n\n"));
+    private static string Lines(params string[] payloads) => SseFixtures.Lines(payloads);
 
     private const string Start = """{"type":"message_start","message":{"id":"m","model":"c","usage":{"input_tokens":5,"output_tokens":0}}}""";
     private const string TextStart = """{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}""";
@@ -106,7 +80,7 @@ public class AnthropicDecoderTests
     [Fact]
     public void ToolUseStream()
     {
-        var (events, final) = FeedSse(new AnthropicDecoder(), ToolUseSse);
+        var (events, final) = SseFixtures.FeedSse(new AnthropicDecoder(), ToolUseSse);
 
         Assert.IsType<StreamStartEvent>(events[0]);
         Assert.IsType<StreamDoneEvent>(events[^1]);
@@ -136,7 +110,7 @@ public class AnthropicDecoderTests
         var body = Lines(Start, TextStart, TextDelta("Hello"), TextDelta(" world"),
             """{"type":"content_block_stop","index":0}""", MessageDelta("end_turn"), Stop);
 
-        var (_, final) = FeedSse(new AnthropicDecoder(), body);
+        var (_, final) = SseFixtures.FeedSse(new AnthropicDecoder(), body);
 
         Assert.Equal(StopReasons.EndTurn, final!.StopReason);
         Assert.Equal("Hello world", Assert.IsType<TextContent>(Assert.Single(final.Content)).Text);
@@ -145,7 +119,7 @@ public class AnthropicDecoderTests
     [Fact]
     public void MaxTokensMapsToLength()
     {
-        var (_, final) = FeedSse(new AnthropicDecoder(), Lines(Start, TextStart, TextDelta("truncated"), MessageDelta("max_tokens", 100), Stop));
+        var (_, final) = SseFixtures.FeedSse(new AnthropicDecoder(), Lines(Start, TextStart, TextDelta("truncated"), MessageDelta("max_tokens", 100), Stop));
 
         Assert.Equal(StopReasons.Length, final!.StopReason);
     }
@@ -153,7 +127,7 @@ public class AnthropicDecoderTests
     [Fact]
     public void ErrorEvent()
     {
-        var e = Assert.Throws<AnthropicStreamException>(() =>
+        var e = Assert.Throws<ProviderStreamException>(() =>
             new AnthropicDecoder().Decode("""{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}"""));
 
         Assert.Contains("overloaded_error", e.Message);
@@ -172,7 +146,7 @@ public class AnthropicDecoderTests
     [Fact]
     public void FinishFlushesPartial()
     {
-        var (events, final) = FeedSse(new AnthropicDecoder(), Lines(Start, TextStart, TextDelta("partial")));
+        var (events, final) = SseFixtures.FeedSse(new AnthropicDecoder(), Lines(Start, TextStart, TextDelta("partial")));
 
         Assert.IsType<StreamDoneEvent>(events[^1]);
         // No message_delta arrived → default end_turn.
@@ -183,7 +157,7 @@ public class AnthropicDecoderTests
     [Fact]
     public async Task ThroughTransport()
     {
-        var stream = await Transport.StreamRequestAsync(TransportFor(ToolUseSse));
+        var stream = await Transport.StreamRequestAsync(SseFixtures.TransportFor(new AnthropicDecoder(), ToolUseSse));
 
         var kinds = new List<string>();
         await foreach (var ev in stream.Events())
@@ -248,7 +222,7 @@ public class AnthropicDecoderTests
         var body = Lines(Start, """{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"t1","name":"ls"}}""",
             """{"type":"content_block_stop","index":0}""", MessageDelta("tool_use"), Stop);
 
-        var (_, final) = FeedSse(new AnthropicDecoder(), body);
+        var (_, final) = SseFixtures.FeedSse(new AnthropicDecoder(), body);
 
         var args = Assert.IsType<ToolCallContent>(final!.Content[0]).Arguments;
         Assert.Equal(JsonValueKind.Object, args.ValueKind);
@@ -264,12 +238,12 @@ public class AnthropicDecoderTests
         var body = Lines(Start, """{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"t1","name":"write"}}""",
             """{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\"path\":\"a.txt\",\"content\":\"hal"}}""");
 
-        var (_, final) = FeedSse(new AnthropicDecoder(), body);
+        var (_, final) = SseFixtures.FeedSse(new AnthropicDecoder(), body);
 
         var call = Assert.IsType<ToolCallContent>(final!.Content[0]);
         Assert.Equal(JsonValueKind.String, call.Arguments.ValueKind);
         var registry = new ToolRegistry();
-        registry.Register(new SchemaTool("write", """{"type":"object","properties":{"path":{"type":"string"}},"required":["path"]}"""));
+        registry.Register(new SseFixtures.SchemaTool("write", """{"type":"object","properties":{"path":{"type":"string"}},"required":["path"]}"""));
         Assert.NotEmpty(registry.Validate("write", call.Arguments));
     }
 
@@ -293,7 +267,7 @@ public class AnthropicDecoderTests
             """{"type":"content_block_start","index":0,"content_block":{"type":"text","text":"first"}}""",
             Stop);
 
-        var (_, final) = FeedSse(new AnthropicDecoder(), body);
+        var (_, final) = SseFixtures.FeedSse(new AnthropicDecoder(), body);
 
         Assert.Equal(["first", "second"], final!.Content.Cast<TextContent>().Select(t => t.Text));
     }
@@ -301,7 +275,7 @@ public class AnthropicDecoderTests
     [Fact]
     public void DeltaForUnseenIndexIsKept()
     {
-        var (_, final) = FeedSse(new AnthropicDecoder(), Lines(Start, TextDelta("orphan", index: 3), Stop));
+        var (_, final) = SseFixtures.FeedSse(new AnthropicDecoder(), Lines(Start, TextDelta("orphan", index: 3), Stop));
 
         Assert.Equal("orphan", Assert.IsType<TextContent>(Assert.Single(final!.Content)).Text);
     }
@@ -327,7 +301,7 @@ public class AnthropicDecoderTests
     [Fact]
     public void ErrorEventWithoutDetails()
     {
-        var e = Assert.Throws<AnthropicStreamException>(() => new AnthropicDecoder().Decode("""{"type":"error"}"""));
+        var e = Assert.Throws<ProviderStreamException>(() => new AnthropicDecoder().Decode("""{"type":"error"}"""));
 
         Assert.Equal("anthropic stream error", e.Message);
     }
@@ -335,7 +309,7 @@ public class AnthropicDecoderTests
     [Fact]
     public void UsageIsAbsentWhenNothingWasReported()
     {
-        var (_, final) = FeedSse(new AnthropicDecoder(), Lines("""{"type":"message_start","message":{"id":"m","model":"c"}}""", Stop));
+        var (_, final) = SseFixtures.FeedSse(new AnthropicDecoder(), Lines("""{"type":"message_start","message":{"id":"m","model":"c"}}""", Stop));
 
         Assert.Null(final!.Usage);
     }
@@ -343,7 +317,7 @@ public class AnthropicDecoderTests
     [Fact]
     public void ZeroUsageInMessageDeltaKeepsEarlierValues()
     {
-        var (_, final) = FeedSse(new AnthropicDecoder(), Lines(Start, MessageDelta("end_turn", outputTokens: 0), Stop));
+        var (_, final) = SseFixtures.FeedSse(new AnthropicDecoder(), Lines(Start, MessageDelta("end_turn", outputTokens: 0), Stop));
 
         Assert.Equal(new Usage(5, 0), final!.Usage);
     }
@@ -364,7 +338,7 @@ public class AnthropicDecoderTests
     {
         var body = Lines(Start, TextStart, TextDelta("hal"),
             """{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}""");
-        var stream = await Transport.StreamRequestAsync(TransportFor(body));
+        var stream = await Transport.StreamRequestAsync(SseFixtures.TransportFor(new AnthropicDecoder(), body));
 
         var events = new List<AssistantMessageEvent>();
         await foreach (var ev in stream.Events())
@@ -376,34 +350,4 @@ public class AnthropicDecoderTests
         Assert.Equal(StopReasons.Error, error.Message.StopReason);
         Assert.Contains("overloaded_error", error.Message.ErrorMessage);
     }
-
-    // SchemaTool is a tool with a schema and no behaviour, for validation.
-    private sealed class SchemaTool(string name, string schema) : IAgentTool
-    {
-        public string Name => name;
-        public string Description => "schema only";
-        public JsonElement Schema { get; } = JsonDocument.Parse(schema).RootElement.Clone();
-        public ToolExecutionMode ExecutionMode => ToolExecutionMode.Parallel;
-
-        public Task<AgentToolResult> ExecuteAsync(string id, JsonElement args, ToolUpdateCallback? onUpdate, CancellationToken cancellationToken) =>
-            throw new InvalidOperationException("must not run");
-    }
-
-    // StubHandler answers every request with the recorded body (Go: httptest.Server).
-    private sealed class StubHandler(string body) : HttpMessageHandler
-    {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
-            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
-            {
-                Content = new StringContent(body, Encoding.UTF8, "text/event-stream"),
-            });
-    }
-
-    private static TransportConfig TransportFor(string body) => new()
-    {
-        Client = new HttpClient(new StubHandler(body)),
-        NewRequest = () => new HttpRequestMessage(HttpMethod.Post, "http://stub.test/v1/messages") { Content = new StringContent("{}") },
-        Decoder = new AnthropicDecoder(),
-        IdleTimeout = TimeSpan.FromSeconds(5),
-    };
 }
