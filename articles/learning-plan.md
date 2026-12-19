@@ -98,6 +98,10 @@ pigo 有不少提交只改文档（如 112～135 写电子书，314～329 建网
 | `os.Open`（不加锁） | `FileStream` + `FileShare.ReadWrite \| FileShare.Delete` | 第 12 篇 |
 | 字符串按字节切（可能切开多字节字符） | 按 UTF-16 `char` 切（可能切开代理对） | 第 12 篇 |
 | `t.TempDir()` | 测试类构造函数创建、`Dispose` 删除 | 第 12 篇 |
+| `os.MkdirAll` | `Directory.CreateDirectory` | 第 13 篇 |
+| `len(s)`（UTF-8 字节数） | `Encoding.GetBytes(s).Length`（`s.Length` 是 char 数） | 第 13 篇 |
+| 写文件默认无 BOM | `new UTF8Encoding(false)`；`Encoding.UTF8` 带 BOM | 第 13 篇 |
+| `map[string]any` 作为 Details | 强类型 record + `JsonPropertyName` | 第 13 篇 |
 
 ## 四、进度与薄弱点
 
@@ -120,6 +124,7 @@ pigo 有不少提交只改文档（如 112～135 写电子书，314～329 建网
 | 11 | `5dec471` OAuth 与 API Key 解析 | [0011](0011-credentials.md) | [ ] | [ ] | [ ] | [ ] |
 | 12 | `f26301a` 第一个内置工具 read | [0012](0012-read-tool.md) | [ ] | [ ] | [ ] | [ ] |
 | 12.1 | .NET 专属：read 失败时标记为错误 | [0012-1](0012-1-read-error-flag.md) | [ ] | [ ] | [ ] | [ ] |
+| 13 | `8cc630b` write 工具 | [0013](0013-write-tool.md) | [ ] | [ ] | [ ] | [ ] |
 
 ### 薄弱点清单
 

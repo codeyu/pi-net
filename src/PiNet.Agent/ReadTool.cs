@@ -94,7 +94,7 @@ public sealed class ReadTool : IAgentTool
         {
             throw new ArgumentException("path is required", nameof(args));
         }
-        if (!TryResolvePath(a.Path, out var full, out var error))
+        if (!WorkspacePaths.TryResolve(Root, a.Path, out var full, out var error))
         {
             throw new UnauthorizedAccessException(error);
         }
@@ -130,40 +130,6 @@ public sealed class ReadTool : IAgentTool
             }
             return new AgentToolResult([new TextContent(text)]);
         }
-    }
-
-    // TryResolvePath resolves p against Root and verifies it stays within Root.
-    internal bool TryResolvePath(string p, out string full, out string error)
-    {
-        full = "";
-        error = "";
-        var root = Root.Length == 0 ? Directory.GetCurrentDirectory() : Root;
-        string absRoot;
-        try
-        {
-            absRoot = Path.GetFullPath(root);
-            // Combine returns p itself when p is absolute; GetFullPath then
-            // normalizes "." and ".." segments (Go: filepath.Join / Clean).
-            full = Path.GetFullPath(Path.Combine(absRoot, p));
-        }
-        catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException)
-        {
-            error = $"invalid path \"{p}\": {e.Message}";
-            return false;
-        }
-
-        // Boundary check: full must be absRoot or a descendant.
-        var rel = Path.GetRelativePath(absRoot, full);
-        if (rel == ".."
-            || rel.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal)
-            // On Windows a path on another drive has no relative form, so
-            // GetRelativePath returns it unchanged (Go: filepath.Rel errors).
-            || Path.IsPathRooted(rel))
-        {
-            error = $"path \"{p}\" is outside the workspace root";
-            return false;
-        }
-        return true;
     }
 
     // ReadNumberedAsync reads lines starting at 1-based offset, returning at most

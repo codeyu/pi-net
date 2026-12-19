@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Implementation Notes — pi-net 第 13 篇（对应 pigo #35）</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: #FAF9F6;
+      color: #1a1a1a;
+      padding: 2.5rem 2rem;
+      line-height: 1.7;
+    }
+    .container { max-width: 800px; margin: 0 auto; }
+    h1 { font-size: 1.375rem; font-weight: 700; margin-bottom: 0.25rem; }
+    .meta { color: #8B8680; font-size: 0.8125rem; margin-bottom: 2rem; }
+    h2 {
+      font-size: 1rem;
+      font-weight: 600;
+      margin-top: 2rem;
+      margin-bottom: 0.75rem;
+      padding-bottom: 0.375rem;
+      border-bottom: 1px solid #E8E4DE;
+      display: flex; align-items: center; gap: 0.5rem;
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+    .dot.design { background: #5B8A72; }
+    .dot.deviation { background: #D97757; }
+    .dot.tradeoff { background: #4A6FA5; }
+    .dot.question { background: #D4A843; }
+    .item {
+      background: #FFFFFF;
+      border: 1px solid #E8E4DE;
+      border-radius: 8px;
+      padding: 1rem 1.25rem;
+      margin-bottom: 0.75rem;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.03);
+    }
+    .item h3 { font-size: 0.875rem; font-weight: 600; margin-bottom: 0.375rem; }
+    .item p { font-size: 0.8125rem; color: #4A4540; margin-bottom: 0.375rem; }
+    .label {
+      display: inline-block; font-size: 0.6875rem; font-weight: 500;
+      padding: 0.125rem 0.5rem; border-radius: 4px; margin-right: 0.375rem;
+    }
+    .label-design { background: #F5F8F6; color: #5B8A72; border: 1px solid #5B8A72; }
+    .label-deviation { background: #FFF5F0; color: #D97757; border: 1px solid #D97757; }
+    .label-tradeoff { background: #F0F4F8; color: #4A6FA5; border: 1px solid #4A6FA5; }
+    .label-question { background: #FDF8F0; color: #D4A843; border: 1px solid #D4A843; }
+    .none { color: #B0AAA4; font-style: italic; font-size: 0.8125rem; }
+    code { background: #F0EEE9; padding: 0.05rem 0.3rem; border-radius: 3px; font-size: 0.78rem; }
+    .footer { text-align: center; margin-top: 2.5rem; color: #B0AAA4; font-size: 0.6875rem; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Implementation Notes</h1>
+    <p class="meta">pi-net 第 13 篇 &mdash; 对应 pigo <code>8cc630b</code> / Issue <a href="https://github.com/smallnest/pigo/issues/35">#35</a> write 工具（US-016） &mdash; 2026-12-19</p>
+    <p class="meta">结构仿照 pigo 的 <code>docs/issue#0035.html</code>（MIT, &copy; smallnest），内容是 C# 实现中的决策。</p>
+
+    <h2><span class="dot design"></span> Design Decisions</h2>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> 越界检查抽成共享的 WorkspacePaths</h3>
+      <p><strong>Go 做法:</strong> <code>WriteTool.resolvePath</code> 是 <code>ReadTool.resolvePath</code> 的逐行拷贝，注释写"mirrors ReadTool.resolvePath"。</p>
+      <p><strong>Choice:</strong> 抽成 <code>internal static class WorkspacePaths.TryResolve(root, p, out full, out error)</code>，read 和 write 都调用它。笔记里说的"共享一份边界策略"由代码本身保证，而不是靠两份拷贝保持一致：第 12 篇加的 <code>IsPathRooted</code> 检查，write 自动就有了。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> Details 用强类型 record</h3>
+      <p><strong>Go 做法:</strong> <code>map[string]any{"path", "bytes", "overwrote"}</code>。</p>
+      <p><strong>Choice:</strong> <code>WriteDetails(Path, Bytes, Overwrote)</code>，属性用 <code>JsonPropertyName</code> 保持相同的 JSON 字段名。调用方用 <code>is WriteDetails d</code> 拿到强类型字段，拼错字段名会编译失败。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> 字节数按 UTF-8 计算，写入时不带 BOM</h3>
+      <p><strong>Choice:</strong> Go 的 <code>len(content)</code> 是 UTF-8 字节数；C# 的 <code>content.Length</code> 是 UTF-16 <code>char</code> 数。先用 <code>new UTF8Encoding(false).GetBytes</code> 编码，再 <code>File.WriteAllBytesAsync</code>，报告 <code>bytes.Length</code>。实验改用 <code>Length</code>，<code>"中文😀"</code> 报 4 字节而不是 10。实验改用 <code>File.WriteAllTextAsync(..., Encoding.UTF8)</code>，文件开头多了 BOM（<code>EF BB BF</code>）：<code>Encoding.UTF8</code> 这个静态属性是带 BOM 的。</p>
+    </div>
+
+    <h2><span class="dot deviation"></span> Deviations</h2>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 写失败时抛异常（沿用 12.1 的约定）</h3>
+      <p><strong>Implemented:</strong> pigo 的 write 工具和 read 一样返回不带错误标志的普通结果。pi-net 在 12.1 已经约定"工具失败就抛异常，由执行器标记 IsError"，write 直接沿用：<code>ArgumentException</code> / <code>UnauthorizedAccessException</code> / <code>IOException</code>。测试经过 <code>ToolExecutor</code> 调用，失败的用例都断言 <code>IsError</code>。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 多五个测试</h3>
+      <p><strong>Implemented:</strong> <code>ByteCountIsUtf8WithoutBom</code>、<code>SiblingWithRootPrefixIsOutside</code>、<code>ParentThatIsAFileFails</code>、<code>ReadOnlyFileFails</code>、<code>WriteThenReadRoundTrips</code>。</p>
+    </div>
+
+    <h2><span class="dot tradeoff"></span> Tradeoffs</h2>
+    <div class="item">
+      <h3><span class="label label-tradeoff">Tradeoff</span> 直接覆盖 vs 写临时文件后原子替换</h3>
+      <p><strong>Winner:</strong> 与 pigo 相同，直接覆盖（<code>File.WriteAllBytesAsync</code> 先截断再写）。写到一半失败或被取消，目标文件会处于半写状态。原子写（写临时文件再 <code>File.Move(..., overwrite: true)</code>）留作以后的增强。</p>
+    </div>
+
+    <h2><span class="dot question"></span> Open Questions</h2>
+    <div class="item">
+      <h3><span class="label label-question">Question</span> 检查与写入之间的竞态</h3>
+      <p><strong>Observed:</strong> 与 pigo 相同，先检查"是不是目录、存不存在"，再写入。两步之间文件系统可能被别的进程改变（TOCTOU）。影响只是 Created/Overwrote 报错；写入本身仍由操作系统检查。符号链接同样可以绕过越界检查（见第 12 篇笔记）。</p>
+    </div>
+
+    <p class="footer">pi-net implementation notes</p>
+  </div>
+</body>
+</html>
