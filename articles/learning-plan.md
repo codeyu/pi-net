@@ -79,6 +79,9 @@ pigo 有不少提交只改文档（如 112～135 写电子书，314～329 建网
 | 结构体零值（无必填） | `required` + `init` | 第 6 篇 |
 | tag `omitempty` / `json:"-"` | `JsonIgnore(Condition = WhenWritingDefault)` / `[JsonIgnore]` | 第 6 篇 |
 | 包级辅助函数 | C# 14 扩展块 `extension(T x) { ... }` | 第 6 篇 |
+| `go func(){}()` | `Task.Run(() => ...)`（async 方法在首个 await 前是同步执行的） | 第 7 篇 |
+| `sync.WaitGroup` + 按下标回填 | `Task.WhenAll`（返回数组自带顺序） | 第 7 篇 |
+| 结构体内嵌 | 组合（持有属性） | 第 7 篇 |
 
 ## 四、进度与薄弱点
 
@@ -93,6 +96,7 @@ pigo 有不少提交只改文档（如 112～135 写电子书，314～329 建网
 | 4 | `249f88e` 流式回填 streamAssistantResponse | [0004](0004-stream-assistant-response.md) | [ ] | [ ] | [ ] | [ ] |
 | 5 | `2044c54` 三阶段工具执行 | [0005](0005-three-phase-tool-execution.md) | [ ] | [ ] | [ ] | [ ] |
 | 6 | `56177ab` Provider 接口 + 双失败模型 | [0006](0006-provider-interface.md) | [ ] | [ ] | [ ] | [ ] |
+| 7 | `a7d5b8c` 批量工具执行：并行与串行 | [0007](0007-batch-tool-execution.md) | [ ] | [ ] | [ ] | [ ] |
 
 ### 薄弱点清单
 

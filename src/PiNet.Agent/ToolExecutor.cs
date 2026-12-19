@@ -252,6 +252,6 @@ internal static class ToolExecutor
 
     // ErrorToolResult builds an error ToolResultMessage directly (used when a call
     // is aborted outside the normal finalize path).
-    private static ToolResultMessage ErrorToolResult(AgentToolCall call, string message) =>
+    internal static ToolResultMessage ErrorToolResult(AgentToolCall call, string message) =>
         new(call.Id, call.Name, [new TextContent(message)]) { IsError = true };
 }
