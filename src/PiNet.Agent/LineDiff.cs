@@ -56,11 +56,44 @@ internal static class LineDiff
     }
 
     /// <summary>
-    /// Lines computes a line diff via the standard LCS dynamic-programming table,
-    /// then walks it to emit equal/delete/insert ops in order. Memory is
-    /// O(n·m): see docs/issue-0036.html.
+    /// Lines computes a line diff. Lines shared at the start and at the end are
+    /// emitted as Equal directly; only the middle part that differs goes through
+    /// the LCS table (pi-net 14.1). A small edit in a large file then needs a
+    /// tiny table instead of one with (n+1)·(m+1) cells.
     /// </summary>
     internal static List<Op> Lines(string[] a, string[] b)
+    {
+        // Common prefix.
+        var prefix = 0;
+        while (prefix < a.Length && prefix < b.Length && a[prefix] == b[prefix])
+        {
+            prefix++;
+        }
+        // Common suffix, never reaching back into the prefix.
+        var suffix = 0;
+        while (suffix < a.Length - prefix && suffix < b.Length - prefix
+               && a[a.Length - 1 - suffix] == b[b.Length - 1 - suffix])
+        {
+            suffix++;
+        }
+
+        var ops = new List<Op>(a.Length + b.Length);
+        for (var i = 0; i < prefix; i++)
+        {
+            ops.Add(new Op(Kind.Equal, a[i]));
+        }
+        AppendLcsDiff(ops, a.AsSpan(prefix, a.Length - prefix - suffix), b.AsSpan(prefix, b.Length - prefix - suffix));
+        for (var i = a.Length - suffix; i < a.Length; i++)
+        {
+            ops.Add(new Op(Kind.Equal, a[i]));
+        }
+        return ops;
+    }
+
+    // AppendLcsDiff diffs a and b with the standard LCS dynamic-programming
+    // table, then walks it to append equal/delete/insert ops in order. Memory is
+    // O(n·m) in the lengths of the spans it is given.
+    private static void AppendLcsDiff(List<Op> ops, ReadOnlySpan<string> a, ReadOnlySpan<string> b)
     {
         int n = a.Length, m = b.Length;
         // lcs[i, j] = length of the LCS of a[i..] and b[j..]. A rectangular
@@ -76,7 +109,6 @@ internal static class LineDiff
             }
         }
 
-        var ops = new List<Op>(n + m);
         int x = 0, y = 0;
         while (x < n && y < m)
         {
@@ -107,6 +139,5 @@ internal static class LineDiff
         {
             ops.Add(new Op(Kind.Insert, b[y]));
         }
-        return ops;
     }
 }

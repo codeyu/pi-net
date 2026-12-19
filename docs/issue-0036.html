@@ -99,6 +99,7 @@
       <h3><span class="label label-question">Question</span> LCS 表的内存是 O(n·m)</h3>
       <p><strong>Observed:</strong> pigo 笔记里提到的问题实测确认：一个 3000 行的文件改一行，LCS 表分配了 34 MB，耗时约 100 ms。10000 行约 400 MB，30000 行约 3.6 GB。修改通常只涉及很少几行，前后大量相同的行也都进了表。</p>
       <p><strong>Status:</strong> 第 14 篇照原样移植。可以作为 14.1 优化：先去掉首尾相同的行，只对中间变化的部分做 LCS，结果仍是正确的 diff，内存从"整个文件的平方"降到"改动区域的平方"。</p>
+      <p><strong>Fixed in 14.1:</strong> <code>LineDiff.Lines</code> 先裁掉公共前缀和公共后缀（后缀不伸进前缀），只对中间部分建 LCS 表（<code>ReadOnlySpan&lt;string&gt;</code>，不复制）。10000 行改一行：381 MB / 约 3 秒 &rarr; 313 KB / 约 0.6 毫秒。新测试 <code>LargeFileSmallEditUsesLittleMemory</code> 修复前失败、修复后通过；<code>TrimmedEdges</code> 和性质测试 <code>TrimmedDiffIsValidAndMinimal</code>（2000 组随机输入，检查能拼回两边且等于 LCS 长度）守住正确性。</p>
     </div>
     <div class="item">
       <h3><span class="label label-question">Question</span> CRLF 文件</h3>

@@ -21,3 +21,4 @@
 | 12.1 | .NET 专属 | 修复：read 失败时标记为错误 | [0012-1-read-error-flag.md](0012-1-read-error-flag.md) |
 | 13 | `8cc630b` | write 工具 | [0013-write-tool.md](0013-write-tool.md) |
 | 14 | `91e1939` | 带 diff 的 edit 工具 | [0014-edit-tool.md](0014-edit-tool.md) |
+| 14.1 | .NET 专属 | 优化：diff 先裁掉首尾相同的行 | [0014-1-diff-trim.md](0014-1-diff-trim.md) |
