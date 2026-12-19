@@ -377,6 +377,9 @@ internal sealed class AnthropicCompatDriver(
         }
         var body = new JsonObject
         {
+            // Required by the Messages API (pigo omitted it, so the server could
+            // not know which model to run).
+            ["model"] = request.Model,
             ["messages"] = messages,
             ["stream"] = true,
         };
@@ -417,11 +420,7 @@ internal sealed class AnthropicCompatDriver(
                                 ["type"] = "tool_use",
                                 ["id"] = call.Id,
                                 ["name"] = call.Name,
-                                // Go unmarshals the raw arguments into `any`; an
-                                // empty value becomes null.
-                                ["input"] = call.Arguments.ValueKind == JsonValueKind.Undefined
-                                    ? null
-                                    : JsonNode.Parse(call.Arguments.GetRawText()),
+                                ["input"] = InputObject(call.Arguments),
                             });
                             break;
                     }
@@ -432,7 +431,7 @@ internal sealed class AnthropicCompatDriver(
                 }
                 return new JsonObject { ["role"] = "assistant", ["content"] = blocks };
             case ToolResultMessage result:
-                return new JsonObject
+                var entry = new JsonObject
                 {
                     ["role"] = "user",
                     ["content"] = new JsonArray(new JsonObject
@@ -442,10 +441,26 @@ internal sealed class AnthropicCompatDriver(
                         ["content"] = Providers.ContentToText(result.Content),
                     }),
                 };
+                if (result.IsError)
+                {
+                    // Tells the model the call failed, instead of leaving it to
+                    // guess from the result text.
+                    entry["content"]![0]!["is_error"] = true;
+                }
+                return entry;
             default:
                 return null;
         }
     }
+
+    // InputObject is a tool call's arguments as the object the Messages API
+    // requires for tool_use.input. Arguments that are not an object — ones that
+    // never parsed (held as a JSON string, article 20), or missing — become {}:
+    // that call was already rejected before it ran, and its tool result says so.
+    private static JsonObject InputObject(JsonElement arguments) =>
+        arguments.ValueKind == JsonValueKind.Object
+            ? JsonNode.Parse(arguments.GetRawText())!.AsObject()
+            : new JsonObject();
 
     // EncodeTools maps tools onto the Anthropic tool schema.
     private static JsonArray? EncodeTools(IReadOnlyList<IAgentTool> tools)

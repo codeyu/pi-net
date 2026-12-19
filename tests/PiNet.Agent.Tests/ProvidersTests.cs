@@ -331,4 +331,64 @@ public class ProvidersTests
         Assert.Equal("/messages", capture.Uri.AbsolutePath);
         Assert.Equal("Bearer bedrock-key", capture.Headers["Authorization"]);
     }
+
+    // --- 22.1: the Anthropic request must be one the API accepts -------------------
+
+    [Fact]
+    public void AnthropicBodyNamesTheModel()
+    {
+        // pigo sends no model at all: the server cannot know which one to use.
+        var body = JsonNode.Parse(AnthropicCompatDriver.EncodeRequest(Request("claude-model-x")))!;
+
+        Assert.Equal("claude-model-x", body["model"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public void FailedToolResultIsMarkedAsAnError()
+    {
+        var history = new Message[]
+        {
+            new AssistantMessage([new ToolCallContent("c1", "read", JsonDocument.Parse("{}").RootElement.Clone())]),
+            new ToolResultMessage("c1", "read", [new TextContent("no such file")]) { IsError = true },
+        };
+
+        var body = JsonNode.Parse(AnthropicCompatDriver.EncodeRequest(Request("m", messages: history)))!;
+
+        Assert.True(body["messages"]![1]!["content"]![0]!["is_error"]!.GetValue<bool>());
+    }
+
+    [Fact]
+    public void SuccessfulToolResultHasNoErrorFlag()
+    {
+        var body = JsonNode.Parse(AnthropicCompatDriver.EncodeRequest(Request("m", messages: ToolRoundTrip)))!;
+
+        Assert.False(body["messages"]![2]!["content"]![0]!.AsObject().ContainsKey("is_error"));
+    }
+
+    [Theory]
+    [InlineData("\"{\\\"path\\\":\\\"a.t\"")] // unparsed arguments, held as a JSON string
+    [InlineData("[1,2]")]
+    [InlineData("null")]
+    public void ToolUseInputIsAlwaysAnObject(string arguments)
+    {
+        // Anthropic requires input to be an object. Arguments that never parsed
+        // (article 20) were rejected before the tool ran; {} keeps the request valid.
+        var call = new ToolCallContent("c", "read", JsonDocument.Parse(arguments).RootElement.Clone());
+
+        var body = JsonNode.Parse(AnthropicCompatDriver.EncodeRequest(Request("m", messages: [new AssistantMessage([call])])))!;
+
+        var input = body["messages"]![0]!["content"]![0]!["input"]!;
+        Assert.Equal(JsonValueKind.Object, input.GetValueKind());
+        Assert.Empty(input.AsObject());
+    }
+
+    [Fact]
+    public void MissingArgumentsBecomeAnEmptyObjectInput()
+    {
+        var call = new ToolCallContent("c", "ls", default);
+
+        var body = JsonNode.Parse(AnthropicCompatDriver.EncodeRequest(Request("m", messages: [new AssistantMessage([call])])))!;
+
+        Assert.Equal(JsonValueKind.Object, body["messages"]![0]!["content"]![0]!["input"]!.GetValueKind());
+    }
 }

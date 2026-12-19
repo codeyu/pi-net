@@ -175,6 +175,7 @@ pigo 有不少提交只改文档（如 112～135 写电子书，314～329 建网
 | 21.1 | .NET 专属：Gemini Interactions API | [0021-1](0021-1-gemini-interactions.md) | [ ] | [ ] | [ ] | [ ] |
 | 21.2 | .NET 专属：保留 Gemini thoughtSignature | [0021-2](0021-2-thought-signature.md) | [ ] | [ ] | [ ] | [ ] |
 | 22 | `41bf758` 第一批 Provider | [0022](0022-first-providers.md) | [ ] | [ ] | [ ] | [ ] |
+| 22.1 | .NET 专属：Anthropic 请求修正（model、is_error、input） | [0022-1](0022-1-anthropic-request-fixes.md) | [ ] | [ ] | [ ] | [ ] |
 
 ### 薄弱点清单
 

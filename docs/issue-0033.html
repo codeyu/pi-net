@@ -99,6 +99,22 @@
       <p><strong>Observed:</strong> 工具结果的 <code>IsError</code> 没有传给模型（Anthropic 有 <code>is_error</code>）；图片被丢弃；<code>ThinkingLevel</code> 被忽略；Anthropic 侧丢弃 thinking 块。没能解析的参数在 Anthropic 侧会变成字符串 <code>input</code>，API 要求它是对象。</p>
     </div>
 
+    <h2><span class="dot design"></span> 22.1 Update：Anthropic 请求按 API 规则修正（.NET 专属修复）</h2>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> 依据 Claude API 文档修三处</h3>
+      <p><strong>Source:</strong> Create a Message 参考页（<code>model</code>、<code>max_tokens</code> 是没有标 optional 的参数）；Handle tool calls 页（<code>is_error</code>：工具失败或调用无效时设为 true；<code>input</code> 是对象）。</p>
+      <p><strong>Choice:</strong> 请求体加 <code>model</code>；<code>IsError</code> 的工具结果带 <code>is_error: true</code>，成功时不写这个字段；<code>tool_use.input</code> 只接受对象，其余（没能解析的字符串、数组、null、缺失）一律 <code>{}</code>。那次调用在执行前已被 schema 拒绝，工具结果会说明原因。</p>
+      <p><strong>Verified:</strong> 6 个测试修复前失败、修复后通过；3 个破坏性实验各自被抓到。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> 不改的地方</h3>
+      <p><strong>Checked:</strong> 每个工具结果单独一条 user 消息：文档说连续的同角色消息会合并成一轮，每条里只有 tool_result，合并后 tool_result 仍在最前，符合"tool_result 必须排在内容最前"的规则。空文本块是否报错文档没有说，不改。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-question">Question</span> 仍未解决</h3>
+      <p><strong>Open:</strong> Bedrock 真实接入（invoke 路径、<code>anthropic_version</code>、SigV4、AWS event-stream）；请求体现在带 <code>model</code>，Bedrock 的 invoke 接口是否接受这个字段未验证。图片和 <code>ThinkingLevel</code> 仍被忽略。OpenAI 格式没有错误标记字段，工具失败只能靠结果文字表达。</p>
+    </div>
+
     <p class="footer">pi-net implementation notes</p>
   </div>
 </body>
