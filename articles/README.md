@@ -29,3 +29,4 @@
 | 17.1 | .NET 专属 | 修复：沙箱的 fail-open（允许清单、动态命令名、重叠脱敏、悬空链接） | [0017-1-sandbox-fail-open.md](0017-1-sandbox-fail-open.md) |
 | 18 | `d879f9b` | 两层的 Agent 循环 runLoop | [0018-agent-loop.md](0018-agent-loop.md) |
 | 18.1 | .NET 专属 | 修复：运行结果单独记录，不再靠下标 | [0018-1-run-messages.md](0018-1-run-messages.md) |
+| 19 | `16af03b` | Anthropic 流式解码器 | [0019-anthropic-decoder.md](0019-anthropic-decoder.md) |

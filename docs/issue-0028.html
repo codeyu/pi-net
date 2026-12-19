@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Implementation Notes — pi-net 第 19 篇（对应 pigo #28）</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: #FAF9F6;
+      color: #1a1a1a;
+      padding: 2.5rem 2rem;
+      line-height: 1.7;
+    }
+    .container { max-width: 800px; margin: 0 auto; }
+    h1 { font-size: 1.375rem; font-weight: 700; margin-bottom: 0.25rem; }
+    .meta { color: #8B8680; font-size: 0.8125rem; margin-bottom: 2rem; }
+    h2 {
+      font-size: 1rem;
+      font-weight: 600;
+      margin-top: 2rem;
+      margin-bottom: 0.75rem;
+      padding-bottom: 0.375rem;
+      border-bottom: 1px solid #E8E4DE;
+      display: flex; align-items: center; gap: 0.5rem;
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+    .dot.design { background: #5B8A72; }
+    .dot.deviation { background: #D97757; }
+    .dot.tradeoff { background: #4A6FA5; }
+    .dot.question { background: #D4A843; }
+    .item {
+      background: #FFFFFF;
+      border: 1px solid #E8E4DE;
+      border-radius: 8px;
+      padding: 1rem 1.25rem;
+      margin-bottom: 0.75rem;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.03);
+    }
+    .item h3 { font-size: 0.875rem; font-weight: 600; margin-bottom: 0.375rem; }
+    .item p { font-size: 0.8125rem; color: #4A4540; margin-bottom: 0.375rem; }
+    .label {
+      display: inline-block; font-size: 0.6875rem; font-weight: 500;
+      padding: 0.125rem 0.5rem; border-radius: 4px; margin-right: 0.375rem;
+    }
+    .label-design { background: #F5F8F6; color: #5B8A72; border: 1px solid #5B8A72; }
+    .label-deviation { background: #FFF5F0; color: #D97757; border: 1px solid #D97757; }
+    .label-tradeoff { background: #F0F4F8; color: #4A6FA5; border: 1px solid #4A6FA5; }
+    .label-question { background: #FDF8F0; color: #D4A843; border: 1px solid #D4A843; }
+    .none { color: #B0AAA4; font-style: italic; font-size: 0.8125rem; }
+    code { background: #F0EEE9; padding: 0.05rem 0.3rem; border-radius: 3px; font-size: 0.78rem; }
+    .footer { text-align: center; margin-top: 2.5rem; color: #B0AAA4; font-size: 0.6875rem; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Implementation Notes</h1>
+    <p class="meta">pi-net 第 19 篇 &mdash; 对应 pigo <code>16af03b</code> / Issue <a href="https://github.com/smallnest/pigo/issues/28">#28</a> Anthropic Messages API 流式解码器（US-008） &mdash; 2026-12-19</p>
+    <p class="meta">结构仿照 pigo 的 <code>docs/issue#0028.html</code>（MIT, &copy; smallnest），内容是 C# 实现中的决策。</p>
+
+    <h2><span class="dot design"></span> Design Decisions</h2>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> 工具参数：未结束的块是原始字符串，结束时解析一次</h3>
+      <p><strong>Ambiguity:</strong> Go 的 <code>json.RawMessage</code> 可以装不完整的 JSON（<code>{"city":</code>）；C# 的 <code>ToolCallContent.Arguments</code> 是 <code>JsonElement</code>，只能装合法 JSON。</p>
+      <p><strong>Choice:</strong> 空输入 &rarr; <code>{}</code>（同 Go）；块未结束 &rarr; 原始文本作为 JSON 字符串（UI 仍能显示正在输入的参数，不必每个片段都尝试解析）；<code>content_block_stop</code> 或 Finish 时解析一次并缓存；仍然解析失败 &rarr; 保持字符串，工具的 object schema 会拒绝它，工具不会执行（与 Go 中非法 RawMessage 的结果一致）。</p>
+      <p><strong>Verified:</strong> 解析失败改为 <code>{}</code> &rarr; <code>CutShortToolInputIsRejectedNotRun</code> 失败；stop 不标记结束、或未结束时就尝试解析 &rarr; <code>ArgumentsBecomeAnObjectWhenTheBlockCloses</code> 失败（这个测试是两个实验最初都没被抓到后补的）。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> 用 SortedDictionary 代替 map + order + sort.Ints</h3>
+      <p><strong>Choice:</strong> 块按 Anthropic 的 index 排序输出。Go 维护首见顺序再排序，最终结果就是 index 顺序；<code>SortedDictionary&lt;int, Block&gt;</code> 直接给出同样的结果。</p>
+      <p><strong>Verified:</strong> 换成 <code>Dictionary</code>（到达顺序）&rarr; <code>BlocksAreOrderedByIndexNotArrival</code> 失败。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> 线协议用私有 record + SnakeCaseLower</h3>
+      <p><strong>Choice:</strong> 信封类型 <code>WireEvent</code> 等是私有 record，属性全部可空，<code>JsonNamingPolicy.SnakeCaseLower</code> 对应 <code>partial_json</code>、<code>stop_reason</code> 等字段名，不必逐个写 <code>JsonPropertyName</code>。</p>
+    </div>
+
+    <h2><span class="dot deviation"></span> Deviations</h2>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 错误用异常类型表达</h3>
+      <p><strong>Spec:</strong> Go 的 Decode 返回 <code>error</code>。</p>
+      <p><strong>Implemented:</strong> 畸形 JSON 抛 <code>JsonException</code>（消息前缀 <code>anthropic: parse event: </code>）；Anthropic 的 error 事件抛 <code>AnthropicStreamException</code>，带 <code>ErrorType</code>（如 <code>overloaded_error</code>），以后区分可重试错误时不必解析消息文本。transport 把两者都变成终态 <code>StreamErrorEvent</code>（集成测试 <code>ErrorEventBecomesATerminalErrorThroughTransport</code>）。</p>
+    </div>
+
+    <h2><span class="dot tradeoff"></span> Tradeoffs</h2>
+    <div class="item">
+      <h3><span class="label label-tradeoff">Tradeoff</span> 集成测试用 HttpMessageHandler 桩，不起真实服务器</h3>
+      <p><strong>Alternatives:</strong> (A) 与第 9 篇 transport 测试相同的 <code>StubHandler</code>；(B) Kestrel 本地服务器（Go：httptest.Server）。</p>
+      <p><strong>Winner:</strong> A。不占端口、不依赖网络栈，覆盖的仍是 transport 的 SSE 切分与 flush 路径。</p>
+    </div>
+
+    <h2><span class="dot question"></span> Open Questions</h2>
+    <div class="item">
+      <h3><span class="label label-question">Question</span> 沿用 pigo 的两个问题</h3>
+      <p><strong>Assumption:</strong> message_delta 的 usage 是累积值，直接覆盖（实验：改为累加 &rarr; <code>ToolUseStream</code> 失败，得到 58 而不是 57）；redacted_thinking 只置 <code>Redacted</code>，不保留密文 <code>data</code>，多轮对话回传时可能需要。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-question">Question</span> message_stop 之后的事件</h3>
+      <p><strong>Observed:</strong> 与 pigo 一样，done 之后再来的 delta 仍会产生事件；transport 在收到 done 后已经设好结果，影响有限。</p>
+    </div>
+
+    <p class="footer">pi-net implementation notes</p>
+  </div>
+</body>
+</html>

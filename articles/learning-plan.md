@@ -128,6 +128,9 @@ pigo 有不少提交只改文档（如 112～135 写电子书，314～329 建网
 | 哨兵错误 `err == ErrX` | 异常类型 `catch (XException)` | 第 18 篇 |
 | 每次 emit 后 `if err != nil { finish() }` | `OperationCanceledException` + 外层统一捕获 | 第 18 篇 |
 | 切片 `msgs[start:]` 记录新增 | 单独列表记录（位置 vs 身份）；`ReferenceEquals` 比较身份，record 的 `==` 比较值 | 第 18.1 篇 |
+| `json.RawMessage` 可装不完整 JSON | `JsonElement` 只能装合法 JSON：未完成时用 JSON 字符串，完成后解析一次；`JsonDocument` 要 `Clone()` | 第 19 篇 |
+| `map` + 首见顺序 + `sort.Ints` | `SortedDictionary<int, T>` | 第 19 篇 |
+| 结构体 tag `json:"stop_reason"` | `JsonNamingPolicy.SnakeCaseLower` | 第 19 篇 |
 
 ## 四、进度与薄弱点
 
@@ -160,6 +163,7 @@ pigo 有不少提交只改文档（如 112～135 写电子书，314～329 建网
 | 17.1 | .NET 专属：沙箱 fail-open 修复 | [0017-1](0017-1-sandbox-fail-open.md) | [ ] | [ ] | [ ] | [ ] |
 | 18 | `d879f9b` 两层的 Agent 循环 runLoop | [0018](0018-agent-loop.md) | [ ] | [ ] | [ ] | [ ] |
 | 18.1 | .NET 专属：运行结果单独记录 | [0018-1](0018-1-run-messages.md) | [ ] | [ ] | [ ] | [ ] |
+| 19 | `16af03b` Anthropic 流式解码器 | [0019](0019-anthropic-decoder.md) | [ ] | [ ] | [ ] | [ ] |
 
 ### 薄弱点清单
 
