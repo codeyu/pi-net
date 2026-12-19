@@ -1,4 +1,172 @@
 # pi-net
-使用 C#（.NET）复刻 pi Agent，逐提交对照 [pigo](https://github.com/smallnest/pigo)。
 
-学习文章与计划见 [articles/](articles/README.md)。
+[![NuGet](https://img.shields.io/nuget/v/PiNet.Cli.svg)](https://www.nuget.org/packages/PiNet.Cli)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/codeyu/pi-net/blob/main/LICENSE)
+
+`pinet` 是一个运行在终端里的 AI 编程助手（coding agent），用 C# / .NET 编写。它能读写你项目里的文件、搜索代码、执行 shell 命令，并把过程流式显示出来。
+
+本项目逐个提交复刻 [pigo](https://github.com/smallnest/pigo)（pi agent 的 Go 实现），每个提交都配一篇中文学习文章，见 [articles/](https://github.com/codeyu/pi-net/tree/main/articles)。
+
+> 当前版本 0.1.0，仍处于早期阶段，接口和行为都可能变化。
+
+## 安装
+
+需要 [.NET 10 SDK](https://dotnet.microsoft.com/download) 或更高版本。
+
+```powershell
+dotnet tool install --global PiNet.Cli
+```
+
+安装后在任意目录运行 `pinet`。
+
+更新与卸载：
+
+```powershell
+dotnet tool update --global PiNet.Cli
+```
+
+```powershell
+dotnet tool uninstall --global PiNet.Cli
+```
+
+## 快速开始
+
+1. 设置 API key（默认走 [OpenRouter](https://openrouter.ai)）：
+
+   ```powershell
+   $env:OPENROUTER_API_KEY = "<你的 key>"
+   ```
+
+   ```bash
+   export OPENROUTER_API_KEY="<你的 key>"
+   ```
+
+2. 进入你的项目目录，直接运行，进入交互界面：
+
+   ```powershell
+   pinet
+   ```
+
+3. 或者一次性执行一个任务，打印结果后退出：
+
+   ```powershell
+   pinet -p "读一下 README，总结这个项目是做什么的"
+   ```
+
+## 两种运行方式
+
+### 交互式 TUI
+
+不带 prompt、且输出是终端时，`pinet` 进入全屏界面：
+
+| 操作 | 效果 |
+|------|------|
+| 输入后按 Enter | 发送给 agent |
+| agent 运行中输入并按 Enter | 插话（steering）：在下一轮工具调用后交给模型 |
+| agent 运行中按 Ctrl+C | 打断当前任务 |
+| 空闲时连按两次 Ctrl+C | 退出 |
+| 粘贴 | 支持，多行会合并成一行 |
+
+输入框支持中文等多字节字符。
+
+> 注意：目前每次提交都是一个独立的新对话，agent 不记得上一个问题。
+
+### 单次执行（headless）
+
+用 `-p`，或直接把 prompt 写在参数后面：
+
+```powershell
+pinet -p "给 Program.cs 加上注释"
+pinet 列出所有 TODO 注释
+```
+
+`--output-format stream-json` 会把每个事件输出成一行 JSON，方便脚本或其他程序处理：
+
+```powershell
+pinet -p "跑一下测试" --output-format stream-json
+```
+
+## 命令行参数
+
+| 参数 | 默认值 | 说明 |
+|------|--------|------|
+| `-p`, `--print <prompt>` | — | 单次执行的 prompt；也可以写成位置参数 |
+| `--model <id>` | `openai/gpt-4o` | 模型 ID；以 `ollama/` 开头时使用本地 Ollama |
+| `--base-url <url>` | 见下表 | OpenAI 兼容接口的地址 |
+| `--output-format <fmt>` | `text` | `text` 或 `stream-json`（仅单次执行） |
+| `--no-tools` | 关 | 不提供任何工具，只聊天 |
+
+参数写法与 Go 的 `flag` 包一致：`-model` 和 `--model` 等价，值可以写成 `--model x` 或 `--model=x`。
+
+退出码：`0` 成功，`1` 运行失败（如缺少 API key、模型返回错误），`2` 参数错误。
+
+## 模型与服务商
+
+| 用法 | 服务商 | 默认地址 | API key 环境变量 |
+|------|--------|----------|------------------|
+| `--model openai/gpt-4o`（默认） | OpenRouter | `https://openrouter.ai/api/v1` | `OPENROUTER_API_KEY` |
+| `--model ollama/llama3` | 本地 Ollama | `http://localhost:11434/v1` | 不需要 |
+| `--base-url <其他 OpenAI 兼容地址>` | 该地址的服务 | — | `OPENROUTER_API_KEY` |
+
+用 `--base-url` 可以接入其他 OpenAI 兼容接口。例如 Google Gemini：
+
+```powershell
+$env:OPENROUTER_API_KEY = "<你的 Gemini key>"
+pinet --base-url https://generativelanguage.googleapis.com/v1beta/openai --model gemini-3.5-flash-lite
+```
+
+> 目前除 Ollama 外的地址都按 OpenRouter 处理，所以 key 统一从 `OPENROUTER_API_KEY` 读取。
+
+API key 只从环境变量读取，不会写入任何文件或日志。
+
+## 内置工具
+
+| 工具 | 作用 |
+|------|------|
+| `read` | 读取文件 |
+| `write` | 写入文件 |
+| `edit` | 按片段替换修改文件 |
+| `grep` | 按内容搜索 |
+| `find` | 按文件名查找 |
+| `bash` | 执行 shell 命令 |
+
+文件类工具以当前目录为根，不能访问当前目录以外的路径；`bash` 在当前目录下执行，不受这个限制。
+
+> **Windows 用户**：`bash` 工具需要 [Git for Windows](https://git-scm.com/download/win)（Git Bash）。找不到时只有这个工具会报错，其他工具不受影响。
+
+> **安全提示**：agent 会按模型的决定修改文件、执行命令，执行前不会征求你的确认。请在有版本控制的目录里使用，并检查它做的改动。
+
+## 项目说明：AGENTS.md
+
+如果当前目录里有 `AGENTS.md`，它的内容会加入系统提示，可以在里面写项目约定，比如"用 xUnit 写测试"、"注释用中文"。只读当前目录的这一个文件，不会读上级目录。
+
+## 从源码构建
+
+```powershell
+git clone https://github.com/codeyu/pi-net.git
+cd pi-net
+dotnet test
+dotnet run --project src/PiNet.Cli -- -p "hello"
+```
+
+打包并从本地安装：
+
+```powershell
+dotnet pack src/PiNet.Cli -c Release
+dotnet tool install --global --add-source ./src/PiNet.Cli/bin/Release PiNet.Cli
+```
+
+## 学习资料
+
+- [学习计划与进度](https://github.com/codeyu/pi-net/blob/main/articles/learning-plan.md)
+- [文章索引](https://github.com/codeyu/pi-net/blob/main/articles/README.md)
+- 对照的 Go 实现：[smallnest/pigo](https://github.com/smallnest/pigo)
+
+## 致谢
+
+- [pigo](https://github.com/smallnest/pigo)（MIT，© smallnest）
+- 终端界面基于 [Tuinet](https://github.com/lmaslanka/tuinet)（Apache-2.0）
+
+## 许可证
+
+[MIT](https://github.com/codeyu/pi-net/blob/main/LICENSE)
