@@ -102,7 +102,12 @@
     <div class="item">
       <h3><span class="label label-question">Question</span> pigo 的笔记和代码不一致：先有目录再登记 provider 会失败</h3>
       <p><strong>Observed:</strong> pigo 笔记写的是"RegisterProvider 会覆盖同 id 的 catalog 元数据"。但代码的重复检查查的是整个 id 索引，目录里的条目也算"已登记"。实验：<code>ModelRegistry.WithDefaults()</code> 之后登记一个带 <code>claude-opus-4-8</code> 的 anthropic provider，抛出 <code>model id "claude-opus-4-8" already registered by provider "anthropic"</code>。也就是说 <code>WithDefaults</code> 和 <code>RegisterProvider</code> 目前没法一起用。</p>
-      <p><strong>Status:</strong> 按复刻规则照原样移植，没有修。pigo 到最新提交也没改这段逻辑（目前生产代码里没有调用 <code>RegisterProvider</code>）。如果要修，作为 .NET 自己的 10.1 提交：重复检查只针对"已被别的 provider 登记"的 id，目录条目允许被 provider 覆盖。</p>
+      <p><strong>Status:</strong> 第 10 篇按复刻规则照原样移植。pigo 到最新提交也没改这段逻辑（目前生产代码里没有调用 <code>RegisterProvider</code>）。</p>
+      <p><strong>Fixed in 10.1:</strong> 新增 <code>owners</code> 表（id &rarr; 登记它的 provider 名），重复检查改为只查 <code>owners</code>。目录条目不写 <code>owners</code>，因此可以被 provider 覆盖；provider 之间的冲突仍然报错，错误信息报的是真正的所有者。测试 <code>ProviderOverridesCatalogEntry</code>、<code>ProviderOwnedIdStillRejectedAfterCatalog</code> 在修复前均失败、修复后通过。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-question">Question</span> LoadCatalog 能否改写已登记模型的 Provider 字段</h3>
+      <p><strong>Observed:</strong> 与 pigo 相同，<code>LoadCatalog</code> 会整条覆盖元数据，包括 <code>Provider</code> 字段，于是 <code>Resolve</code> 可能指向另一家已登记的 provider。10.1 没有改这一点，留待以后需要时再决定。</p>
     </div>
 
     <p class="footer">pi-net implementation notes</p>

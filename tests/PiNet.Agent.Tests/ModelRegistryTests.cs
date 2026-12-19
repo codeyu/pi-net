@@ -133,4 +133,38 @@ public class ModelRegistryTests
 
         Assert.Equal(["B", "a", "c"], r.Models().Select(m => m.Id));
     }
+
+    // --- 10.1: catalog entries may be overridden by a provider ------------
+
+    [Fact]
+    public void ProviderOverridesCatalogEntry()
+    {
+        var r = ModelRegistry.WithDefaults();
+
+        // The default catalog already has claude-opus-4-8; the provider's own
+        // metadata is authoritative and replaces it.
+        r.RegisterProvider(new DirProvider("anthropic",
+            new Model { Provider = "anthropic", Id = "claude-opus-4-8", ContextWindow = 1 }));
+
+        var (m, prov) = r.Resolve("claude-opus-4-8");
+        Assert.Equal(1, m.ContextWindow);
+        Assert.Equal("anthropic", prov.Name);
+        // Catalog entries the provider does not list stay metadata-only.
+        Assert.True(r.TryGetModel("claude-sonnet-5", out _));
+        Assert.Throws<KeyNotFoundException>(() => r.Resolve("gpt-5"));
+    }
+
+    [Fact]
+    public void ProviderOwnedIdStillRejectedAfterCatalog()
+    {
+        var r = new ModelRegistry();
+        r.LoadCatalog("""[{"provider":"b","id":"shared"}]""");
+        r.RegisterProvider(new DirProvider("a", new Model { Provider = "a", Id = "shared" }));
+
+        // "shared" is now owned by provider a, even though the catalog entry
+        // claimed b: a second provider must still be rejected.
+        var e = Assert.Throws<InvalidOperationException>(() =>
+            r.RegisterProvider(new DirProvider("b", new Model { Provider = "b", Id = "shared" })));
+        Assert.Contains("provider \"a\"", e.Message);
+    }
 }

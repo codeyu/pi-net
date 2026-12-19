@@ -17,6 +17,11 @@ public sealed class ModelRegistry
     private readonly Dictionary<string, Model> models = new(StringComparer.Ordinal);        // id → metadata
     private readonly Dictionary<string, IProvider> providers = new(StringComparer.Ordinal); // provider name → provider
 
+    // owners records which provider registered each model id. Only these ids are
+    // protected from re-registration: catalog entries are metadata, not owners,
+    // so a provider may replace them (pi-net 10.1).
+    private readonly Dictionary<string, string> owners = new(StringComparer.Ordinal);   // id → provider name
+
     /// <summary>
     /// DefaultCatalog is the built-in default model catalog. It is intentionally
     /// minimal: provider implementations register the authoritative models; this
@@ -46,12 +51,14 @@ public sealed class ModelRegistry
 
     /// <summary>
     /// RegisterProvider adds a provider and indexes all of its Models by id. A
-    /// model id that is already registered is rejected to keep resolution
-    /// unambiguous. Nothing is changed when an exception is thrown.
+    /// model id already registered by another provider is rejected to keep
+    /// resolution unambiguous; a catalog entry for the same id (from LoadCatalog
+    /// or WithDefaults) is replaced, because the provider's metadata is
+    /// authoritative. Nothing is changed when an exception is thrown.
     /// </summary>
     /// <exception cref="ArgumentNullException">provider is null.</exception>
     /// <exception cref="ArgumentException">The provider name or a model id is empty.</exception>
-    /// <exception cref="InvalidOperationException">The provider name or a model id is already registered.</exception>
+    /// <exception cref="InvalidOperationException">The provider name, or a model id, is already registered by a provider.</exception>
     public void RegisterProvider(IProvider provider)
     {
         ArgumentNullException.ThrowIfNull(provider);
@@ -74,10 +81,10 @@ public sealed class ModelRegistry
                 {
                     throw new ArgumentException($"model registry: provider \"{name}\" has a model with empty id", nameof(provider));
                 }
-                if (models.TryGetValue(m.Id, out var existing))
+                if (owners.TryGetValue(m.Id, out var owner))
                 {
                     throw new InvalidOperationException(
-                        $"model registry: model id \"{m.Id}\" already registered by provider \"{existing.Provider}\"");
+                        $"model registry: model id \"{m.Id}\" already registered by provider \"{owner}\"");
                 }
             }
             providers[name] = provider;
@@ -85,6 +92,7 @@ public sealed class ModelRegistry
             {
                 // Ensure the model's Provider field names its owner.
                 models[m.Id] = m.Provider.Length == 0 ? m with { Provider = name } : m;
+                owners[m.Id] = name;
             }
         }
     }

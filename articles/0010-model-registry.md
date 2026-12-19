@@ -221,7 +221,7 @@ r.RegisterProvider(new P("anthropic", new Model { Provider = "anthropic", Id = "
 
 也就是说 **`WithDefaults()` 和 `RegisterProvider` 目前没法一起用**。pigo 的测试没发现这个问题，因为没有一个测试同时用到两者。
 
-按复刻规则，这一篇照原样移植，没有修。pigo 到最新提交也没改这段（生产代码里目前没有调用 `RegisterProvider`，所以还没暴露出来）。这个问题记在实现笔记里，可以作为一个 .NET 自己的修复提交（10.1）来处理。
+按复刻规则，这一篇照原样移植，没有修。pigo 到最新提交也没改这段（生产代码里目前没有调用 `RegisterProvider`，所以还没暴露出来）。这个问题在 [第 10.1 篇](0010-1-catalog-override-fix.md) 里修复。
 
 **教训**：文档说的不一定是代码做的。**测试才是行为的真正记录**，而测试只能证明它覆盖到的那些组合。
 
