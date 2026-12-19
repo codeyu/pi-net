@@ -16,3 +16,4 @@
 | 9 | `7203bb1` | 思考等级的三阶段归一化 | [0009-thinking-normalization.md](0009-thinking-normalization.md) |
 | 10 | `3aad93e` | 模型注册表与 Provider 目录 | [0010-model-registry.md](0010-model-registry.md) |
 | 10.1 | .NET 专属 | 修复：先有目录再登记 provider 会失败 | [0010-1-catalog-override-fix.md](0010-1-catalog-override-fix.md) |
+| 11 | `5dec471` | OAuth 与 API Key 解析 | [0011-credentials.md](0011-credentials.md) |

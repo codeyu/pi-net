@@ -90,6 +90,10 @@ pigo 有不少提交只改文档（如 112～135 写电子书，314～329 建网
 | `sync.RWMutex` | `System.Threading.Lock`（临界区很短时不需要读写分离） | 第 10 篇 |
 | `fmt.Errorf("...: %w", err)` | `new XxxException("...", inner)` 保留 InnerException | 第 10 篇 |
 | 字符串 `<` 比较（按字节） | `StringComparer.Ordinal` | 第 10 篇 |
+| `Now func() time.Time`（可注入时间） | `TimeProvider` | 第 11 篇 |
+| 持锁期间做阻塞调用的 `sync.Mutex` | `SemaphoreSlim` + `WaitAsync`（`lock` 里不能 await） | 第 11 篇 |
+| `t.Setenv` | 注入 `Func<string, string?>`，不碰真实环境 | 第 11 篇 |
+| `os.IsNotExist(err)` | `FileNotFoundException` 和 `DirectoryNotFoundException` | 第 11 篇 |
 
 ## 四、进度与薄弱点
 
@@ -109,6 +113,7 @@ pigo 有不少提交只改文档（如 112～135 写电子书，314～329 建网
 | 9 | `7203bb1` 思考等级的三阶段归一化 | [0009](0009-thinking-normalization.md) | [ ] | [ ] | [ ] | [ ] |
 | 10 | `3aad93e` 模型注册表与 Provider 目录 | [0010](0010-model-registry.md) | [ ] | [ ] | [ ] | [ ] |
 | 10.1 | .NET 专属：修复目录与 provider 登记冲突 | [0010-1](0010-1-catalog-override-fix.md) | [ ] | [ ] | [ ] | [ ] |
+| 11 | `5dec471` OAuth 与 API Key 解析 | [0011](0011-credentials.md) | [ ] | [ ] | [ ] | [ ] |
 
 ### 薄弱点清单
 

@@ -38,9 +38,11 @@ public sealed class LoopConfig
 
     /// <summary>
     /// GetApiKey optionally resolves a fresh key per request (handles short-lived
-    /// token expiry). Falls back to ApiKey when null or it returns empty.
+    /// token expiry). Falls back to ApiKey when null or it returns empty. It is
+    /// asynchronous because resolving may refresh an OAuth token over the network;
+    /// CredentialStore.GetApiKeyAsync can be assigned directly.
     /// </summary>
-    public Func<string, CancellationToken, string?>? GetApiKey { get; set; }
+    public Func<string, CancellationToken, ValueTask<string>>? GetApiKey { get; set; }
 
     /// <summary>Provider is the provider name passed to GetApiKey.</summary>
     public string Provider { get; set; } = "";
@@ -86,7 +88,7 @@ internal static class StreamResponse
 
         // 4. resolve API key dynamically, fall back to static.
         var key = config.ApiKey;
-        if (config.GetApiKey is not null && config.GetApiKey(config.Provider, cancellationToken) is { Length: > 0 } dynamicKey)
+        if (config.GetApiKey is not null && await config.GetApiKey(config.Provider, cancellationToken) is { Length: > 0 } dynamicKey)
         {
             key = dynamicKey;
         }

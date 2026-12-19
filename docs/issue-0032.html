@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Implementation Notes — pi-net 第 11 篇（对应 pigo #32）</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: #FAF9F6;
+      color: #1a1a1a;
+      padding: 2.5rem 2rem;
+      line-height: 1.7;
+    }
+    .container { max-width: 800px; margin: 0 auto; }
+    h1 { font-size: 1.375rem; font-weight: 700; margin-bottom: 0.25rem; }
+    .meta { color: #8B8680; font-size: 0.8125rem; margin-bottom: 2rem; }
+    h2 {
+      font-size: 1rem;
+      font-weight: 600;
+      margin-top: 2rem;
+      margin-bottom: 0.75rem;
+      padding-bottom: 0.375rem;
+      border-bottom: 1px solid #E8E4DE;
+      display: flex; align-items: center; gap: 0.5rem;
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+    .dot.design { background: #5B8A72; }
+    .dot.deviation { background: #D97757; }
+    .dot.tradeoff { background: #4A6FA5; }
+    .dot.question { background: #D4A843; }
+    .item {
+      background: #FFFFFF;
+      border: 1px solid #E8E4DE;
+      border-radius: 8px;
+      padding: 1rem 1.25rem;
+      margin-bottom: 0.75rem;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.03);
+    }
+    .item h3 { font-size: 0.875rem; font-weight: 600; margin-bottom: 0.375rem; }
+    .item p { font-size: 0.8125rem; color: #4A4540; margin-bottom: 0.375rem; }
+    .label {
+      display: inline-block; font-size: 0.6875rem; font-weight: 500;
+      padding: 0.125rem 0.5rem; border-radius: 4px; margin-right: 0.375rem;
+    }
+    .label-design { background: #F5F8F6; color: #5B8A72; border: 1px solid #5B8A72; }
+    .label-deviation { background: #FFF5F0; color: #D97757; border: 1px solid #D97757; }
+    .label-tradeoff { background: #F0F4F8; color: #4A6FA5; border: 1px solid #4A6FA5; }
+    .label-question { background: #FDF8F0; color: #D4A843; border: 1px solid #D4A843; }
+    .none { color: #B0AAA4; font-style: italic; font-size: 0.8125rem; }
+    code { background: #F0EEE9; padding: 0.05rem 0.3rem; border-radius: 3px; font-size: 0.78rem; }
+    .footer { text-align: center; margin-top: 2.5rem; color: #B0AAA4; font-size: 0.6875rem; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Implementation Notes</h1>
+    <p class="meta">pi-net 第 11 篇 &mdash; 对应 pigo <code>5dec471</code> / Issue <a href="https://github.com/smallnest/pigo/issues/32">#32</a> OAuth 与 API key 解析（US-012） &mdash; 2026-12-19</p>
+    <p class="meta">结构仿照 pigo 的 <code>docs/issue#0032.html</code>（MIT, &copy; smallnest），内容是 C# 实现中的决策。</p>
+
+    <h2><span class="dot design"></span> Design Decisions</h2>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> 令牌刷新改为异步，LoopConfig.GetApiKey 随之改为 ValueTask</h3>
+      <p><strong>Go 做法:</strong> <code>Refresh</code> 和 <code>GetAPIKey</code> 都是同步函数，Go 里阻塞一个 goroutine 没有代价。</p>
+      <p><strong>Choice:</strong> 刷新要走网络，C# 里应当是异步的：<code>Refresh</code> 是 <code>Func&lt;string, CancellationToken, Task&lt;OAuthToken&gt;&gt;</code>，<code>TokenAsync</code> 返回 <code>Task&lt;string&gt;</code>，<code>GetApiKeyAsync</code> 返回 <code>ValueTask&lt;string&gt;</code>（没有 OAuth 时同步完成，不分配）。第 4 篇的 <code>LoopConfig.GetApiKey</code> 从 <code>Func&lt;string, CancellationToken, string?&gt;</code> 改为 <code>Func&lt;string, CancellationToken, ValueTask&lt;string&gt;&gt;</code>，空字符串表示没有，和 Go 一致；<code>store.GetApiKeyAsync</code> 可以直接赋值（测试 <code>StoreAssignsToLoopConfig</code>）。不用同步包异步（<code>.Result</code>），那样会阻塞线程，还可能死锁。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> sync.Mutex 换成 SemaphoreSlim</h3>
+      <p><strong>Go 做法:</strong> 刷新期间一直持有 <code>mu</code>，并发调用者排队，只发生一次刷新。</p>
+      <p><strong>Choice:</strong> C# 的 <code>lock</code> 不能跨 <code>await</code> 持有（编译错误），所以用 <code>SemaphoreSlim(1,1)</code> + <code>WaitAsync</code>，在 <code>finally</code> 里 <code>Release</code>。新增测试 <code>ConcurrentCallersShareOneRefresh</code>：5 个并发调用只刷新 1 次。实验去掉信号量，刷新次数变成 5。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> 时间用 TimeProvider，过期时间用 DateTimeOffset?</h3>
+      <p><strong>Choice:</strong> Go 的可注入 <code>Now func() time.Time</code> 对应 .NET 8 的 <code>TimeProvider</code>，测试里写一个固定时间的子类，不引入额外包。Go 用零值 <code>time.Time</code> 表示"永不过期"，C# 用 <code>null</code>，不需要魔法值。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> 环境变量读取可注入</h3>
+      <p><strong>Choice:</strong> <code>CredentialStore</code> 构造时可传入 <code>Func&lt;string, string?&gt;</code>，默认 <code>Environment.GetEnvironmentVariable</code>。测试用假环境，不读写真实进程环境：开发者自己设置的 <code>ANTHROPIC_API_KEY</code> 不会影响结果（pigo 的测试要先把这些变量清空），测试也可以并行。</p>
+    </div>
+
+    <h2><span class="dot deviation"></span> Deviations</h2>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> OAuthToken 的 ToString 会打码</h3>
+      <p><strong>Implemented:</strong> C# record 自动生成的 <code>ToString()</code> 会打印所有属性，一行日志就会泄露令牌。重写 <code>PrintMembers</code>，令牌显示为 <code>***</code>。<code>ApiKeyConfig</code> 用普通 class，没有自动生成的 <code>ToString</code>。这是 pigo 笔记 Open Question 提到的"类型级打码"在 C# 里的最小实现。实验去掉重写，<code>SecretsAreRedacted</code> 失败。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 取消不会被当成刷新失败</h3>
+      <p><strong>Implemented:</strong> pigo 在刷新出任何错误时都回退到静态 key。C# 版在请求已被取消时让 <code>OperationCanceledException</code> 照常抛出，而不是悄悄返回配置文件里的 key；<code>TokenAsync</code> 也不把取消包装成 <code>AuthenticationException</code>。测试 <code>CancellationIsNotSwallowed</code>。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 错误类型</h3>
+      <p><strong>Implemented:</strong> 没有刷新函数 &rarr; <code>InvalidOperationException</code>；刷新失败 &rarr; <code>AuthenticationException</code>（<code>InnerException</code> 保留原因）；JSON 无效 &rarr; <code>FormatException</code>；文件存在但读不了 &rarr; <code>IOException</code>。文件不存在时，Go 的 <code>os.IsNotExist</code> 一个判断就够，.NET 分成 <code>FileNotFoundException</code> 和 <code>DirectoryNotFoundException</code>，两个都要接住（实验只接前者，测试里的 <code>/no/such/path/keys.json</code> 就失败了）。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 多五个测试</h3>
+      <p><strong>Implemented:</strong> <code>LeewayRefreshesBeforeExpiry</code>、<code>ConcurrentCallersShareOneRefresh</code>、<code>CancellationIsNotSwallowed</code>、<code>SecretsAreRedacted</code>、<code>StoreAssignsToLoopConfig</code>。</p>
+    </div>
+
+    <h2><span class="dot tradeoff"></span> Tradeoffs</h2>
+    <div class="item">
+      <h3><span class="label label-tradeoff">Tradeoff</span> OAuth 刷新失败时回退到环境变量 / 配置文件</h3>
+      <p><strong>Winner:</strong> 与 pigo 相同。<code>GetApiKeyAsync</code> 的约定是"尽力返回一个能用的 key"；OAuth 故障可以直接调用 <code>TokenSource.TokenAsync</code> 观察到。</p>
+    </div>
+
+    <h2><span class="dot question"></span> Open Questions</h2>
+    <div class="item">
+      <h3><span class="label label-question">Question</span> 通用 fallback 变量名用 ToUpperInvariant</h3>
+      <p><strong>Observed:</strong> 未知 provider 会查 <code>&lt;PROVIDER&gt;_API_KEY</code>。如果用 <code>ToUpper()</code>，在土耳其语环境下 <code>"openai"</code> 会变成 <code>"OPENAİ"</code>（带点的大写 I），查错变量。实验确认 <code>ToUpper(tr-TR)</code> 得到 <code>OPENAİ</code>、<code>ToUpperInvariant()</code> 得到 <code>OPENAI</code>。已用 <code>ToUpperInvariant</code>。</p>
+    </div>
+
+    <p class="footer">pi-net implementation notes</p>
+  </div>
+</body>
+</html>

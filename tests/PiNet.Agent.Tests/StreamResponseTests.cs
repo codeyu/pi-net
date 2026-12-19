@@ -105,13 +105,13 @@ public class StreamResponseTests
             ApiKey = "static-key",
             Provider = "test",
             Stream = DoneStream(seeConfig: c => seenKey = c.ApiKey),
-            GetApiKey = (provider, ct) => "dynamic-key",
+            GetApiKey = (provider, ct) => ValueTask.FromResult("dynamic-key"),
         };
         await RunStream(new AgentContext(), config);
         Assert.Equal("dynamic-key", seenKey);
 
         // Empty dynamic key falls back to static.
-        config.GetApiKey = (provider, ct) => "";
+        config.GetApiKey = (provider, ct) => ValueTask.FromResult("");
         await RunStream(new AgentContext(), config);
         Assert.Equal("static-key", seenKey);
     }
