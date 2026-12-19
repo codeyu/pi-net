@@ -111,6 +111,30 @@
       <p><strong>Observed:</strong> 与 pigo 相同，全部输出都缓存在内存里；每次更新都复制一份完整快照，输出很大时开销是平方级的。</p>
     </div>
 
+    <h2><span class="dot design"></span> 15.1 Update（.NET 专属修复）</h2>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> Job Object 杀掉 MSYS 孤儿进程（Windows）</h3>
+      <p><strong>Choice:</strong> <code>ProcessJob.TryAssign</code> 在 <code>Process.Start</code> 之后立刻把 bash 放进一个 Job Object，之后它创建的所有进程都自动进入同一个作业；超时/取消时 <code>TerminateJobObject</code>。用 <code>LibraryImport</code> + <code>SafeHandle</code>，项目打开 <code>AllowUnsafeBlocks</code>（只供生成的封送代码使用）。加入失败时退回 <code>Kill(entireProcessTree)</code>。</p>
+      <p><strong>Verified:</strong> 去掉 <code>Terminate</code>，或在 <code>TryAssign</code> 前延迟 200 ms，两个复合命令测试都等满 5 秒失败。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> WaitDelay 宽限期（所有平台）</h3>
+      <p><strong>Choice:</strong> shell 退出后最多再读 <code>WaitDelay</code>（默认 2 秒，类似 Go 1.20 的 <code>exec.Cmd.WaitDelay</code>）。没读完就返回，输出末尾加一句说明；<code>Detach()</code> 在锁内取最终文本并丢弃之后的输出，返回后不再调用 onUpdate。</p>
+      <p><strong>Verified:</strong> 去掉宽限期或 Detach 检查，<code>BackgroundProcessDoesNotHangTheTool</code> 失败。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> 找不到 bash 直接报错</h3>
+      <p><strong>Choice:</strong> <code>ShellResolver() ?? throw new InvalidOperationException("bash not found: install Git for Windows ..., or set BashTool.Shell ...")</code>，不再退回执行可能是 WSL 启动器的 <code>bash</code>。<code>ResolveShell</code> 拆出纯函数版本，用假的 PATH 测试查找顺序。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-tradeoff">Tradeoff</span> 不打开 KILL_ON_JOB_CLOSE</h3>
+      <p><strong>Winner:</strong> 只在超时/取消时杀作业。正常结束时 <code>npm run dev &amp;</code> 这类后台进程继续运行。代价：pi-net 自身崩溃时命令的进程会残留。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-question">Question</span> 剩余的竞态窗口</h3>
+      <p><strong>Observed:</strong> <code>Start</code> 与 <code>TryAssign</code> 之间有几微秒，理论上 bash 可能在此之前启动子进程（实际 bash 启动要几十毫秒）。彻底消除需要用 <code>CREATE_SUSPENDED</code> 自己调用 <code>CreateProcess</code>，<code>Process</code> 类不支持，暂不处理。</p>
+    </div>
+
     <p class="footer">pi-net implementation notes</p>
   </div>
 </body>

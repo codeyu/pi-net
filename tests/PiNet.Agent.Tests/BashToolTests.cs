@@ -179,4 +179,101 @@ public class BashToolTests
     [InlineData(120_000, "2m0s")]
     public void DurationFormatMatchesGo(int ms, string expected) =>
         Assert.Equal(expected, BashTool.FormatDuration(TimeSpan.FromMilliseconds(ms)));
+
+    // --- 15.1: process cleanup and shell lookup ----------------------------
+
+    [Fact]
+    public async Task CompoundCommandTimeoutKillsEverything()
+    {
+        if (!HasBash) return;
+        var sw = Stopwatch.StartNew();
+
+        // `sleep` is not the last command, so Git Bash runs it in a process that
+        // the Windows process tree no longer links to bash.
+        // A long WaitDelay: only killing `sleep` itself can make this fast.
+        var e = await Assert.ThrowsAsync<TimeoutException>(() =>
+            RunBash(new BashTool { WaitDelay = TimeSpan.FromSeconds(10) }, new { command = "sleep 5; echo x", timeout_ms = 300 }));
+
+        Assert.DoesNotContain("stopped reading", e.Message);
+
+        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(3), $"timeout took too long: {sw.Elapsed}");
+    }
+
+    [Fact]
+    public async Task CompoundCommandCancelKillsEverything()
+    {
+        if (!HasBash) return;
+        using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(300));
+        var sw = Stopwatch.StartNew();
+
+        var e = await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            RunBash(new BashTool { WaitDelay = TimeSpan.FromSeconds(10) }, new { command = "sleep 5; echo x" }, ct: cts.Token));
+
+        Assert.DoesNotContain("stopped reading", e.Message);
+
+        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(3), $"cancel took too long: {sw.Elapsed}");
+    }
+
+    [Fact]
+    public async Task BackgroundProcessDoesNotHangTheTool()
+    {
+        if (!HasBash) return;
+        var updatesAfterReturn = 0;
+        var returned = false;
+        var sw = Stopwatch.StartNew();
+
+        // The shell exits at once; the background subshell keeps the pipes open
+        // and writes again after the tool has returned.
+        var res = await RunBash(new BashTool { WaitDelay = TimeSpan.FromMilliseconds(300) },
+            new { command = "echo started; (sleep 1; echo late) &" },
+            _ => { if (Volatile.Read(ref returned)) Interlocked.Increment(ref updatesAfterReturn); });
+        Volatile.Write(ref returned, true);
+
+        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(1), $"tool waited for the background process: {sw.Elapsed}");
+        Assert.Contains("started", TextOf(res));
+        Assert.Contains("stopped reading", TextOf(res));
+        Assert.DoesNotContain("late", TextOf(res));
+        // "late" arrives after the return and must not reach onUpdate.
+        await Task.Delay(1500);
+        Assert.Equal(0, Volatile.Read(ref updatesAfterReturn));
+    }
+
+    [Fact]
+    public async Task MissingBashOnWindowsIsExplained()
+    {
+        var e = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            RunBash(new BashTool { ShellResolver = () => null }, new { command = "echo hi" }));
+
+        Assert.Contains("Git for Windows", e.Message);
+        Assert.Contains("Shell", e.Message);
+    }
+
+    [Fact]
+    public void ResolveShellSkipsWslLaunchers()
+    {
+        string[] files =
+        [
+            @"C:\Users\u\AppData\Local\Microsoft\WindowsApps\bash.exe",
+            @"C:\Windows\System32\bash.exe",
+        ];
+        var path = @"C:\Users\u\AppData\Local\Microsoft\WindowsApps;C:\Windows\System32";
+
+        Assert.Null(BashTool.ResolveShell(true, [], path, files.Contains));
+    }
+
+    [Fact]
+    public void ResolveShellOrder()
+    {
+        string[] files = [@"D:\Git\cmd\git.exe", @"D:\Git\bin\bash.exe", @"E:\msys64\usr\bin\bash.exe", @"C:\Known\bash.exe"];
+        bool Exists(string f) => files.Contains(f);
+
+        // 1. a known install location wins
+        Assert.Equal(@"C:\Known\bash.exe", BashTool.ResolveShell(true, [@"C:\Missing\bash.exe", @"C:\Known\bash.exe"], @"E:\msys64\usr\bin;D:\Git\cmd", Exists));
+        // 2. then git.exe on PATH → ..\bin\bash.exe, even if another bash comes first
+        Assert.Equal(@"D:\Git\bin\bash.exe", BashTool.ResolveShell(true, [], @"E:\msys64\usr\bin;D:\Git\cmd", Exists));
+        // 3. then any other bash.exe on PATH
+        Assert.Equal(@"E:\msys64\usr\bin\bash.exe", BashTool.ResolveShell(true, [], @"E:\msys64\usr\bin", Exists));
+        // elsewhere: plain "bash"
+        Assert.Equal("bash", BashTool.ResolveShell(false, [], null, _ => false));
+    }
 }

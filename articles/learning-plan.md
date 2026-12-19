@@ -110,6 +110,9 @@ pigo 有不少提交只改文档（如 112～135 写电子书，314～329 建网
 | `CommandContext` 杀直接子进程 | `Kill(entireProcessTree: true)`（MSYS 孤儿会漏掉，见 15.1） | 第 15 篇 |
 | `cmd.Stdout = io.Writer` | 读 `BaseStream` + 每个流一个 `Decoder` | 第 15 篇 |
 | `(result, error)` 带额外数据 | 自定义异常（如 `BashCommandException.ExitCode`） | 第 15 篇 |
+| `SysProcAttr{Setpgid}` + 杀进程组 | Windows Job Object（`CreateJobObjectW` / `TerminateJobObject`） | 第 15.1 篇 |
+| cgo / `syscall` 调系统 API | P/Invoke：`[LibraryImport]` + `SafeHandle` | 第 15.1 篇 |
+| `exec.Cmd.WaitDelay` | `Task.WhenAny(pumps, Task.Delay(WaitDelay))` | 第 15.1 篇 |
 
 ## 四、进度与薄弱点
 
@@ -136,6 +139,7 @@ pigo 有不少提交只改文档（如 112～135 写电子书，314～329 建网
 | 14 | `91e1939` 带 diff 的 edit 工具 | [0014](0014-edit-tool.md) | [ ] | [ ] | [ ] | [ ] |
 | 14.1 | .NET 专属：diff 首尾裁剪 | [0014-1](0014-1-diff-trim.md) | [ ] | [ ] | [ ] | [ ] |
 | 15 | `9c182a4` bash 工具：流式输出、超时与取消 | [0015](0015-bash-tool.md) | [ ] | [ ] | [ ] | [ ] |
+| 15.1 | .NET 专属：bash 进程清理 | [0015-1](0015-1-process-cleanup.md) | [ ] | [ ] | [ ] | [ ] |
 
 ### 薄弱点清单
 

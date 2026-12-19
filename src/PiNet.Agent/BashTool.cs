@@ -1,7 +1,8 @@
 // This file implements the bash tool (US-018): run a shell command, streaming
 // stdout/stderr back as tool_execution_update partials, honoring a timeout and
-// cancellation (which kills the whole process tree). A non-zero exit is
-// surfaced as an error whose message carries the captured output.
+// cancellation (which kills the whole process tree; on Windows, everything in
+// the command's Job Object). A non-zero exit is surfaced as an error whose
+// message carries the captured output.
 
 using System.ComponentModel;
 using System.Diagnostics;
@@ -32,7 +33,7 @@ public sealed class BashCommandException(int exitCode, string output)
 /// <summary>
 /// BashTool runs shell commands. Dir is the working directory (empty = the
 /// process CWD). Shell selects the interpreter (empty = bash, found as described
-/// on ResolveShell).
+/// on ResolveShell; on Windows that is Git Bash, and without it the tool fails).
 /// </summary>
 public sealed class BashTool : IAgentTool
 {
@@ -60,6 +61,15 @@ public sealed class BashTool : IAgentTool
     /// <summary>Shell is the interpreter path. Empty means ResolveShell().</summary>
     public string Shell { get; init; } = "";
 
+    /// <summary>
+    /// WaitDelay bounds how long to keep reading output after the shell has
+    /// exited (or been killed). Go: exec.Cmd.WaitDelay.
+    /// </summary>
+    public TimeSpan WaitDelay { get; init; } = TimeSpan.FromSeconds(2);
+
+    // ShellResolver finds the default shell; tests replace it.
+    internal Func<string?> ShellResolver { get; init; } = ResolveShell;
+
     /// <inheritdoc/>
     public string Name => "bash";
 
@@ -86,32 +96,38 @@ public sealed class BashTool : IAgentTool
     /// the Git Bash users expect. So look for Git for Windows first. Returns null
     /// when no suitable bash is found.
     /// </summary>
-    internal static string? ResolveShell()
-    {
-        if (!OperatingSystem.IsWindows())
-        {
-            return "bash";
-        }
-        string[] known =
+    internal static string? ResolveShell() => ResolveShell(
+        OperatingSystem.IsWindows(),
         [
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Git", "bin", "bash.exe"),
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "Git", "bin", "bash.exe"),
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "Git", "bin", "bash.exe"),
-        ];
+        ],
+        Environment.GetEnvironmentVariable("PATH"),
+        File.Exists);
+
+    // ResolveShell is the pure core of ResolveShell(): the platform, the known
+    // install locations, PATH and the file check are all passed in.
+    internal static string? ResolveShell(bool isWindows, IEnumerable<string> known, string? pathVariable, Func<string, bool> exists)
+    {
+        if (!isWindows)
+        {
+            return "bash";
+        }
         foreach (var candidate in known)
         {
-            if (File.Exists(candidate))
+            if (exists(candidate))
             {
                 return candidate;
             }
         }
-        var path = (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries);
+        var path = (pathVariable ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries);
         // git.exe on PATH (…\Git\cmd) → its bash in …\Git\bin.
         foreach (var dir in path)
         {
-            if (File.Exists(Path.Combine(dir, "git.exe"))
+            if (exists(Path.Combine(dir, "git.exe"))
                 && Path.GetFullPath(Path.Combine(dir, "..", "bin", "bash.exe")) is var bash
-                && File.Exists(bash))
+                && exists(bash))
             {
                 return bash;
             }
@@ -120,7 +136,7 @@ public sealed class BashTool : IAgentTool
         foreach (var dir in path)
         {
             var bash = Path.Combine(dir, "bash.exe");
-            if (File.Exists(bash)
+            if (exists(bash)
                 && !dir.Contains("WindowsApps", StringComparison.OrdinalIgnoreCase)
                 && !dir.Contains("System32", StringComparison.OrdinalIgnoreCase))
             {
@@ -135,7 +151,7 @@ public sealed class BashTool : IAgentTool
     /// onUpdate as a growing snapshot.
     /// </summary>
     /// <exception cref="ArgumentException">The command is missing or the arguments are invalid.</exception>
-    /// <exception cref="InvalidOperationException">The shell cannot be started.</exception>
+    /// <exception cref="InvalidOperationException">No bash is found (Windows) or the shell cannot be started.</exception>
     /// <exception cref="BashCommandException">The command exited with a non-zero code.</exception>
     /// <exception cref="TimeoutException">The command ran past its timeout and was killed.</exception>
     /// <exception cref="OperationCanceledException">The call was cancelled and the command was killed.</exception>
@@ -162,7 +178,9 @@ public sealed class BashTool : IAgentTool
             timeout = MaxTimeout;
         }
 
-        var shell = Shell.Length > 0 ? Shell : ResolveShell() ?? "bash";
+        var shell = Shell.Length > 0 ? Shell : ShellResolver() ?? throw new InvalidOperationException(
+            "bash not found: install Git for Windows (https://git-scm.com/download/win), " +
+            "or set BashTool.Shell to the path of a bash executable");
         var startInfo = new ProcessStartInfo(shell)
         {
             UseShellExecute = false,
@@ -185,6 +203,8 @@ public sealed class BashTool : IAgentTool
         {
             throw new InvalidOperationException($"cannot start shell \"{shell}\": {e.Message}", e);
         }
+        // Right after Start, before bash has had time to start anything.
+        using var job = OperatingSystem.IsWindows() ? ProcessJob.TryAssign(process) : null;
         // No input: a command that reads stdin (e.g. a bare `cat`) sees EOF at
         // once instead of waiting forever (Go: Stdin = nil → os.DevNull).
         process.StandardInput.Close();
@@ -205,7 +225,13 @@ public sealed class BashTool : IAgentTool
         {
             stopped = true;
             // Kill the shell and everything it started: otherwise a child such as
-            // `sleep` keeps running and keeps the output pipes open.
+            // `sleep` keeps running and keeps the output pipes open. On Windows the
+            // job also holds what Git Bash started while emulating fork, which the
+            // process tree no longer links to bash.
+            if (OperatingSystem.IsWindows())
+            {
+                job?.Terminate();
+            }
             try
             {
                 process.Kill(entireProcessTree: true);
@@ -215,11 +241,24 @@ public sealed class BashTool : IAgentTool
                 // Already exited.
             }
         }
-        // The pumps end at EOF, once every process holding the pipes is gone.
-        await pumps;
         await process.WaitForExitAsync(CancellationToken.None);
-
-        var text = output.Text;
+        // The pumps end at EOF, once every process holding the pipes is gone. A
+        // background process (`cmd &`) can hold them long after the shell exits,
+        // so read for at most WaitDelay more (Go: exec.Cmd.WaitDelay).
+        var drained = await Task.WhenAny(pumps, Task.Delay(WaitDelay, CancellationToken.None)) == pumps;
+        var text = output.Detach();
+        if (drained)
+        {
+            await pumps;
+        }
+        else
+        {
+            // The pumps finish on their own once the pipes close; their output no
+            // longer reaches the caller.
+            _ = pumps.ContinueWith(t => _ = t.Exception, CancellationToken.None,
+                TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
+            text += $"\n[output still held open by a background process; stopped reading after {FormatDuration(WaitDelay)}]";
+        }
         if (stopped)
         {
             if (cancellationToken.IsCancellationRequested)
@@ -248,15 +287,16 @@ public sealed class BashTool : IAgentTool
     {
         private readonly Lock gate = new();
         private readonly StringBuilder combined = new();
+        private bool detached;
 
-        public string Text
+        // Detach returns the output so far and drops anything that arrives later,
+        // so onUpdate is never called after ExecuteAsync has returned.
+        public string Detach()
         {
-            get
+            lock (gate)
             {
-                lock (gate)
-                {
-                    return combined.ToString();
-                }
+                detached = true;
+                return combined.ToString();
             }
         }
 
@@ -287,6 +327,10 @@ public sealed class BashTool : IAgentTool
             // stderr's snapshots can arrive out of order.)
             lock (gate)
             {
+                if (detached)
+                {
+                    return;
+                }
                 combined.Append(chars, 0, count);
                 onUpdate?.Invoke(new AgentToolResult([new TextContent(combined.ToString())]));
             }
