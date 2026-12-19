@@ -18,3 +18,4 @@
 | 10.1 | .NET 专属 | 修复：先有目录再登记 provider 会失败 | [0010-1-catalog-override-fix.md](0010-1-catalog-override-fix.md) |
 | 11 | `5dec471` | OAuth 与 API Key 解析 | [0011-credentials.md](0011-credentials.md) |
 | 12 | `f26301a` | 第一个内置工具 read | [0012-read-tool.md](0012-read-tool.md) |
+| 12.1 | .NET 专属 | 修复：read 失败时标记为错误 | [0012-1-read-error-flag.md](0012-1-read-error-flag.md) |

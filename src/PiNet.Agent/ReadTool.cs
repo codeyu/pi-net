@@ -66,9 +66,16 @@ public sealed class ReadTool : IAgentTool
         [property: JsonPropertyName("limit")] int Limit = 0);    // 0 means the default cap
 
     /// <summary>
-    /// ExecuteAsync never throws for a read failure (bad path, missing file):
-    /// those are returned as a text result so the model can react, as in pigo.
+    /// ExecuteAsync throws for a read failure (bad arguments, path outside Root,
+    /// missing file, directory, unreadable file). ToolExecutor turns the
+    /// exception into a result with IsError = true and the message as its text,
+    /// so the model both sees why and is told the call failed (pi-net 12.1;
+    /// pigo returns a plain result without the error flag).
     /// </summary>
+    /// <exception cref="ArgumentException">The arguments are invalid or the path is missing.</exception>
+    /// <exception cref="UnauthorizedAccessException">The path resolves outside Root.</exception>
+    /// <exception cref="FileNotFoundException">The file does not exist.</exception>
+    /// <exception cref="IOException">The path is a directory, or the file cannot be opened.</exception>
     public async Task<AgentToolResult> ExecuteAsync(
         string id, JsonElement args, ToolUpdateCallback? onUpdate, CancellationToken cancellationToken)
     {
@@ -79,23 +86,25 @@ public sealed class ReadTool : IAgentTool
         }
         catch (JsonException e)
         {
-            return ErrorResult($"read: invalid arguments: {e.Message}");
+            throw new ArgumentException($"invalid arguments: {e.Message}", nameof(args), e);
         }
+        // Messages do not start with "read:": the executor already reports
+        // 'tool "read" failed: <message>'.
         if (string.IsNullOrEmpty(a?.Path))
         {
-            return ErrorResult("read: path is required");
+            throw new ArgumentException("path is required", nameof(args));
         }
         if (!TryResolvePath(a.Path, out var full, out var error))
         {
-            return ErrorResult("read: " + error);
+            throw new UnauthorizedAccessException(error);
         }
         if (Directory.Exists(full))
         {
-            return ErrorResult($"read: \"{a.Path}\" is a directory, not a file");
+            throw new IOException($"\"{a.Path}\" is a directory, not a file");
         }
         if (!File.Exists(full))
         {
-            return ErrorResult($"read: file \"{a.Path}\" does not exist");
+            throw new FileNotFoundException($"file \"{a.Path}\" does not exist", a.Path);
         }
 
         FileStream stream;
@@ -109,7 +118,7 @@ public sealed class ReadTool : IAgentTool
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            return ErrorResult($"read: cannot open \"{a.Path}\": {e.Message}");
+            throw new IOException($"cannot open \"{a.Path}\": {e.Message}", e);
         }
 
         await using (stream)
@@ -198,8 +207,4 @@ public sealed class ReadTool : IAgentTool
         }
         return (b.ToString(), truncated);
     }
-
-    // ErrorResult builds a text result describing a read failure (Go: errorResult).
-    // Like pigo it carries no error flag; see docs/issue-0034.html.
-    private static AgentToolResult ErrorResult(string message) => new([new TextContent(message)]);
 }

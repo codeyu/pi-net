@@ -19,11 +19,18 @@ public sealed class ReadToolTests : IDisposable
 
     public void Dispose() => Directory.Delete(baseDir, recursive: true);
 
-    private static async Task<string> RunRead(ReadTool tool, object args)
+    // RunRead executes the tool the way the agent loop does, through
+    // ToolExecutor, and returns the text plus the IsError flag the model sees.
+    private static async Task<string> RunRead(ReadTool tool, object args) => (await RunReadFull(tool, args)).Text;
+
+    private static async Task<(string Text, bool IsError)> RunReadFull(ReadTool tool, object args)
     {
-        var json = JsonSerializer.SerializeToElement(args);
-        var res = await tool.ExecuteAsync("call-1", json, null, CancellationToken.None);
-        return string.Concat(res.Content.OfType<TextContent>().Select(c => c.Text));
+        var registry = new ToolRegistry();
+        registry.Register(tool);
+        var call = new AgentToolCall("call-1", "read", JsonSerializer.SerializeToElement(args));
+        var (message, _) = await ToolExecutor.ExecuteToolCallAsync(
+            new ToolExecutorConfig { Registry = registry }, call, null, CancellationToken.None);
+        return (string.Concat(message.Content.OfType<TextContent>().Select(c => c.Text)), message.IsError);
     }
 
     [Fact]
@@ -92,8 +99,11 @@ public sealed class ReadToolTests : IDisposable
     [Fact]
     public async Task ReadToolMissingPathArg()
     {
-        var text = await RunRead(new ReadTool { Root = root }, new { });
-        Assert.Contains("path is required", text);
+        // Called directly: through the executor the schema ("required": ["path"])
+        // would reject the call before the tool runs.
+        var e = await Assert.ThrowsAsync<ArgumentException>(() => new ReadTool { Root = root }.ExecuteAsync(
+            "call-1", JsonSerializer.SerializeToElement(new { }), null, CancellationToken.None));
+        Assert.Contains("path is required", e.Message);
     }
 
     [Fact]
@@ -180,5 +190,35 @@ public sealed class ReadToolTests : IDisposable
         using var input = new MemoryStream(Encoding.UTF8.GetBytes(string.Concat(Enumerable.Repeat("x\n", ReadTool.MaxLines))));
         var (_, truncated) = await ReadTool.ReadNumberedAsync(input, 0, 0, CancellationToken.None);
         Assert.False(truncated);
+    }
+
+    // --- 12.1: read failures are flagged as errors ------------------------
+
+    [Fact]
+    public async Task FailuresAreFlaggedAsErrors()
+    {
+        File.WriteAllText(Path.Combine(root, "ok.txt"), "fine");
+        Directory.CreateDirectory(Path.Combine(root, "subdir"));
+        File.WriteAllText(Path.Combine(baseDir, "secret.txt"), "top secret");
+        var tool = new ReadTool { Root = root };
+
+        var ok = await RunReadFull(tool, new { path = "ok.txt" });
+        Assert.False(ok.IsError);
+        Assert.Contains("1\tfine", ok.Text);
+
+        foreach (var (args, expected) in new (object, string)[]
+        {
+            (new { path = "nope.txt" }, "does not exist"),
+            (new { path = "subdir" }, "is a directory"),
+            (new { path = "../secret.txt" }, "outside the workspace root"),
+        })
+        {
+            var (text, isError) = await RunReadFull(tool, args);
+            Assert.True(isError, $"expected IsError for {expected}: {text}");
+            Assert.Contains(expected, text);
+            // The executor names the tool once; the message does not repeat "read:".
+            Assert.StartsWith("tool \"read\" failed: ", text);
+            Assert.DoesNotContain("read: ", text);
+        }
     }
 }

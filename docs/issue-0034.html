@@ -99,7 +99,8 @@
     <div class="item">
       <h3><span class="label label-question">Question</span> pigo 的笔记说读失败是 "IsError result"，代码里并没有设置错误标志</h3>
       <p><strong>Observed:</strong> <code>errorResult</code> 只构造一个带文字的结果，没有错误标志；工具执行器只在工具返回 Go error（C# 里是抛异常）时才把 <code>IsError</code> 设为 true。实验：通过 <code>ToolExecutor</code> 读一个不存在的文件，得到 <code>IsError=False</code>，文字是 "read: file ... does not exist"。模型能看到错误文字，但 API 层面的 <code>is_error</code> 标志是 false。pigo 到最新提交仍是如此。</p>
-      <p><strong>Status:</strong> 第 12 篇按复刻规则照原样移植。可以作为 12.1 修复：读失败时抛异常，由执行器统一标记为错误。</p>
+      <p><strong>Status:</strong> 第 12 篇按复刻规则照原样移植。</p>
+      <p><strong>Fixed in 12.1:</strong> 读失败时抛异常（<code>ArgumentException</code> / <code>UnauthorizedAccessException</code> / <code>FileNotFoundException</code> / <code>IOException</code>），执行器捕获后设置 <code>IsError = true</code>，文字为 <code>tool "read" failed: &lt;原因&gt;</code>（异常消息去掉了重复的 <code>read:</code> 前缀）。测试改为经过 <code>ToolExecutor</code> 调用；新测试 <code>FailuresAreFlaggedAsErrors</code> 修复前失败、修复后通过。</p>
     </div>
     <div class="item">
       <h3><span class="label label-question">Question</span> 符号链接可以绕过越界检查</h3>
