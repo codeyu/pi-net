@@ -80,7 +80,7 @@ public sealed class OrchestrationTests : IDisposable
         // children run one after the other. Here each child waits for the other.
         using var both = new Barrier(2);
         ExecTool Meet() => new("meet", _ => Task.Run(() => new AgentToolResult(
-            [new TextContent(both.SignalAndWait(TimeSpan.FromSeconds(5)) ? "met" : "alone")])));
+            [new TextContent(both.SignalAndWait(TimeSpan.FromSeconds(30)) ? "met" : "alone")])));
         FauxProvider Child(string answer) => new(ToolCallTurn("m", "meet", "{}"), TextTurn(answer));
         var alpha = Child("alpha");
         var parent = new FauxProvider(

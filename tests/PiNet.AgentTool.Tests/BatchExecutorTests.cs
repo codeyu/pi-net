@@ -72,38 +72,20 @@ public class BatchExecutorTests
     [Fact]
     public async Task ParallelRunsConcurrently()
     {
-        var gate = new object();
-        var running = 0;
-        var maxConcurrent = 0;
+        // Every tool waits until all three have started, which only happens when
+        // they overlap. The wait blocks threads of the pool, and a machine with few
+        // cores adds new ones slowly, so it has to be long. It ends as soon as the
+        // tools meet; only a bug takes all of it.
         using var started = new CountdownEvent(3);
-        using var block = new ManualResetEventSlim();
-
         BatchTool Mk(string name) => new(name, _ =>
         {
-            lock (gate)
-            {
-                running++;
-                maxConcurrent = Math.Max(maxConcurrent, running);
-            }
             started.Signal();
-            block.Wait(TimeSpan.FromSeconds(2)); // hold until all have started (bounded, so a bug fails instead of hanging)
-            lock (gate)
-            {
-                running--;
-            }
-            return Text(name);
+            return Text(started.Wait(TimeSpan.FromSeconds(30)) ? "met" : "alone");
         });
-        var config = ConfigFor(Mk("a"), Mk("b"), Mk("c"));
 
-        var release = Task.Run(() =>
-        {
-            started.Wait(TimeSpan.FromSeconds(5));
-            block.Set();
-        });
-        await Run(config, CallsFor("a", "b", "c"));
-        await release;
+        var (results, _) = await Run(ConfigFor(Mk("a"), Mk("b"), Mk("c")), CallsFor("a", "b", "c"));
 
-        Assert.Equal(3, maxConcurrent);
+        Assert.Equal(["met", "met", "met"], results.Select(TextOf));
     }
 
     // One sequential tool serializes the batch; record the order tools ran in.
