@@ -14,7 +14,7 @@ namespace PiNet.Cli;
 internal sealed record CliOptions
 {
     public string Prompt { get; init; } = "";
-    public string Model { get; init; } = "openai/gpt-4o";
+    public string Model { get; init; } = Configuration.DefaultModel;
     public string BaseUrl { get; init; } = "";
     public string OutputFormat { get; init; } = "text";
     public bool NoTools { get; init; }

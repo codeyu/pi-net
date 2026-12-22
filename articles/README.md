@@ -54,3 +54,4 @@
 | 34 | `ad12e0f` | 抽出运行时 Runtime | [0034-runtime-project.md](0034-runtime-project.md) |
 | 35 | `db5b978` | 删除 PiNet.Agent | [0035-delete-agent-project.md](0035-delete-agent-project.md) |
 | 36 | `6f5e549` | 用测试守住分层 | [0036-layering-tests.md](0036-layering-tests.md) |
+| 37 | `4d90a5b` | 默认模型换成 openrouter/free | [0037-default-model.md](0037-default-model.md) |

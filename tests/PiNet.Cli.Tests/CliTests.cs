@@ -174,7 +174,7 @@ public sealed class CliTests : IDisposable
     public void FlagsAndDefaults()
     {
         Assert.True(CliApp.TryParse(["-p", "x"], out var defaults, out _));
-        Assert.Equal(("openai/gpt-4o", "", "text", false), (defaults.Model, defaults.BaseUrl, defaults.OutputFormat, defaults.NoTools));
+        Assert.Equal(("openrouter/free", "", "text", false), (defaults.Model, defaults.BaseUrl, defaults.OutputFormat, defaults.NoTools));
 
         Assert.True(CliApp.TryParse(["--model", "ollama/llama3", "-base-url=http://h:11434/v1", "--output-format", "stream-json", "--no-tools", "-p", "x"], out var set, out _));
         Assert.Equal(("ollama/llama3", "http://h:11434/v1", "stream-json", true), (set.Model, set.BaseUrl, set.OutputFormat, set.NoTools));
@@ -276,6 +276,7 @@ public sealed class CliTests : IDisposable
 
     [Theory]
     [InlineData("openai/gpt-4o", "", "openrouter", "openai/gpt-4o")]
+    [InlineData("openrouter/free", "", "openrouter", "openrouter/free")] // part of the id, not a prefix to strip like ollama/
     [InlineData("ollama/llama3", "", "ollama", "llama3")]
     [InlineData("llama3", "http://localhost:11434/v1", "ollama", "llama3")]
     public void ResolveProvider(string model, string baseUrl, string expectedName, string expectedId)

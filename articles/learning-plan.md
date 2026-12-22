@@ -222,6 +222,7 @@ pigo 有不少提交只改文档（如 112～135 写电子书，314～329 建网
 | 34 | `ad12e0f` 抽出 PiNet.Runtime | [0034](0034-runtime-project.md) | [ ] | [ ] | [ ] | [ ] |
 | 35 | `db5b978` 删除 PiNet.Agent | [0035](0035-delete-agent-project.md) | [ ] | [ ] | [ ] | [ ] |
 | 36 | `6f5e549` 验证分层 | [0036](0036-layering-tests.md) | [ ] | [ ] | [ ] | [ ] |
+| 37 | `4d90a5b` 默认模型换成 openrouter/free | [0037](0037-default-model.md) | [ ] | [ ] | [ ] | [ ] |
 
 ### 薄弱点清单
 

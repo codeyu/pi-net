@@ -99,7 +99,7 @@ public sealed class ConfigurationTests : IDisposable
     {
         var config = Configuration.Resolve(Configuration.DefaultLayer());
 
-        Assert.Equal("openai/gpt-4o", config.Model);
+        Assert.Equal("openrouter/free", config.Model);
         Assert.Equal("openrouter", config.Provider);
         Assert.Equal(ToolExecutionMode.Parallel, config.ToolExecutionMode);
         Assert.Equal(ThinkingLevel.Medium, config.ThinkingLevel);

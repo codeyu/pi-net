@@ -120,7 +120,7 @@ pinet -p "跑一下测试" --output-format stream-json
 | 参数 | 默认值 | 说明 |
 |------|--------|------|
 | `-p`, `--print <prompt>` | — | 单次执行的 prompt；也可以写成位置参数 |
-| `--model <id>` | `openai/gpt-4o` | 模型 ID；以 `ollama/` 开头时使用本地 Ollama |
+| `--model <id>` | `openrouter/free` | 模型 ID；以 `ollama/` 开头时使用本地 Ollama |
 | `--base-url <url>` | 见下表 | OpenAI 兼容接口的地址 |
 | `--output-format <fmt>` | `text` | `text` 或 `stream-json`（仅单次执行） |
 | `--no-tools` | 关 | 不提供任何工具，只聊天 |
@@ -136,9 +136,15 @@ pinet -p "跑一下测试" --output-format stream-json
 
 | 用法 | 服务商 | 默认地址 | API key 环境变量 |
 |------|--------|----------|------------------|
-| `--model openai/gpt-4o`（默认） | OpenRouter | `https://openrouter.ai/api/v1` | `OPENROUTER_API_KEY` |
+| `--model openrouter/free`（默认） | OpenRouter | `https://openrouter.ai/api/v1` | `OPENROUTER_API_KEY` |
 | `--model ollama/llama3` | 本地 Ollama | `http://localhost:11434/v1` | 不需要 |
 | `--base-url <其他 OpenAI 兼容地址>` | 该地址的服务 | — | `OPENROUTER_API_KEY` |
+
+默认的 `openrouter/free` 不收费，但仍需要 OpenRouter 的 key。使用前请了解：
+
+- **每次请求随机选一个免费模型**，质量会有波动。需要稳定的结果时，用 `--model` 指定，例如 `--model openai/gpt-4o`（收费）。
+- **有次数限制**：每分钟 20 次；累计充值不到 10 美元额度时，每天 50 次。一个任务会请求多次。以 [OpenRouter 的说明](https://openrouter.ai/docs/api/reference/limits)为准。
+- **部分服务商可能用请求内容训练模型**。处理私有代码前，先检查 [OpenRouter 的隐私设置](https://openrouter.ai/settings/privacy)。
 
 用 `--base-url` 可以接入其他 OpenAI 兼容接口。例如 Google Gemini：
 

@@ -73,10 +73,17 @@ public static class Configuration
     // ones; System.Text.Json is case-sensitive unless told otherwise.
     private static readonly JsonSerializerOptions LayerOptions = new() { PropertyNameCaseInsensitive = true };
 
+    /// <summary>
+    /// DefaultModel is the model used when nothing else is asked for: OpenRouter's
+    /// router over the free models, so that a new key works without credits. The
+    /// command line and <see cref="DefaultLayer"/> share it (pigo writes it twice).
+    /// </summary>
+    public const string DefaultModel = "openrouter/free";
+
     /// <summary>DefaultLayer is the base layer applied before all others: a usable configuration out of the box.</summary>
     public static ConfigLayer DefaultLayer() => new()
     {
-        Model = "openai/gpt-4o",
+        Model = DefaultModel,
         Provider = "openrouter",
         ToolExecutionMode = "parallel",
         ThinkingLevel = "medium",
