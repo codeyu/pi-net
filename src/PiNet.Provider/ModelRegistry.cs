@@ -5,7 +5,7 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 
-namespace PiNet.Agent;
+namespace PiNet.Provider;
 
 /// <summary>
 /// ModelRegistry resolves a model id to its Model metadata and owning provider.

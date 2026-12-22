@@ -34,7 +34,7 @@
 using System.Text;
 using System.Text.Json;
 
-namespace PiNet.Agent;
+namespace PiNet.Provider;
 
 /// <summary>
 /// GeminiDecoder is the stateful SSE decoder for the Gemini

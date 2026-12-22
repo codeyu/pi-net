@@ -48,3 +48,4 @@
 | 29.1 | .NET 专属 | 没有 index 的并行工具调用 | [0029-1-parallel-calls-without-index.md](0029-1-parallel-calls-without-index.md) |
 | 30 | `5c285b2` | 动手拆分之前，先写计划 | [0030-split-plan.md](0030-split-plan.md) |
 | 31 | `5541593` | 抽出最底层 AgentCore | [0031-agentcore.md](0031-agentcore.md) |
+| 32 | `4798241` | 抽出 Provider 层 | [0032-provider-project.md](0032-provider-project.md) |

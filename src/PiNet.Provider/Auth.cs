@@ -14,7 +14,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
-namespace PiNet.Agent;
+namespace PiNet.Provider;
 
 /// <summary>
 /// ApiKeyConfig is the on-disk config-file shape: a map of provider name to API

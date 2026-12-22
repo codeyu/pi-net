@@ -20,5 +20,5 @@ Console.OutputEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false
 
 // No prompt + a terminal on stdout starts the interactive TUI (US-022).
 return await CliApp.RunAsync(
-    args, Console.Out, Console.Error, Directory.GetCurrentDirectory(), new PiNet.Agent.CredentialStore(),
+    args, Console.Out, Console.Error, Directory.GetCurrentDirectory(), new CredentialStore(),
     interactive: Console.IsOutputRedirected ? null : Interactive.Run);

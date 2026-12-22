@@ -1,7 +1,6 @@
 using System.Security.Authentication;
-using PiNet.Agent;
 
-namespace PiNet.Agent.Tests;
+namespace PiNet.Provider.Tests;
 
 public class AuthTests
 {
@@ -230,15 +229,5 @@ public class AuthTests
         Assert.Contains("***", text);
         Assert.Equal("OAuthToken { AccessToken = (empty), RefreshToken = (empty), Expiry = never }",
             new OAuthToken("").ToString());
-    }
-
-    [Fact]
-    public async Task StoreAssignsToLoopConfig()
-    {
-        // The method group fits LoopConfig.GetApiKey without an adapter.
-        var store = new CredentialStore(ApiKeyConfig.Load("""{"keys":{"test":"from-store"}}"""), new FakeEnv().Get);
-        var config = new LoopConfig { Provider = "test", GetApiKey = store.GetApiKeyAsync };
-
-        Assert.Equal("from-store", await config.GetApiKey!("test", CancellationToken.None));
     }
 }

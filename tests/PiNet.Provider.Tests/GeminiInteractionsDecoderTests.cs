@@ -1,7 +1,6 @@
 using System.Text.Json;
-using PiNet.Agent;
 
-namespace PiNet.Agent.Tests;
+namespace PiNet.Provider.Tests;
 
 // The fixtures follow the shapes in the Interactions OpenAPI spec (v1beta);
 // there is no recorded live stream (no real API key may be used here).
@@ -134,15 +133,12 @@ public class GeminiInteractionsDecoderTests
     }
 
     [Fact]
-    public void CutShortStreamedArgumentsAreRejectedNotRun()
+    public void CutShortStreamedArgumentsStayRawText()
     {
         var (_, final) = Feed(Lines(CallStart(0, "call_1", "write"), ArgsDelta(0, "{\"path\":\"a.txt\",\"content\":\"hal")));
 
         var call = Assert.IsType<ToolCallContent>(Assert.Single(final!.Content));
         Assert.Equal(JsonValueKind.String, call.Arguments.ValueKind);
-        var registry = new ToolRegistry();
-        registry.Register(new SseFixtures.SchemaTool("write", """{"type":"object","properties":{"path":{"type":"string"}},"required":["path"]}"""));
-        Assert.NotEmpty(registry.Validate("write", call.Arguments));
     }
 
     [Fact]

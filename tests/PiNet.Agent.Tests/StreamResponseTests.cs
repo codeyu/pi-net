@@ -161,4 +161,14 @@ public class StreamResponseTests
         Assert.Equal(new EventStreamIncompleteException().Message, msg.ErrorMessage);
         Assert.Equal([EventTypes.MessageStart], events.Select(e => e.EventType));
     }
+
+    [Fact]
+    public async Task StoreAssignsToLoopConfig()
+    {
+        // The method group fits LoopConfig.GetApiKey without an adapter.
+        var store = new CredentialStore(ApiKeyConfig.Load("""{"keys":{"test":"from-store"}}"""), _ => null);
+        var config = new LoopConfig { Provider = "test", GetApiKey = store.GetApiKeyAsync };
+
+        Assert.Equal("from-store", await config.GetApiKey!("test", CancellationToken.None));
+    }
 }

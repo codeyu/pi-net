@@ -29,7 +29,7 @@
 using System.Text;
 using System.Text.Json;
 
-namespace PiNet.Agent;
+namespace PiNet.Provider;
 
 /// <summary>
 /// GeminiInteractionsDecoder is the stateful SSE decoder for the Gemini

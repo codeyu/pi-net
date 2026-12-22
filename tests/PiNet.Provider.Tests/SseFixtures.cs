@@ -1,9 +1,8 @@
 using System.Net;
 using System.Text;
 using System.Text.Json;
-using PiNet.Agent;
 
-namespace PiNet.Agent.Tests;
+namespace PiNet.Provider.Tests;
 
 // SseFixtures holds the helpers the provider decoder tests share (Go: feedSSE
 // in anthropic_test.go and sseServer in transport_test.go, same package).

@@ -22,7 +22,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
-namespace PiNet.Agent;
+namespace PiNet.Provider;
 
 /// <summary>
 /// AnthropicDecoder is the stateful SSE decoder for the Anthropic Messages API.

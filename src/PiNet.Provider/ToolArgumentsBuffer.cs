@@ -5,7 +5,7 @@
 using System.Text;
 using System.Text.Json;
 
-namespace PiNet.Agent;
+namespace PiNet.Provider;
 
 /// <summary>
 /// ToolArgumentsBuffer turns streamed argument fragments into a JsonElement.

@@ -6,7 +6,7 @@
 using System.Collections.Frozen;
 using System.Text.Json.Serialization;
 
-namespace PiNet.Agent;
+namespace PiNet.Provider;
 
 /// <summary>AnthropicThinking is the Anthropic wire shape: a token budget, or disabled.</summary>
 public sealed record AnthropicThinking(

@@ -8,7 +8,7 @@
 // message (stopReason=error/aborted + errorMessage). Throwing is reserved for
 // the earliest "could not even build the stream" case.
 
-namespace PiNet.Agent;
+namespace PiNet.Provider;
 
 /// <summary>
 /// AssistantMessageEvent is the closed hierarchy of provider stream deltas. The

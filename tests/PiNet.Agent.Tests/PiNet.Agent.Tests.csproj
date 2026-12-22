@@ -6,15 +6,16 @@
 
   <ItemGroup>
     <Using Include="PiNet.AgentCore" />
+    <Using Include="PiNet.Provider" />
     <Using Include="PiNet.AgentCore.Message" Alias="AgentMessage" />
     <!-- AssistantMessageEventStream is the provider-level stream (Go: type alias). -->
-    <Using Include="PiNet.AgentCore.EventStream&lt;PiNet.Agent.AssistantMessageEvent, PiNet.AgentCore.AssistantMessage&gt;" Alias="AssistantMessageEventStream" />
+    <Using Include="PiNet.AgentCore.EventStream&lt;PiNet.Provider.AssistantMessageEvent, PiNet.AgentCore.AssistantMessage&gt;" Alias="AssistantMessageEventStream" />
     <Using Include="PiNet.AgentCore.EventStream&lt;PiNet.AgentCore.AgentEvent, System.Collections.Generic.IReadOnlyList&lt;PiNet.AgentCore.Message&gt;&gt;" Alias="LoopEventStream" />
   </ItemGroup>
 
   <ItemGroup>
-    <!-- Real streams recorded from live APIs (no keys inside), replayed by tests. -->
-    <None Include="Fixtures\**\*.sse" CopyToOutputDirectory="PreserveNewest" />
+    <!-- Shared source, not a reference to another test project. -->
+    <Compile Include="..\PiNet.Provider.Tests\SseFixtures.cs" Link="SseFixtures.cs" />
   </ItemGroup>
 
   <ItemGroup>

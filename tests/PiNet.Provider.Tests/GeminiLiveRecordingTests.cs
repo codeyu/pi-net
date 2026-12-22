@@ -5,9 +5,8 @@
 
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using PiNet.Agent;
 
-namespace PiNet.Agent.Tests;
+namespace PiNet.Provider.Tests;
 
 public class GeminiLiveRecordingTests
 {

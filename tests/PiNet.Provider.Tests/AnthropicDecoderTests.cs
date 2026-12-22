@@ -1,8 +1,7 @@
 using System.Text;
 using System.Text.Json;
-using PiNet.Agent;
 
-namespace PiNet.Agent.Tests;
+namespace PiNet.Provider.Tests;
 
 public class AnthropicDecoderTests
 {
@@ -230,11 +229,11 @@ public class AnthropicDecoderTests
     }
 
     [Fact]
-    public void CutShortToolInputIsRejectedNotRun()
+    public void CutShortToolInputStaysRawText()
     {
         // The stream ends mid-arguments. The JSON never closes; it must not turn
-        // into an object the tool would accept. As a string, an object schema
-        // rejects it, so the tool is not executed (Go: invalid raw JSON).
+        // into an object the tool would accept (Go: invalid raw JSON). That the
+        // tool layer then rejects it is TruncatedToolInputTests' business.
         var body = Lines(Start, """{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"t1","name":"write"}}""",
             """{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\"path\":\"a.txt\",\"content\":\"hal"}}""");
 
@@ -242,9 +241,6 @@ public class AnthropicDecoderTests
 
         var call = Assert.IsType<ToolCallContent>(final!.Content[0]);
         Assert.Equal(JsonValueKind.String, call.Arguments.ValueKind);
-        var registry = new ToolRegistry();
-        registry.Register(new SseFixtures.SchemaTool("write", """{"type":"object","properties":{"path":{"type":"string"}},"required":["path"]}"""));
-        Assert.NotEmpty(registry.Validate("write", call.Arguments));
     }
 
     [Fact]

@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <Using Include="PiNet.AgentCore" />
+    <Using Include="PiNet.AgentCore.Message" Alias="AgentMessage" />
+    <Using Include="PiNet.AgentCore.EventStream&lt;PiNet.Provider.AssistantMessageEvent, PiNet.AgentCore.AssistantMessage&gt;" Alias="AssistantMessageEventStream" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Real streams recorded from live APIs (no keys inside), replayed by tests. -->
+    <None Include="Fixtures\**\*.sse" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\PiNet.Provider\PiNet.Provider.csproj" />
+  </ItemGroup>
+
+</Project>

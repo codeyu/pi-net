@@ -12,7 +12,7 @@
 
 using System.Text.Json.Serialization;
 
-namespace PiNet.Agent;
+namespace PiNet.Provider;
 
 /// <summary>
 /// Model is provider-agnostic metadata describing a single model's identity and

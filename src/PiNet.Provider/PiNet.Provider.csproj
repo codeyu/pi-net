@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Talking to models (Go: internal/provider): providers, stream decoders,
+       transport, credentials. References AgentCore only. -->
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\PiNet.AgentCore\PiNet.AgentCore.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="PiNet.AgentCore" />
+    <Using Include="PiNet.AgentCore.Message" Alias="AgentMessage" />
+    <!-- AssistantMessageEventStream is the provider-level stream (Go: type alias). -->
+    <Using Include="PiNet.AgentCore.EventStream&lt;PiNet.Provider.AssistantMessageEvent, PiNet.AgentCore.AssistantMessage&gt;" Alias="AssistantMessageEventStream" />
+    <InternalsVisibleTo Include="PiNet.Provider.Tests" />
+  </ItemGroup>
+
+</Project>

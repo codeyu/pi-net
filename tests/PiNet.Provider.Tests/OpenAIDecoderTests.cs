@@ -1,7 +1,6 @@
 using System.Text.Json;
-using PiNet.Agent;
 
-namespace PiNet.Agent.Tests;
+namespace PiNet.Provider.Tests;
 
 public class OpenAIDecoderTests
 {
@@ -185,15 +184,12 @@ public class OpenAIDecoderTests
     }
 
     [Fact]
-    public void CutShortToolInputIsRejectedNotRun()
+    public void CutShortToolInputStaysRawText()
     {
         var (_, final) = Feed(Lines(ToolDelta(0, "{\"path\":\"a.txt\",\"content\":\"hal", id: "call_a", name: "write")));
 
         var call = Assert.IsType<ToolCallContent>(Assert.Single(final!.Content));
         Assert.Equal(JsonValueKind.String, call.Arguments.ValueKind);
-        var registry = new ToolRegistry();
-        registry.Register(new SseFixtures.SchemaTool("write", """{"type":"object","properties":{"path":{"type":"string"}},"required":["path"]}"""));
-        Assert.NotEmpty(registry.Validate("write", call.Arguments));
     }
 
     [Fact]

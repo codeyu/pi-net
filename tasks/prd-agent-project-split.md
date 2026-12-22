@@ -84,9 +84,9 @@ pigo 的陷阱 1（`stream_response.go` 归属）按上表直接解决；陷阱 
 - [x] 构建 0 警告，测试全绿
 
 ### US-002: 抽出 PiNet.Provider
-- [ ] 迁入 12 个文件、对应测试、`SseFixtures` 和 `Fixtures/gemini-live`
-- [ ] 只引用 AgentCore；处理问题 4
-- [ ] 构建 0 警告，测试全绿
+- [x] 迁入 12 个文件、对应测试、`SseFixtures` 和 `Fixtures/gemini-live`
+- [x] 只引用 AgentCore；处理问题 4
+- [x] 构建 0 警告，测试全绿
 
 ### US-003: 抽出 PiNet.AgentTool
 - [ ] 迁入 16 个文件和对应测试，`JsonSchema.Net` 和 `AllowUnsafeBlocks` 随之迁移

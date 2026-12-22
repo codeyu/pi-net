@@ -13,7 +13,7 @@ using System.Globalization;
 using System.Net;
 using System.Text.RegularExpressions;
 
-namespace PiNet.Agent;
+namespace PiNet.Provider;
 
 /// <summary>
 /// IDecoder is the per-provider stateful SSE payload decoder. The transport calls
