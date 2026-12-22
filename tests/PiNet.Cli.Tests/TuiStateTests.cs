@@ -6,7 +6,7 @@ using System.Text.Json;
 using PiNet.Cli.Tui;
 using PiNet.Runtime.Tests;
 
-namespace PiNet.Agent.Tests;
+namespace PiNet.Cli.Tests;
 
 public class TuiStateTests
 {

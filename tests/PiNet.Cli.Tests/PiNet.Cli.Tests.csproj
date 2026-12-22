@@ -21,7 +21,6 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\..\src\PiNet.Agent\PiNet.Agent.csproj" />
     <ProjectReference Include="..\..\src\PiNet.Cli\PiNet.Cli.csproj" />
   </ItemGroup>
 

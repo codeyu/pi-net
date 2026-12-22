@@ -1,4 +1,4 @@
-// PiNet.Agent defines the core data types and control flow for the pi-net
+// PiNet.AgentCore defines the core data types and control flow for the pi-net
 // agent harness, a C# reimplementation of the pi agent loop.
 //
 // This file defines the Content model: a sealed hierarchy implemented by the

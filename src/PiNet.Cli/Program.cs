@@ -14,6 +14,7 @@
 
 using System.Text;
 using PiNet.Cli;
+using PiNet.Provider;
 
 // Windows consoles default to a legacy code page; model output is UTF-8 text.
 Console.OutputEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);

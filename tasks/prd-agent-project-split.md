@@ -100,10 +100,10 @@ pigo 的陷阱 1（`stream_response.go` 归属）按上表直接解决；陷阱 
 - [x] 构建 0 警告，测试全绿
 
 ### US-005: 更新 PiNet.Cli，删除 PiNet.Agent
-- [ ] `PiNet.Cli` 改为引用新项目，CLI 和 TUI 的测试移到 `PiNet.Cli.Tests`
-- [ ] 删除 `PiNet.Agent` 和 `PiNet.Agent.Tests`，更新 `PiNet.sln`
-- [ ] `dotnet pack` 出来的工具包包含 4 个新程序集，安装后能运行
-- [ ] 构建 0 警告，测试全绿
+- [x] `PiNet.Cli` 改为引用新项目，CLI 和 TUI 的测试移到 `PiNet.Cli.Tests`
+- [x] 删除 `PiNet.Agent` 和 `PiNet.Agent.Tests`，更新 `PiNet.sln`
+- [x] `dotnet pack` 出来的工具包包含 4 个新程序集，安装后能运行
+- [x] 构建 0 警告，测试全绿
 
 ### US-006: 用测试守住分层
 - [ ] 加一个测试，检查每个项目只引用允许的项目

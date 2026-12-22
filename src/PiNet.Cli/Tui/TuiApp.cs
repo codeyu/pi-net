@@ -8,8 +8,10 @@
 // drops any tagged with a stale runId. All state changes stay on the UI thread
 // while the loop runs concurrently.
 
-using Tuinet;
+using PiNet.AgentCore;
+using PiNet.Runtime;
 using Tuinet.Widgets;
+using Tuinet;
 
 namespace PiNet.Cli.Tui;
 

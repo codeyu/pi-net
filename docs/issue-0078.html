@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Implementation Notes — pi-net 第 35 篇（对应 pigo #78）</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: #FAF9F6;
+      color: #1a1a1a;
+      padding: 2.5rem 2rem;
+      line-height: 1.7;
+    }
+    .container { max-width: 800px; margin: 0 auto; }
+    h1 { font-size: 1.375rem; font-weight: 700; margin-bottom: 0.25rem; }
+    .meta { color: #8B8680; font-size: 0.8125rem; margin-bottom: 2rem; }
+    h2 {
+      font-size: 1rem;
+      font-weight: 600;
+      margin-top: 2rem;
+      margin-bottom: 0.75rem;
+      padding-bottom: 0.375rem;
+      border-bottom: 1px solid #E8E4DE;
+      display: flex; align-items: center; gap: 0.5rem;
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+    .dot.design { background: #5B8A72; }
+    .dot.deviation { background: #D97757; }
+    .dot.tradeoff { background: #4A6FA5; }
+    .dot.question { background: #D4A843; }
+    .item {
+      background: #FFFFFF;
+      border: 1px solid #E8E4DE;
+      border-radius: 8px;
+      padding: 1rem 1.25rem;
+      margin-bottom: 0.75rem;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.03);
+    }
+    .item h3 { font-size: 0.875rem; font-weight: 600; margin-bottom: 0.375rem; }
+    .item p { font-size: 0.8125rem; color: #4A4540; margin-bottom: 0.375rem; }
+    .label {
+      display: inline-block; font-size: 0.6875rem; font-weight: 500;
+      padding: 0.125rem 0.5rem; border-radius: 4px; margin-right: 0.375rem;
+    }
+    .label-design { background: #F5F8F6; color: #5B8A72; border: 1px solid #5B8A72; }
+    .label-deviation { background: #FFF5F0; color: #D97757; border: 1px solid #D97757; }
+    .label-tradeoff { background: #F0F4F8; color: #4A6FA5; border: 1px solid #4A6FA5; }
+    .label-question { background: #FDF8F0; color: #D4A843; border: 1px solid #D4A843; }
+    .none { color: #B0AAA4; font-style: italic; font-size: 0.8125rem; }
+    code { background: #F0EEE9; padding: 0.05rem 0.3rem; border-radius: 3px; font-size: 0.78rem; }
+    .footer { text-align: center; margin-top: 2.5rem; color: #B0AAA4; font-size: 0.6875rem; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Implementation Notes</h1>
+    <p class="meta">pi-net 第 35 篇 &mdash; 对应 pigo <code>db5b978</code> / Issue <a href="https://github.com/smallnest/pigo/issues/78">#78</a> 删除 PiNet.Agent（拆分 5/6） &mdash; 2026-12-22</p>
+    <p class="meta">结构仿照 pigo 的 <code>docs/issue#0078.html</code>（MIT, &copy; smallnest），内容是 C# 实现中的决策。</p>
+
+    <h2><span class="dot design"></span> Design Decisions</h2>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> <code>PiNet.Cli</code> 直接声明全部 4 个引用</h3>
+      <p><strong>Choice:</strong> 只引用 Runtime 也能编译，因为项目引用会传递。直接使用的就直接声明，不受 Runtime 以后改动引用的影响。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> <code>PiNet.Cli</code> 改为逐文件 <code>using</code></h3>
+      <p><strong>Choice:</strong> 过渡期的全局 <code>using</code> 藏起了每个文件的依赖。逐行删除并编译，只留下必要的。结果显示 TUI 只依赖 AgentCore 和 Runtime。Runtime 和测试项目保留全局 <code>using</code>。</p>
+    </div>
+
+    <h2><span class="dot deviation"></span> Deviations</h2>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 测试项目改名</h3>
+      <p><strong>Implemented:</strong> <code>PiNet.Agent.Tests</code> 只剩 CLI 和 TUI 的测试，改名为 <code>PiNet.Cli.Tests</code>。pigo 的测试与代码同目录，没有这一步。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 状态机依赖 Runtime</h3>
+      <p><strong>Implemented:</strong> pigo 的 <code>state.go</code> 只依赖 agentcore。pi-net 的 <code>TuiState</code> 还用到 <code>SlashRegistry</code>，因为在提交输入时识别斜杠命令（第 29 篇）。</p>
+    </div>
+
+    <h2><span class="dot question"></span> Open Questions</h2>
+    <div class="item">
+      <h3><span class="label label-question">Question</span> 分层规则还没有自动检查</h3>
+      <p><code>PiNet.AgentTool</code> 引用 Provider 仍能编译。第 36 篇用测试守住。</p>
+    </div>
+
+    <p class="footer">pi-net implementation notes</p>
+  </div>
+</body>
+</html>

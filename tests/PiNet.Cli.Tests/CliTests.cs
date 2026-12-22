@@ -2,10 +2,9 @@
 // CliApp.RunAsync in-process with their own writers and an empty environment, so
 // no test reads a real API key or leaves this machine.
 
-using PiNet.Cli;
 using PiNet.Runtime.Tests;
 
-namespace PiNet.Agent.Tests;
+namespace PiNet.Cli.Tests;
 
 public sealed class CliTests : IDisposable
 {

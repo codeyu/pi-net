@@ -28,15 +28,14 @@
   </ItemGroup>
 
   <ItemGroup>
-    <Using Include="PiNet.AgentCore" />
-    <Using Include="PiNet.AgentTool" />
-    <Using Include="PiNet.Provider" />
-    <Using Include="PiNet.Runtime" />
-    <InternalsVisibleTo Include="PiNet.Agent.Tests" />
+    <InternalsVisibleTo Include="PiNet.Cli.Tests" />
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\PiNet.Agent\PiNet.Agent.csproj" />
+    <ProjectReference Include="..\PiNet.AgentCore\PiNet.AgentCore.csproj" />
+    <ProjectReference Include="..\PiNet.AgentTool\PiNet.AgentTool.csproj" />
+    <ProjectReference Include="..\PiNet.Provider\PiNet.Provider.csproj" />
+    <ProjectReference Include="..\PiNet.Runtime\PiNet.Runtime.csproj" />
   </ItemGroup>
 
   <ItemGroup>

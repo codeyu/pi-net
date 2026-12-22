@@ -52,3 +52,4 @@
 | 33 | `95556ee` | 抽出工具层 AgentTool | [0033-agenttool-project.md](0033-agenttool-project.md) |
 | 33.1 | .NET 专属 | 不让模型拿到你的 API key | [0033-1-keep-the-key.md](0033-1-keep-the-key.md) |
 | 34 | `ad12e0f` | 抽出运行时 Runtime | [0034-runtime-project.md](0034-runtime-project.md) |
+| 35 | `db5b978` | 删除 PiNet.Agent | [0035-delete-agent-project.md](0035-delete-agent-project.md) |

@@ -8,6 +8,8 @@
 //   - TuiApp wraps it in a Tuinet IApp and bridges the agent loop's event stream
 //     into the UI thread with Terminal.Post.
 
+using PiNet.AgentCore;
+using PiNet.Runtime;
 
 namespace PiNet.Cli.Tui;
 

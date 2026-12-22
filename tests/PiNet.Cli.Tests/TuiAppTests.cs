@@ -6,13 +6,12 @@
 // the tests deterministic.
 
 using System.Collections.Concurrent;
-using PiNet.Cli;
 using PiNet.Cli.Tui;
 using Tuinet;
 using Tuinet.Testing;
 using static PiNet.Runtime.Tests.Faux;
 
-namespace PiNet.Agent.Tests;
+namespace PiNet.Cli.Tests;
 
 public class TuiAppTests
 {
