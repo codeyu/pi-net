@@ -10,7 +10,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 
-namespace PiNet.Agent;
+namespace PiNet.AgentTool;
 
 /// <summary>GrepDetails is the structured Details of a grep call. Go: map{"matches"}.</summary>
 public sealed record GrepDetails([property: JsonPropertyName("matches")] int Matches);

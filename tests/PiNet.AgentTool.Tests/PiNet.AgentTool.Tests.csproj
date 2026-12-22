@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <Using Include="PiNet.AgentCore" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\PiNet.AgentTool\PiNet.AgentTool.csproj" />
+  </ItemGroup>
+
+</Project>

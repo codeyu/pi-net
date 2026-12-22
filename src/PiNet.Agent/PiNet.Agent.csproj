@@ -4,18 +4,18 @@
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
-    <!-- LibraryImport (ProcessJob.cs) generates marshalling code that uses pointers. Hand-written code stays safe. -->
-    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\PiNet.AgentCore\PiNet.AgentCore.csproj" />
+    <ProjectReference Include="..\PiNet.AgentTool\PiNet.AgentTool.csproj" />
     <ProjectReference Include="..\PiNet.Provider\PiNet.Provider.csproj" />
   </ItemGroup>
 
   <ItemGroup>
     <!-- Transitional: the types that moved out keep resolving here. pigo needs a shim file of aliases. -->
     <Using Include="PiNet.AgentCore" />
+    <Using Include="PiNet.AgentTool" />
     <Using Include="PiNet.Provider" />
     <!-- AgentMessage is the loop-level name for Message (Go: type AgentMessage = Message). -->
     <Using Include="PiNet.AgentCore.Message" Alias="AgentMessage" />
@@ -26,7 +26,6 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="JsonSchema.Net" Version="9.7.3" />
     <PackageReference Include="YamlDotNet" Version="18.1.2" />
   </ItemGroup>
 

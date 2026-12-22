@@ -7,7 +7,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
-namespace PiNet.Agent;
+namespace PiNet.AgentTool;
 
 /// <summary>
 /// ReadTool reads text files under Root. It is the first concrete IAgentTool.

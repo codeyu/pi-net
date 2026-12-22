@@ -11,7 +11,7 @@
 // The whole batch signals termination only when every finalized result has
 // terminate=true, matching pi.
 
-namespace PiNet.Agent;
+namespace PiNet.AgentTool;
 
 /// <summary>
 /// BatchConfig holds the single-call executor configuration plus the global
@@ -29,7 +29,7 @@ public sealed class BatchConfig
     public bool ForceSequential { get; set; }
 }
 
-internal static class BatchExecutor
+public static class BatchExecutor
 {
     /// <summary>
     /// ExecuteToolCallsAsync runs a batch of tool calls belonging to one assistant
@@ -37,7 +37,7 @@ internal static class BatchExecutor
     /// the whole batch requests termination (only when every result terminates).
     /// In parallel mode emit is called concurrently and must be thread-safe.
     /// </summary>
-    internal static async Task<(IReadOnlyList<ToolResultMessage> Results, bool Terminate)> ExecuteToolCallsAsync(
+    public static async Task<(IReadOnlyList<ToolResultMessage> Results, bool Terminate)> ExecuteToolCallsAsync(
         BatchConfig config, IReadOnlyList<AgentToolCall> calls, EmitFunc? emit, CancellationToken cancellationToken)
     {
         if (calls.Count == 0)

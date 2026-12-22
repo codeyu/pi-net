@@ -1,7 +1,6 @@
 using System.Diagnostics;
-using PiNet.Agent;
 
-namespace PiNet.Agent.Tests;
+namespace PiNet.AgentTool.Tests;
 
 public sealed class SandboxTests : IDisposable
 {

@@ -212,6 +212,7 @@ pigo 有不少提交只改文档（如 112～135 写电子书，314～329 建网
 | 30 | `5c285b2` 拆分 PiNet.Agent 的计划 | [0030](0030-split-plan.md) | [ ] | [ ] | [ ] | [ ] |
 | 31 | `5541593` 抽出 PiNet.AgentCore | [0031](0031-agentcore.md) | [ ] | [ ] | [ ] | [ ] |
 | 32 | `4798241` 抽出 PiNet.Provider | [0032](0032-provider-project.md) | [ ] | [ ] | [ ] | [ ] |
+| 33 | `95556ee` 抽出 PiNet.AgentTool | [0033](0033-agenttool-project.md) | [ ] | [ ] | [ ] | [ ] |
 
 ### 薄弱点清单
 

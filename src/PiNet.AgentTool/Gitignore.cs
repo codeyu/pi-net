@@ -7,7 +7,7 @@
 
 using System.Text.RegularExpressions;
 
-namespace PiNet.Agent;
+namespace PiNet.AgentTool;
 
 /// <summary>Gitignore decides whether a workspace-relative path is ignored.</summary>
 internal sealed class Gitignore

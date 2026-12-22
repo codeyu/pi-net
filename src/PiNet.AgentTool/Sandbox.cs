@@ -6,7 +6,7 @@
 // a link cannot escape the jail. The gate never fails open: on any ambiguity it
 // denies (or prompts) rather than allowing.
 
-namespace PiNet.Agent;
+namespace PiNet.AgentTool;
 
 /// <summary>
 /// SandboxDecision is the outcome of a policy evaluation. Deny is 0, the

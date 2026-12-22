@@ -7,7 +7,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
-namespace PiNet.Agent;
+namespace PiNet.AgentTool;
 
 /// <summary>
 /// WriteDetails is the structured Details of a successful write, for UIs that

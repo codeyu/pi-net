@@ -10,7 +10,7 @@ using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using Microsoft.Win32.SafeHandles;
 
-namespace PiNet.Agent;
+namespace PiNet.AgentTool;
 
 /// <summary>ProcessJob is a Windows Job Object holding one process and all of its descendants.</summary>
 [SupportedOSPlatform("windows")]

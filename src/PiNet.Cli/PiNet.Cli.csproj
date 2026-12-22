@@ -29,6 +29,7 @@
 
   <ItemGroup>
     <Using Include="PiNet.AgentCore" />
+    <Using Include="PiNet.AgentTool" />
     <Using Include="PiNet.Provider" />
     <InternalsVisibleTo Include="PiNet.Agent.Tests" />
   </ItemGroup>

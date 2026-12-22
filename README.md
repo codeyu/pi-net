@@ -149,7 +149,7 @@ pinet --base-url https://generativelanguage.googleapis.com/v1beta/openai --model
 
 > 目前除 Ollama 外的地址都按 OpenRouter 处理，所以 key 统一从 `OPENROUTER_API_KEY` 读取。
 
-API key 只从环境变量读取，pinet 不会把它写入会话文件或日志。
+API key 只从环境变量读取，pinet 自己不会把它写入会话文件或日志。但 `bash` 工具执行的命令能读到环境变量：如果模型执行了 `env` 之类的命令，key 会出现在工具结果里，发给模型并保存到会话文件。
 
 ## 内置工具
 

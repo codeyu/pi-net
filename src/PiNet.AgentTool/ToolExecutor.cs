@@ -11,7 +11,7 @@
 
 using System.Text.Json;
 
-namespace PiNet.Agent;
+namespace PiNet.AgentTool;
 
 /// <summary>
 /// PrepareArgumentsFunc optionally rewrites a tool's raw arguments before schema

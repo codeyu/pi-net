@@ -11,7 +11,7 @@ using System.Collections.Frozen;
 using System.Runtime.CompilerServices;
 using System.Text;
 
-namespace PiNet.Agent;
+namespace PiNet.AgentTool;
 
 /// <summary>RiskLevel ranks a command from safe (allow) through risky (prompt) to dangerous (deny).</summary>
 internal enum RiskLevel

@@ -6,6 +6,7 @@
 
   <ItemGroup>
     <Using Include="PiNet.AgentCore" />
+    <Using Include="PiNet.AgentTool" />
     <Using Include="PiNet.Provider" />
     <Using Include="PiNet.AgentCore.Message" Alias="AgentMessage" />
     <!-- AssistantMessageEventStream is the provider-level stream (Go: type alias). -->

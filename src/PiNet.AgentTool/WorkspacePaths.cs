@@ -2,7 +2,7 @@
 // (read, write, ...). pigo copies resolvePath into each tool; pi-net keeps one
 // implementation so every tool enforces exactly the same rule.
 
-namespace PiNet.Agent;
+namespace PiNet.AgentTool;
 
 /// <summary>WorkspacePaths resolves tool-supplied paths against a workspace root.</summary>
 internal static class WorkspacePaths

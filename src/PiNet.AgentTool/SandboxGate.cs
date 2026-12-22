@@ -11,7 +11,7 @@ using System.Collections.Concurrent;
 using System.Text;
 using System.Text.RegularExpressions;
 
-namespace PiNet.Agent;
+namespace PiNet.AgentTool;
 
 /// <summary>
 /// SecretRegistry holds known secret values keyed by a label (e.g. the env-var

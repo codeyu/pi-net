@@ -5,7 +5,7 @@
 
 using System.Text;
 
-namespace PiNet.Agent;
+namespace PiNet.AgentTool;
 
 /// <summary>LineDiff builds a line-level diff from a longest-common-subsequence table.</summary>
 internal static class LineDiff

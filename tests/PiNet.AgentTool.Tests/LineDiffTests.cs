@@ -1,6 +1,5 @@
-using PiNet.Agent;
 
-namespace PiNet.Agent.Tests;
+namespace PiNet.AgentTool.Tests;
 
 // 14.1: LineDiff trims the common prefix and suffix before building the LCS
 // table, so a small edit in a large file stays cheap.

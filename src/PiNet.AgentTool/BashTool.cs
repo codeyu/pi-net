@@ -10,7 +10,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
-namespace PiNet.Agent;
+namespace PiNet.AgentTool;
 
 /// <summary>BashDetails is the structured Details of a successful command. Go: map{"exitCode"}.</summary>
 /// <param name="ExitCode">The process exit code (0 on success).</param>

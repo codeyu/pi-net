@@ -49,3 +49,4 @@
 | 30 | `5c285b2` | 动手拆分之前，先写计划 | [0030-split-plan.md](0030-split-plan.md) |
 | 31 | `5541593` | 抽出最底层 AgentCore | [0031-agentcore.md](0031-agentcore.md) |
 | 32 | `4798241` | 抽出 Provider 层 | [0032-provider-project.md](0032-provider-project.md) |
+| 33 | `95556ee` | 抽出工具层 AgentTool | [0033-agenttool-project.md](0033-agenttool-project.md) |

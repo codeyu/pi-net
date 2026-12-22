@@ -89,10 +89,10 @@ pigo 的陷阱 1（`stream_response.go` 归属）按上表直接解决；陷阱 
 - [x] 构建 0 警告，测试全绿
 
 ### US-003: 抽出 PiNet.AgentTool
-- [ ] 迁入 16 个文件和对应测试，`JsonSchema.Net` 和 `AllowUnsafeBlocks` 随之迁移
-- [ ] 只引用 AgentCore；`BatchExecutor` 改为 public
-- [ ] 沙箱和密钥脱敏的行为不变
-- [ ] 构建 0 警告，测试全绿
+- [x] 迁入 16 个文件和对应测试，`JsonSchema.Net` 和 `AllowUnsafeBlocks` 随之迁移
+- [x] 只引用 AgentCore；`BatchExecutor` 改为 public
+- [x] 沙箱和密钥脱敏的行为不变
+- [x] 构建 0 警告，测试全绿
 
 ### US-004: 抽出 PiNet.Runtime
 - [ ] 迁入剩下的 10 个文件和对应测试，`YamlDotNet` 随之迁移；处理问题 5

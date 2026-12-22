@@ -1,8 +1,7 @@
 using System.Diagnostics;
 using System.Text.Json;
-using PiNet.Agent;
 
-namespace PiNet.Agent.Tests;
+namespace PiNet.AgentTool.Tests;
 
 public sealed class SearchToolsTests : IDisposable
 {
