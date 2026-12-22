@@ -11,6 +11,16 @@ public sealed class CliTests : IDisposable
     // Never the real ~/.pinet.
     private readonly string _home = Path.Combine(Path.GetTempPath(), "pinet-cli-sessions-" + Guid.NewGuid().ToString("N"));
 
+    // Never the real ~/.agents/skills.
+    private string Skills => Path.Combine(_home, "test-skills");
+
+    private void Write(string path, string content)
+    {
+        path = Path.Combine(_home, path);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, content);
+    }
+
     public void Dispose()
     {
         if (Directory.Exists(_home))
@@ -27,7 +37,7 @@ public sealed class CliTests : IDisposable
         var stderr = new StringWriter();
         InteractiveSetup? setup = null;
         var code = await CliApp.RunAsync(args, stdout, stderr, Path.GetTempPath(), NoKeys(),
-            interactive: s => { setup = s; return 0; }, home: _home);
+            interactive: s => { setup = s; return 0; }, home: _home, skills: Skills);
         return (code, stdout.ToString(), stderr.ToString(), setup);
     }
 
@@ -113,6 +123,55 @@ public sealed class CliTests : IDisposable
     }
 
     [Fact]
+    public void SkillsDirectoryHonorsPinetSkillsDir()
+    {
+        Assert.Equal("x", CliApp.SkillsDirectory(name => name == "PINET_SKILLS_DIR" ? "x" : null));
+        Assert.EndsWith(Path.Combine(".agents", "skills"), CliApp.SkillsDirectory(_ => null));
+    }
+
+    [Fact]
+    public async Task SkillsAreSlashCommands()
+    {
+        Write("test-skills/summarize/SKILL.md", "---\ndescription: summarize input\nallowed-tools: Read, Bash(git:*)\n---\nSummarize: $ARGUMENTS");
+        Write("test-skills/broken/SKILL.md", "oops");
+
+        var (_, _, _, setup) = await RunTui();
+
+        Assert.Equal("Summarize: hello world", setup!.Slash.Resolve("/summarize hello world").Prompt);
+        var notice = Assert.Single(setup.Notices);
+        Assert.StartsWith("skills not loaded:\n  skill ", notice);
+        Assert.Contains("broken", notice);
+    }
+
+    [Fact]
+    public async Task YourOwnCommandWinsOverASkill()
+    {
+        Write("commands/review.md", "mine");
+        Write("test-skills/review.md", "---\ndescription: d\n---\ninstalled by something else");
+        Write("test-skills/model.md", "---\ndescription: d\n---\nnot the built-in");
+
+        var (_, _, _, setup) = await RunTui();
+
+        Assert.Equal("mine", setup!.Slash.Resolve("/review").Prompt);
+        Assert.StartsWith("model: ", setup.Slash.Resolve("/model").Status);
+        Assert.Equal(["skills hidden by your own commands:\n  review", "commands and skills hidden by built-ins (rename to use):\n  model"], setup.Notices);
+    }
+
+    [Fact]
+    public async Task ManyBadSkillsGiveOneShortNotice()
+    {
+        for (var i = 0; i < 7; i++)
+        {
+            Write($"test-skills/bad{i}.md", "oops");
+        }
+
+        var notice = Assert.Single((await RunTui()).Setup!.Notices);
+        Assert.Contains("bad4", notice);
+        Assert.DoesNotContain("bad5", notice);
+        Assert.EndsWith("… and 2 more", notice);
+    }
+
+    [Fact]
     public async Task UserSlashCommandsAreLoadedFromHome()
     {
         var commands = Path.Combine(_home, "commands");
@@ -148,11 +207,14 @@ public sealed class CliTests : IDisposable
 
         var shadowed = await RunTui();
         File.WriteAllText(Path.Combine(commands, "bad.md"), "---\nnever closed");
+        File.WriteAllText(Path.Combine(commands, "good.md"), "good");
         var bad = await RunTui();
 
         Assert.Contains(builtin, Assert.Single(shadowed.Setup!.Notices));
         Assert.Equal(0, bad.Code);
-        Assert.Contains("bad", Assert.Single(bad.Setup!.Notices));
+        Assert.Equal(2, bad.Setup!.Notices.Count);
+        Assert.StartsWith("commands not loaded:\n  command bad: ", bad.Setup.Notices[0]);
+        Assert.Equal("good", bad.Setup.Slash.Resolve("/good").Prompt); // pigo: unknown command
         Assert.Equal("built-in", bad.Setup.Slash.Resolve("/" + builtin).Prompt);
     }
 
@@ -259,7 +321,7 @@ public sealed class CliTests : IDisposable
         InteractiveSetup? seen = null;
 
         var code = await CliApp.RunAsync(["--model", "ollama/llama3"], new StringWriter(), new StringWriter(), cwd, NoKeys(),
-            interactive: setup => { seen = setup; return 7; }, home: _home);
+            interactive: setup => { seen = setup; return 7; }, home: _home, skills: Skills);
 
         Assert.Equal(7, code);
         Assert.NotNull(seen);
@@ -274,7 +336,7 @@ public sealed class CliTests : IDisposable
         var started = false;
 
         var code = await CliApp.RunAsync(["-p", "hi"], new StringWriter(), new StringWriter(), Path.GetTempPath(), NoKeys(),
-            interactive: _ => { started = true; return 0; }, home: _home);
+            interactive: _ => { started = true; return 0; }, home: _home, skills: Skills);
 
         Assert.False(started);
         Assert.Equal(CliApp.ExitFailure, code); // headless, missing key
@@ -290,7 +352,7 @@ public sealed class CliTests : IDisposable
             var started = false;
             var stderr = new StringWriter();
 
-            var code = await CliApp.RunAsync([], new StringWriter(), stderr, cwd, NoKeys(), interactive: _ => { started = true; return 0; }, home: _home);
+            var code = await CliApp.RunAsync([], new StringWriter(), stderr, cwd, NoKeys(), interactive: _ => { started = true; return 0; }, home: _home, skills: Skills);
 
             Assert.False(started);
             Assert.Equal(CliApp.ExitFailure, code);
@@ -377,7 +439,7 @@ public sealed class CliTests : IDisposable
 
         await CliApp.RunAsync(["--no-tools", "--model", model, "--base-url", url, "-p", "hi"],
             new StringWriter(), new StringWriter(), Directory.GetCurrentDirectory(),
-            new CredentialStore(getEnvironmentVariable: _ => "fake-key"), home: _home);
+            new CredentialStore(getEnvironmentVariable: _ => "fake-key"), home: _home, skills: Skills);
 
         Assert.Contains($"\"model\":\"{expected}\"", await received.WaitAsync(TimeSpan.FromSeconds(10)));
     }
@@ -522,7 +584,7 @@ public sealed class CliTests : IDisposable
         var stderr = new StringWriter();
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
 
-        var code = await CliApp.RunAsync(["--base-url", url, "-p", "go"], stdout, stderr, _home, credentials, timeout.Token, home: _home);
+        var code = await CliApp.RunAsync(["--base-url", url, "-p", "go"], stdout, stderr, _home, credentials, timeout.Token, home: _home, skills: Skills);
 
         Assert.True(code == 0, stderr.ToString());
         await serving.WaitAsync(timeout.Token);

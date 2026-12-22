@@ -54,7 +54,8 @@ internal static class CliApp
     /// </summary>
     internal static async Task<int> RunAsync(
         string[] args, TextWriter stdout, TextWriter stderr, string cwd, CredentialStore credentials,
-        CancellationToken cancellationToken = default, Func<InteractiveSetup, int>? interactive = null, string? home = null)
+        CancellationToken cancellationToken = default, Func<InteractiveSetup, int>? interactive = null, string? home = null,
+        string? skills = null)
     {
         if (!TryParse(args, out var options, out var usageError))
         {
@@ -132,7 +133,8 @@ internal static class CliApp
                 await stderr.WriteLineAsync("pinet: " + e.Message);
                 return ExitFailure;
             }
-            var (slash, notices) = Interactive.LoadSlashCommands(Path.Combine(home, "commands"), active);
+            var (slash, notices) = Interactive.LoadSlashCommands(
+                Path.Combine(home, "commands"), skills ?? SkillsDirectory(Environment.GetEnvironmentVariable), active);
             return interactive(new InteractiveSetup(active, tuiTools, credentials, session, slash, notices));
         }
 
@@ -206,6 +208,15 @@ internal static class CliApp
         getEnv("PINET_HOME") is { Length: > 0 } home
             ? home
             : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".pinet");
+
+    /// <summary>
+    /// SkillsDirectory holds the skills, a place shared with other agents:
+    /// $PINET_SKILLS_DIR, or ~/.agents/skills when it is not set.
+    /// </summary>
+    internal static string SkillsDirectory(Func<string, string?> getEnv) =>
+        getEnv("PINET_SKILLS_DIR") is { Length: > 0 } skills
+            ? skills
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".agents", "skills");
 
     // PrintSessionsAsync lists the stored sessions, most recent first.
     private static async Task PrintSessionsAsync(SessionStore store, TextWriter stdout)

@@ -5,6 +5,7 @@
 // SubAgentTool: there is no second execution path.
 
 using YamlDotNet.Core;
+using YamlDotNet.Core.Events;
 using YamlDotNet.Serialization;
 
 namespace PiNet.Runtime;
@@ -20,7 +21,10 @@ public sealed class SkillFrontmatter
     [YamlMember(Alias = "description")]
     public string? Description { get; set; }
 
-    /// <summary>The tools the skill may use, by name. Null means all of them; an empty list means none.</summary>
+    /// <summary>
+    /// The tools the skill may use, by name. Null means all of them; an empty list
+    /// means none. The file may give a YAML list or one string (see ToolListConverter).
+    /// </summary>
     [YamlMember(Alias = "allowed-tools")]
     public List<string>? AllowedTools { get; set; }
 
@@ -61,16 +65,19 @@ public sealed record Skill(string Name, string Description, SkillFrontmatter Fro
     /// <summary>
     /// LoadDirectory loads every "*.md" file in directory and every nested
     /// "&lt;name&gt;/SKILL.md", sorted by name. Skills are optional, so a missing
-    /// directory gives none; a malformed file is an error, so a mistake shows up
-    /// here instead of as a skill that silently does not exist.
+    /// directory gives none. A file that cannot be used is left out and reported,
+    /// so it hides neither itself nor the other skills.
     /// </summary>
-    /// <exception cref="FormatException">A file is not a valid skill.</exception>
-    /// <exception cref="IOException">The directory or a file cannot be read.</exception>
-    public static IReadOnlyList<Skill> LoadDirectory(string directory) =>
-        MarkdownFiles.Read("skills", directory, NestedFileName)
-            .Select(file => Parse(file.Path, file.Content))
-            .OrderBy(s => s.Name, StringComparer.Ordinal)
-            .ToList();
+    public static LoadedFiles<Skill> LoadDirectory(string directory) =>
+        MarkdownFiles.Load("skill", directory, Parse, s => s.Name, NestedFileName);
+
+    /// <summary>
+    /// ToSlashCommand makes the skill a "/name" command: the body becomes the next
+    /// prompt of the current conversation. No sub-agent is involved, so
+    /// allowed-tools and model have no effect here.
+    /// </summary>
+    public SlashCommand ToSlashCommand() =>
+        new(Name, Description, SlashCommandSource.User, args => SlashCommand.Expand(Body, args));
 
     /// <summary>
     /// ToSubAgentSpec makes the skill a sub-agent: the body is its system prompt
@@ -108,7 +115,8 @@ public sealed record Skill(string Name, string Description, SkillFrontmatter Fro
 /// <summary>Frontmatter splits and parses a leading "---"-delimited YAML block. Shared by skills and slash commands.</summary>
 internal static class Frontmatter<T> where T : class, new()
 {
-    private static readonly IDeserializer Yaml = new DeserializerBuilder().IgnoreUnmatchedProperties().Build();
+    private static readonly IDeserializer Yaml = new DeserializerBuilder()
+        .IgnoreUnmatchedProperties().WithTypeConverter(new ToolListConverter()).Build();
 
     /// <summary>IsPresent reports whether content opens with a fence, after an optional BOM and blank lines.</summary>
     public static bool IsPresent(string content) => Trim(content).StartsWith("---", StringComparison.Ordinal);
@@ -140,40 +148,115 @@ internal static class Frontmatter<T> where T : class, new()
     private static string Trim(string content) => content.TrimStart('\uFEFF').TrimStart('\r', '\n');
 }
 
-/// <summary>MarkdownFiles reads the "*.md" files of a directory. Shared by skills and slash commands.</summary>
+/// <summary>
+/// ToolListConverter reads allowed-tools. Skills in the wild write it as a list,
+/// or as one string separated by commas ("Read, Bash(git:*)") or by spaces, as
+/// the Agent Skills format has it. Separators inside parentheses belong to the
+/// entry: "Bash(npm run test:*)" is one tool.
+/// </summary>
+internal sealed class ToolListConverter : IYamlTypeConverter
+{
+    public bool Accepts(Type type) => type == typeof(List<string>);
+
+    public object? ReadYaml(IParser parser, Type type, ObjectDeserializer rootDeserializer)
+    {
+        if (parser.TryConsume<Scalar>(out var scalar))
+        {
+            // "allowed-tools:" with nothing after it says nothing: null, not none.
+            return scalar.Style == ScalarStyle.Plain && scalar.Value is "" or "~" or "null" ? null : Split(scalar.Value);
+        }
+        parser.Consume<SequenceStart>();
+        var tools = new List<string>();
+        while (!parser.TryConsume<SequenceEnd>(out _))
+        {
+            tools.Add(parser.Consume<Scalar>().Value);
+        }
+        return tools;
+    }
+
+    public void WriteYaml(IEmitter emitter, object? value, Type type, ObjectSerializer serializer) =>
+        throw new NotSupportedException();
+
+    internal static List<string> Split(string text)
+    {
+        var tools = new List<string>();
+        var (start, depth) = (0, 0);
+        for (var i = 0; i <= text.Length; i++)
+        {
+            if (i == text.Length || (depth == 0 && (text[i] == ',' || char.IsWhiteSpace(text[i]))))
+            {
+                if (i > start)
+                {
+                    tools.Add(text[start..i]);
+                }
+                start = i + 1;
+            }
+            else if (text[i] == '(')
+            {
+                depth++;
+            }
+            else if (text[i] == ')' && depth > 0)
+            {
+                depth--;
+            }
+        }
+        return tools;
+    }
+}
+
+/// <summary>
+/// LoadedFiles is what a directory gave: the usable items and, for the files that
+/// had to be left out, the reasons (Go: a slice together with a joined error).
+/// </summary>
+public sealed record LoadedFiles<T>(IReadOnlyList<T> Items, IReadOnlyList<string> Errors);
+
+/// <summary>MarkdownFiles loads the "*.md" files of a directory. Shared by skills and slash commands.</summary>
 internal static class MarkdownFiles
 {
     /// <summary>
-    /// Read returns each file's path and content, in name order. nestedName, when
-    /// given, also reads that file from every direct subdirectory. A missing
-    /// directory gives nothing.
+    /// Load parses each file and returns the results sorted by name. nestedName,
+    /// when given, also loads that file from every direct subdirectory. Each file
+    /// stands alone: one that cannot be read or parsed becomes an error in the
+    /// result. A missing directory gives nothing.
     /// </summary>
-    public static IReadOnlyList<(string Path, string Content)> Read(string kind, string directory, string? nestedName = null)
+    public static LoadedFiles<T> Load<T>(
+        string kind, string directory, Func<string, string, T> parse, Func<T, string> nameOf, string? nestedName = null)
     {
         if (!Directory.Exists(directory))
         {
-            return [];
+            return new([], []);
         }
-        var current = directory;
+        List<string> paths;
         try
         {
             // Not GetFiles("*.md"): its case sensitivity depends on the platform.
-            var paths = Directory.GetFiles(directory).Where(p => Path.GetExtension(p).Equals(".md", StringComparison.OrdinalIgnoreCase));
+            paths = [.. Directory.GetFiles(directory).Where(p => Path.GetExtension(p).Equals(".md", StringComparison.OrdinalIgnoreCase))];
             if (nestedName is not null)
             {
-                paths = paths.Concat(Directory.GetDirectories(directory).Select(d => Path.Combine(d, nestedName)).Where(File.Exists));
+                paths.AddRange(Directory.GetDirectories(directory).Select(d => Path.Combine(d, nestedName)).Where(File.Exists));
             }
-            var files = new List<(string, string)>();
-            foreach (var path in paths.Order(StringComparer.Ordinal))
-            {
-                current = path;
-                files.Add((path, File.ReadAllText(path)));
-            }
-            return files;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            throw new IOException($"read {kind} {current}: {e.Message}", e);
+            return new([], [$"read {kind}s {directory}: {e.Message}"]);
         }
+        var items = new List<T>();
+        var errors = new List<string>();
+        foreach (var path in paths.Order(StringComparer.Ordinal))
+        {
+            try
+            {
+                items.Add(parse(path, File.ReadAllText(path)));
+            }
+            catch (FormatException e)
+            {
+                errors.Add(e.Message); // names the file
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                errors.Add($"read {kind} {path}: {e.Message}");
+            }
+        }
+        return new([.. items.OrderBy(nameOf, StringComparer.Ordinal)], errors);
     }
 }

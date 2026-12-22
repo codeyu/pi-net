@@ -69,3 +69,4 @@
 | 49 | `7868410` | 免费模型 | [0049-free-models.md](0049-free-models.md) |
 | 49.1 | .NET 专属 | 429 要说明原因 | [0049-1-say-why.md](0049-1-say-why.md) |
 | 49.2 | .NET 专属 | 要等太久，就直接说 | [0049-2-long-waits.md](0049-2-long-waits.md) |
+| 50 | `4e41e3f` | 一个坏文件，不该影响其他文件 | [0050-tolerant-skills.md](0050-tolerant-skills.md) |

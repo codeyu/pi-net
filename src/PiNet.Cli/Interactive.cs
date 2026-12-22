@@ -143,6 +143,10 @@ internal static class Interactive
     /// </summary>
     internal static readonly TerminalOptions TerminalOptions = new() { BracketedPaste = true };
 
+    private const int MaxNoticeItems = 5;
+
+    private const int MaxDescription = 80;
+
     /// <summary>
     /// Run opens the terminal and runs the TUI until the user quits. Tuinet
     /// restores the terminal on exit, on an unhandled exception and on signals.
@@ -167,28 +171,39 @@ internal static class Interactive
 
     /// <summary>
     /// LoadSlashCommands builds the slash registry: built-ins, including those that
-    /// work on active, plus the user's templates in directory. A problem is not
-    /// fatal, it becomes a notice shown in the UI (pigo writes to stderr, where
-    /// the full-screen UI covers it).
+    /// work on active, the skills in skills, and the user's templates in commands.
+    /// The skills directory is shared with other tools, so a command the user wrote
+    /// for pinet wins over a skill of the same name (pigo: the skill wins). A
+    /// problem is not fatal, it becomes a notice shown in the UI (pigo writes to
+    /// stderr, where the full-screen UI covers it).
     /// </summary>
-    internal static (SlashRegistry Registry, IReadOnlyList<string> Notices) LoadSlashCommands(string directory, ActiveModel active)
+    internal static (SlashRegistry Registry, IReadOnlyList<string> Notices) LoadSlashCommands(
+        string commands, string skills, ActiveModel active)
     {
         var registry = new SlashRegistry();
         AddSessionCommands(registry, active);
-        try
+        var notices = new List<string>();
+        void Notice(string text, IReadOnlyList<string> items)
         {
-            foreach (var command in SlashCommand.LoadUserDirectory(directory))
+            if (items.Count > 0)
             {
-                registry.AddUser(command);
+                notices.Add(text + string.Concat(items.Take(MaxNoticeItems).Select(i => "\n  " + i))
+                    + (items.Count > MaxNoticeItems ? $"\n  … and {items.Count - MaxNoticeItems} more" : ""));
             }
         }
-        catch (Exception e) when (e is IOException or FormatException)
+
+        var loadedSkills = Skill.LoadDirectory(skills);
+        var loadedCommands = SlashCommand.LoadUserDirectory(commands);
+        foreach (var command in loadedSkills.Items.Select(s => s.ToSlashCommand()).Concat(loadedCommands.Items))
         {
-            return (registry, [$"slash commands not loaded: {e.Message}"]);
+            registry.AddUser(command);
         }
-        return (registry, registry.Shadowed is { Count: > 0 } shadowed
-            ? [$"user commands hidden by built-ins (rename to use): {string.Join(", ", shadowed)}"]
-            : []);
+        Notice("skills not loaded:", loadedSkills.Errors);
+        Notice("commands not loaded:", loadedCommands.Errors);
+        Notice("skills hidden by your own commands:",
+            [.. loadedSkills.Items.Select(s => s.Name).Intersect(loadedCommands.Items.Select(c => c.Name))]);
+        Notice("commands and skills hidden by built-ins (rename to use):", registry.Shadowed);
+        return (registry, notices);
     }
 
     /// <summary>AddSessionCommands adds /model, /models and /help (Go: registerLiveCommands).</summary>
@@ -211,8 +226,16 @@ internal static class Interactive
         registry.AddBuiltin(new SlashCommand("models", "list models to switch to: /models [provider]", SlashCommandSource.Builtin,
             ListPresets, IsAction: true));
         registry.AddBuiltin(new SlashCommand("help", "list the commands", SlashCommandSource.Builtin, _ =>
-            "commands:" + string.Concat(registry.List().Select(c => $"\n/{c.Name}" + (c.Description.Length > 0 ? " — " + c.Description : ""))),
+            "commands:" + string.Concat(registry.List().Select(c => $"\n/{c.Name}" + (c.Description.Length > 0 ? " — " + Brief(c.Description) : ""))),
             IsAction: true));
+    }
+
+    // Brief keeps /help readable: a skill's description is written for a model and
+    // can be a whole paragraph.
+    private static string Brief(string description)
+    {
+        var line = string.Join(' ', description.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        return line.Length <= MaxDescription ? line : line[..MaxDescription] + "…";
     }
 
     // ListPresets is the text of /models: the catalog by provider, each with the

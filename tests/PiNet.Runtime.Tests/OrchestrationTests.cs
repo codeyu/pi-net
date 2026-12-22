@@ -222,8 +222,11 @@ public sealed class OrchestrationTests : IDisposable
         Write("notes.txt", "not a skill");
         Directory.CreateDirectory(Path.Combine(_dir, "empty"));
 
-        Assert.Equal(["alpha", "beta"], Skill.LoadDirectory(_dir).Select(s => s.Name));
-        Assert.Empty(Skill.LoadDirectory(Path.Combine(_dir, "does-not-exist")));
+        Assert.Equal(["alpha", "beta"], Skill.LoadDirectory(_dir).Items.Select(s => s.Name));
+        Assert.Empty(Skill.LoadDirectory(_dir).Errors);
+        var missing = Skill.LoadDirectory(Path.Combine(_dir, "does-not-exist"));
+        Assert.Empty(missing.Items);
+        Assert.Empty(missing.Errors);
     }
 
     [Theory]
@@ -254,7 +257,7 @@ public sealed class OrchestrationTests : IDisposable
     {
         Write("shout.md", "\uFEFF\r\n---\r\ndescription: shouts # a comment\r\nfuture-field: 1\r\n---\r\nyou shout\r\n");
         var child = new FauxProvider(TextTurn("HI"));
-        var tool = Assert.Single(Skill.LoadDirectory(_dir)).ToTool([], tools => NewRunConfig(child, [.. tools]));
+        var tool = Assert.Single(Skill.LoadDirectory(_dir).Items).ToTool([], tools => NewRunConfig(child, [.. tools]));
 
         Assert.Equal(("shout", "shouts"), (tool.Name, tool.Description));
         Assert.Equal("HI", TextOf((await Call(tool)).Content));
@@ -262,12 +265,55 @@ public sealed class OrchestrationTests : IDisposable
     }
 
     [Fact]
-    public void ABadSkillFailsTheLoadAndNamesTheFile()
+    public void ABadSkillIsReportedAndHidesNoOther()
     {
         Write("good.md", "---\ndescription: d\n---\nbody");
         Write("bad.md", "oops");
 
-        Assert.Contains("bad.md", Assert.Throws<FormatException>(() => Skill.LoadDirectory(_dir)).Message);
+        Write("locked.md", "---\ndescription: d\n---\nbody");
+        using var locked = new FileStream(Path.Combine(_dir, "locked.md"), FileMode.Open, FileAccess.Read, FileShare.None);
+
+        var (skills, errors) = Skill.LoadDirectory(_dir);
+
+        Assert.Equal(["good"], skills.Select(s => s.Name));
+        Assert.Equal(2, errors.Count);
+        Assert.Contains("bad.md: missing YAML", errors[0]);
+        Assert.Contains("locked.md", errors[1]);
+    }
+
+    [Theory]
+    [InlineData("allowed-tools: read", "read")]
+    [InlineData("allowed-tools: Bash(foo:*), Read", "Bash(foo:*)|Read")]
+    [InlineData("allowed-tools: Bash(git:*) Read", "Bash(git:*)|Read")] // pigo: one entry
+    [InlineData("allowed-tools: Bash(npm run a, b:*) , Read,", "Bash(npm run a, b:*)|Read")] // pigo: three entries
+    [InlineData("allowed-tools: \"\"", "")]
+    [InlineData("allowed-tools: \"null\"", "null")]
+    [InlineData("allowed-tools:\n  - read\n  - Bash(a b)", "read|Bash(a b)")]
+    [InlineData("allowed-tools:", null)]
+    [InlineData("allowed-tools: null", null)]
+    [InlineData("model: m", null)]
+    public void AllowedToolsMayBeAListOrAString(string frontmatter, string? expected)
+    {
+        var tools = Skill.Parse("x.md", $"---\ndescription: d\n{frontmatter}\n---\nbody").Frontmatter.AllowedTools;
+
+        Assert.Equal(expected, tools is null ? null : string.Join('|', tools));
+    }
+
+    [Theory]
+    [InlineData("allowed-tools: {a: b}")]
+    [InlineData("allowed-tools: [[a]]")]
+    public void AnUnusableToolListIsAnError(string frontmatter) =>
+        Assert.Contains("parse frontmatter", Assert.Throws<FormatException>(
+            () => Skill.Parse("x.md", $"---\ndescription: d\n{frontmatter}\n---\nbody")).Message);
+
+    [Fact]
+    public void ASkillIsAlsoASlashCommand()
+    {
+        var command = Skill.Parse("greet.md", "---\ndescription: say hello\n---\nYou are a friendly greeter.").ToSlashCommand();
+
+        Assert.Equal(("greet", "say hello", false), (command.Name, command.Description, command.IsAction));
+        Assert.Equal("You are a friendly greeter.", command.Run(""));
+        Assert.Equal("You are a friendly greeter.\n\nBob", command.Run("Bob"));
     }
 
     // ---- slash commands, ported from pigo ----
@@ -367,11 +413,11 @@ public sealed class OrchestrationTests : IDisposable
         Write("deploy.md", "Deploy $ARGUMENTS now");
         Write("nested/other.md", "not loaded");
 
-        var commands = SlashCommand.LoadUserDirectory(_dir);
+        var commands = SlashCommand.LoadUserDirectory(_dir).Items;
 
         Assert.Equal(["deploy", "test"], commands.Select(c => c.Name));
         Assert.Equal("Deploy prod now", commands[0].Run("prod"));
-        Assert.Empty(SlashCommand.LoadUserDirectory(Path.Combine(_dir, "missing")));
+        Assert.Empty(SlashCommand.LoadUserDirectory(Path.Combine(_dir, "missing")).Items);
     }
 
     [Fact]

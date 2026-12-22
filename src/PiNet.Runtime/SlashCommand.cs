@@ -68,22 +68,23 @@ public sealed record SlashCommand(
             meta.Name is { Length: > 0 } given ? given : name,
             meta.Description ?? "",
             SlashCommandSource.User,
-            args => template.Contains(Placeholder, StringComparison.Ordinal) ? template.Replace(Placeholder, args, StringComparison.Ordinal)
-                : args.Length == 0 ? template
-                : template + "\n\n" + args);
+            args => Expand(template, args));
     }
+
+    // Expand is shared with skills.
+    internal static string Expand(string template, string args) =>
+        template.Contains(Placeholder, StringComparison.Ordinal) ? template.Replace(Placeholder, args, StringComparison.Ordinal)
+            : args.Length == 0 ? template
+            : template + "\n\n" + args;
 
     /// <summary>
     /// LoadUserDirectory loads every "*.md" file in directory as a command named
-    /// after the file, sorted by name. A missing directory gives none.
+    /// after the file, sorted by name. A missing directory gives none. A file that
+    /// cannot be used is left out and reported (pigo: it hides all the others).
     /// </summary>
-    /// <exception cref="FormatException">A file's frontmatter is malformed.</exception>
-    /// <exception cref="IOException">The directory or a file cannot be read.</exception>
-    public static IReadOnlyList<SlashCommand> LoadUserDirectory(string directory) =>
-        MarkdownFiles.Read("commands", directory)
-            .Select(file => ParseUser(Path.GetFileNameWithoutExtension(file.Path), file.Content))
-            .OrderBy(c => c.Name, StringComparer.Ordinal)
-            .ToList();
+    public static LoadedFiles<SlashCommand> LoadUserDirectory(string directory) =>
+        MarkdownFiles.Load("command", directory,
+            (path, content) => ParseUser(Path.GetFileNameWithoutExtension(path), content), c => c.Name);
 }
 
 /// <summary>

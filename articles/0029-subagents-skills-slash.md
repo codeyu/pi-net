@@ -107,6 +107,8 @@ allowed-tools: [read]
 
 `Skill.LoadDirectory` 支持 `reader.md` 和 `reader/SKILL.md` 两种放法。目录不存在就是没有 skill；某个文件写错了就报错，并指出是哪个文件，否则你会一直奇怪"为什么模型不用我的 skill"。
 
+> 后来改了：写错的文件仍然会报告，但不再影响其他 skill；`pinet` 里也可以用 `/<名字>` 调用 skill。见[第 50 篇](0050-tolerant-skills.md)。
+
 ### 两处和 pigo 不同
 
 - **`reader/SKILL.md` 不写 `name`**：pigo 用文件名，每个都叫 `SKILL`。pi-net 用文件夹名。

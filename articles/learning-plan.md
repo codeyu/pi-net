@@ -161,6 +161,8 @@ pigo 有不少提交只改文档（如 112～135 写电子书，314～329 建网
 | 别名文件 `type X = agentcore.X` | 项目级 `<Using Include="..." />` | 第 31 篇 |
 | 结构体里两个可选的 `func` 字段 | 一个 `Func` 加 `bool`，无效组合写不出来 | 第 47 篇 |
 | `httptest.NewServer` | `TcpListener`（端口 0），检查真正发出的请求 | 第 48 篇 |
+| 返回 `[]T` 和 `errors.Join(errs...)` | `record LoadedFiles<T>(Items, Errors)`，不抛出异常 | 第 50 篇 |
+| `UnmarshalYAML(node)` | YamlDotNet 的 `IYamlTypeConverter` | 第 50 篇 |
 | `glamour`（内部用 `goldmark`） | `Markdig` 解析，`MarkdownView` 显示 | 第 44 篇 |
 | `spinner.Tick` 消息循环 | `IApp.NextDueMs` 加 `Spinner.Frame(…, nowMs, …)` | 第 43 篇 |
 | `bool` 加位置两个字段 | 可空元组 `(int, int)?`，`null` 表示跟随 | 第 42 篇 |
@@ -246,6 +248,7 @@ pigo 有不少提交只改文档（如 112～135 写电子书，314～329 建网
 | 49 | `7868410` 免费模型 | [0049](0049-free-models.md) | [ ] | [ ] | [ ] | [ ] |
 | 49.1 | .NET 专属：429 要说明原因 | [0049-1](0049-1-say-why.md) | [ ] | [ ] | [ ] | [ ] |
 | 49.2 | .NET 专属：要等太久，就直接说 | [0049-2](0049-2-long-waits.md) | [ ] | [ ] | [ ] | [ ] |
+| 50 | `4e41e3f` 一个坏文件，不该影响其他文件 | [0050](0050-tolerant-skills.md) | [ ] | [ ] | [ ] | [ ] |
 
 ### 薄弱点清单
 

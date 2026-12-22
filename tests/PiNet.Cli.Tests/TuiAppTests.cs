@@ -199,8 +199,11 @@ public class TuiAppTests
         using var h = new Harness(new FauxProvider());
         h.Slash.AddUser(SlashCommand.ParseUser("review", "---\ndescription: check a file\n---\nReview $ARGUMENTS"));
 
+        h.Slash.AddUser(SlashCommand.ParseUser("long", $"---\ndescription: >-\n  two\n  {new string('x', 100)}\n---\nbody"));
+
         h.Term.Press("/help\n");
 
+        Assert.Contains($"\n/long — two {new string('x', 76)}…\n", h.Slash.Resolve("/help").Status + "\n");
         Assert.Contains("  /help — list the commands", h.Term.Text);
         Assert.Contains("  /model — show the model, or switch: /model <model-id>", h.Term.Text);
         Assert.Contains("  /review — check a file", h.Term.Text);
