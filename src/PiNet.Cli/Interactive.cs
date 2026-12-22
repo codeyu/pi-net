@@ -161,7 +161,7 @@ internal static class Interactive
     /// <summary>NewApp builds the UI: the resumed conversation, then any startup notices.</summary>
     internal static TuiApp NewApp(InteractiveSetup setup, Action<object> post)
     {
-        var app = new TuiApp(NewRunFn(setup), post, setup.Slash).WithHistory(setup.Session.Context.Messages);
+        var app = new TuiApp(NewRunFn(setup), post, setup.Slash, picker: NewModelPicker(setup.Active)).WithHistory(setup.Session.Context.Messages);
         foreach (var notice in setup.Notices)
         {
             app.State.AddNotice(notice);
@@ -219,16 +219,27 @@ internal static class Interactive
             {
                 return $"model not switched: \"{args}\" is not a model id";
             }
-            active.Switch(args);
-            // Whether the id exists shows only when it is used.
-            return $"model: {active.Model} (provider: {active.ProviderName}) from your next message";
+            return SwitchModel(active, args);
         }, IsAction: true));
-        registry.AddBuiltin(new SlashCommand("models", "list models to switch to: /models [provider]", SlashCommandSource.Builtin,
+        registry.AddBuiltin(new SlashCommand("models", "choose a model; /models <provider> lists one provider's", SlashCommandSource.Builtin,
             ListPresets, IsAction: true));
         registry.AddBuiltin(new SlashCommand("help", "list the commands", SlashCommandSource.Builtin, _ =>
             "commands:" + string.Concat(registry.List().Select(c => $"\n/{c.Name}" + (c.Description.Length > 0 ? " — " + Brief(c.Description) : ""))),
             IsAction: true));
     }
+
+    private static string SwitchModel(ActiveModel active, string model)
+    {
+        active.Switch(model);
+        // Whether the id exists shows only when it is used.
+        return $"model: {active.Model} (provider: {active.ProviderName}) from your next message";
+    }
+
+    /// <summary>NewModelPicker offers the catalog for /models (Go: presetPickerItems and SetModelPicker).</summary>
+    internal static ModelPicker NewModelPicker(ActiveModel active) => new(
+        () => [.. Presets.All.Select(p => new PickerItem(p.Id, $"{p.Provider} · {p.Id} — {p.DisplayName}"))],
+        () => active.Model,
+        model => SwitchModel(active, model));
 
     // Brief keeps /help readable: a skill's description is written for a model and
     // can be a whole paragraph.
