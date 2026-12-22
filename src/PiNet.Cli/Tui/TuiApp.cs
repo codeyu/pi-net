@@ -38,11 +38,9 @@ internal sealed record AgentEventMessage(int RunId, AgentEvent Event);
 internal sealed record RunDoneMessage(int RunId, Exception? Error);
 
 /// <summary>TuiApp is the interactive UI: a transcript above, an input line and a hint below.</summary>
-internal sealed class TuiApp(RunFn run, Action<object> post, SlashRegistry? slash = null) : IApp
+internal sealed class TuiApp(RunFn run, Action<object> post, SlashRegistry? slash = null, TuiTheme? theme = null) : IApp
 {
-    private static readonly Style UserStyle = new(Color.Cyan, default, Attr.Bold);
-    private static readonly Style DimStyle = new(Color.BrightBlack, default, default);
-    private static readonly Style ToolStyle = new(Color.Yellow, default, default);
+    private readonly TuiTheme _theme = theme ?? TuiTheme.Build(ThemeMode.Dark);
 
     // Not readonly: Tuinet's Render takes widget state by ref.
     private TextInputState _input = new("", null);
@@ -173,15 +171,15 @@ internal sealed class TuiApp(RunFn run, Action<object> post, SlashRegistry? slas
 
         var text = TranscriptText(State.Transcript);
         var lines = _paragraph.LineCount(text, transcriptArea.Width, TextWrap.Word);
-        new Paragraph(text, default)
+        new Paragraph(text, _theme.Assistant)
         {
             Wrap = TextWrap.Word,
             Scroll = Math.Max(0, lines - transcriptArea.Height),
         }.Render(transcriptArea, frame, ref _paragraph);
         HighlightPrefixes(frame, transcriptArea);
 
-        frame.SetString(area.X, hintRow, Hint(State), DimStyle, area.Width, default);
-        frame.SetString(area.X, inputRow, "> ", UserStyle, area.Width, default);
+        frame.SetString(area.X, hintRow, Hint(State), _theme.Accent, area.Width, default);
+        frame.SetString(area.X, inputRow, "> ", _theme.User, area.Width, default);
         new TextInput { Focused = true }.Render(new Rect(area.X + 2, inputRow, Math.Max(0, area.Width - 2), 1), frame, ref _input);
     }
 
@@ -241,22 +239,25 @@ internal sealed class TuiApp(RunFn run, Action<object> post, SlashRegistry? slas
 
     // HighlightPrefixes colors the role prefixes after the paragraph is drawn:
     // the text is plain, so color is applied to the cells that start a line.
-    private static void HighlightPrefixes(CellBuffer frame, Rect area)
+    private void HighlightPrefixes(CellBuffer frame, Rect area)
     {
         for (var y = area.Y; y < area.Y + area.Height; y++)
         {
             var row = frame.RowText(y);
-            if (row.StartsWith("you> ", StringComparison.Ordinal))
+            bool Starts(string prefix) => row.StartsWith(prefix, StringComparison.Ordinal);
+            if (Starts("you> "))
             {
-                frame.SetStyle(new Rect(area.X, y, 4, 1), UserStyle);
+                frame.SetStyle(new Rect(area.X, y, 4, 1), _theme.User);
+                continue;
             }
-            else if (row.StartsWith("⚙ ", StringComparison.Ordinal) || row.StartsWith("  ↳ ", StringComparison.Ordinal))
+            Style? style = Starts("⚙ ") ? _theme.ToolCall
+                : Starts("  ↳ ") ? _theme.ToolResult
+                : Starts("· error: ") ? _theme.Error
+                : Starts("· ") ? _theme.System
+                : null;
+            if (style is { } whole)
             {
-                frame.SetStyle(new Rect(area.X, y, area.Width, 1), ToolStyle);
-            }
-            else if (row.StartsWith("· ", StringComparison.Ordinal))
-            {
-                frame.SetStyle(new Rect(area.X, y, area.Width, 1), DimStyle);
+                frame.SetStyle(new Rect(area.X, y, area.Width, 1), whole);
             }
         }
     }

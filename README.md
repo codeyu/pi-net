@@ -69,6 +69,8 @@ dotnet tool uninstall --global PiNet.Cli
 
 输入框支持中文等多字节字符。
 
+不想要颜色时，设置环境变量 `NO_COLOR=1`。
+
 同一个界面里的问题共用一段对话，可以直接追问。对话会自动保存，下次可以接着聊：
 
 ```powershell

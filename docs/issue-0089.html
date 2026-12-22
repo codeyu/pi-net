@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Implementation Notes — pi-net 第 39 篇（对应 pigo #89）</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: #FAF9F6;
+      color: #1a1a1a;
+      padding: 2.5rem 2rem;
+      line-height: 1.7;
+    }
+    .container { max-width: 800px; margin: 0 auto; }
+    h1 { font-size: 1.375rem; font-weight: 700; margin-bottom: 0.25rem; }
+    .meta { color: #8B8680; font-size: 0.8125rem; margin-bottom: 2rem; }
+    h2 {
+      font-size: 1rem;
+      font-weight: 600;
+      margin-top: 2rem;
+      margin-bottom: 0.75rem;
+      padding-bottom: 0.375rem;
+      border-bottom: 1px solid #E8E4DE;
+      display: flex; align-items: center; gap: 0.5rem;
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+    .dot.design { background: #5B8A72; }
+    .dot.deviation { background: #D97757; }
+    .dot.tradeoff { background: #4A6FA5; }
+    .dot.question { background: #D4A843; }
+    .item {
+      background: #FFFFFF;
+      border: 1px solid #E8E4DE;
+      border-radius: 8px;
+      padding: 1rem 1.25rem;
+      margin-bottom: 0.75rem;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.03);
+    }
+    .item h3 { font-size: 0.875rem; font-weight: 600; margin-bottom: 0.375rem; }
+    .item p { font-size: 0.8125rem; color: #4A4540; margin-bottom: 0.375rem; }
+    .label {
+      display: inline-block; font-size: 0.6875rem; font-weight: 500;
+      padding: 0.125rem 0.5rem; border-radius: 4px; margin-right: 0.375rem;
+    }
+    .label-design { background: #F5F8F6; color: #5B8A72; border: 1px solid #5B8A72; }
+    .label-deviation { background: #FFF5F0; color: #D97757; border: 1px solid #D97757; }
+    .label-tradeoff { background: #F0F4F8; color: #4A6FA5; border: 1px solid #4A6FA5; }
+    .label-question { background: #FDF8F0; color: #D4A843; border: 1px solid #D4A843; }
+    .none { color: #B0AAA4; font-style: italic; font-size: 0.8125rem; }
+    code { background: #F0EEE9; padding: 0.05rem 0.3rem; border-radius: 3px; font-size: 0.78rem; }
+    .footer { text-align: center; margin-top: 2.5rem; color: #B0AAA4; font-size: 0.6875rem; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Implementation Notes</h1>
+    <p class="meta">pi-net 第 39 篇 &mdash; 对应 pigo <code>61a85b2</code> / Issue <a href="https://github.com/smallnest/pigo/issues/89">#89</a> TUI 的主题层 &mdash; 2026-12-22</p>
+    <p class="meta">结构仿照 pigo 的 <code>docs/issue#0089.html</code>（MIT, &copy; smallnest），内容是 C# 实现中的决策。</p>
+
+    <h2><span class="dot design"></span> Design Decisions</h2>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> 按用途命名样式</h3>
+      <p><strong>Choice:</strong> <code>TuiTheme</code> 有 7 种样式，与 pigo 相同。颜色只用 16 种基本色，由用户终端的配色方案决定具体效果。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> 错误行单独着色</h3>
+      <p><strong>Choice:</strong> 错误以前和普通状态一样是灰色。现在以 <code>· error:</code> 开头的行使用 <code>Error</code> 样式。</p>
+    </div>
+
+    <h2><span class="dot deviation"></span> Deviations</h2>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 主题直接接入界面</h3>
+      <p><strong>Implemented:</strong> pigo 只建立主题层，之后的提交才使用。pi-net 的界面已有三个写死的颜色，由主题取代。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 回答使用终端默认色</h3>
+      <p><strong>Implemented:</strong> pigo 深色主题用 15 号色，在浅色背景的终端里是白底白字。程序不知道背景颜色，所以两套主题都不设置。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> <code>NO_COLOR</code> 由 Tuinet 处理</h3>
+      <p><strong>Implemented:</strong> 输出时统一去掉颜色，保留加粗，主题里不再判断。空字符串视为没有设置，符合约定；pigo 的代码会把空字符串当作已设置。</p>
+    </div>
+
+    <h2><span class="dot question"></span> Open Questions</h2>
+    <div class="item">
+      <h3><span class="label label-question">Question</span> 浅色主题没有入口</h3>
+      <p>目前总是使用深色主题。pigo 也一直如此，直到 TUI 在 <code>c6211e7</code> 被行式界面取代。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-question">Question</span> 没有在真实终端里目视确认</h3>
+      <p>测试只检查写给终端的样式和代码，实际对比度需要人来看。</p>
+    </div>
+
+    <p class="footer">pi-net implementation notes</p>
+  </div>
+</body>
+</html>

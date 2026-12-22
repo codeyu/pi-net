@@ -159,6 +159,7 @@ pigo 有不少提交只改文档（如 112～135 写电子书，314～329 建网
 | 测试"真的并行" | `Barrier(2)`：不同时到达就等不到 | 第 29 篇 |
 | package（命名空间 + 编译边界） | 项目 / 程序集；命名空间不是边界 | 第 30 篇 |
 | 别名文件 `type X = agentcore.X` | 项目级 `<Using Include="..." />` | 第 31 篇 |
+| `lipgloss.Style` | Tuinet 的 `Style`；`NO_COLOR` 由 Tuinet 在输出时处理 | 第 39 篇 |
 | `spf13/pflag` | 手写解析，用真正的 pflag 做差分测试 | 第 38 篇 |
 | `go list -deps` 检查分层 | 测试读取 `.csproj` 的 `ProjectReference` | 第 36 篇 |
 | `go test ./...` 找到所有包 | `dotnet test` 只跑解决方案里列出的项目 | 第 36 篇 |
@@ -225,6 +226,7 @@ pigo 有不少提交只改文档（如 112～135 写电子书，314～329 建网
 | 36 | `6f5e549` 验证分层 | [0036](0036-layering-tests.md) | [ ] | [ ] | [ ] | [ ] |
 | 37 | `4d90a5b` 默认模型换成 openrouter/free | [0037](0037-default-model.md) | [ ] | [ ] | [ ] | [ ] |
 | 38 | `af597d0` 参数解析改用 pflag 的规则 | [0038](0038-posix-flags.md) | [ ] | [ ] | [ ] | [ ] |
+| 39 | `61a85b2` TUI 的主题层 | [0039](0039-tui-theme.md) | [ ] | [ ] | [ ] | [ ] |
 
 ### 薄弱点清单
 
