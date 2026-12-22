@@ -13,6 +13,7 @@
 | `CHANGELOG.md`、包的说明和标签 | 给 NuGet 页面用 |
 | [docs/releasing.md](../docs/releasing.md) | 发布步骤 |
 | `.github/workflows/ci.yml` | 推送时自动编译和测试，见第 6 节 |
+| `.github/workflows/release.yml` | 推送标签时发布，见第 7 节 |
 
 ## 2. 依赖的许可证会影响你的用户
 
@@ -63,13 +64,29 @@ Linux 上用的是自带运行时的版本，不是 `dotnet tool install`。
 
 测试里的时间上限，要离“正常”和“出错”两边都很远。杀进程的几个测试也这样改了：命令从 `sleep 5` 改成 `sleep 30`，上限从 3 秒改成 9 秒。
 
-## 7. 动手实验
+## 7. 推送标签就发布
+
+`.github/workflows/release.yml` 在推送 `v0.1.0` 这样的标签时运行，分成两个任务：
+
+| 任务 | 做什么 | 权限 |
+|------|--------|------|
+| `pack` | 检查版本和更新日志、测试、打包、安装试运行 | 只能读仓库 |
+| `publish` | 把 `pack` 打好的包推送到 NuGet | 能向 NuGet 证明身份 |
+
+- **没有保存 API key。** NuGet 的 Trusted Publishing 只相信登记过的仓库、工作流和环境，每次发一个 1 小时有效的 key。没有长期的 key，就不会泄漏。
+- **为什么分开？** `dotnet test` 会运行所有依赖的代码。它们在 `pack` 里，拿不到发布的权限。
+- **为什么 `publish` 里的 action 写提交号，而不是 `v1`？** 标签可以被移到别的提交上，提交号不能。
+- **为什么要检查版本？** 发布的版本来自 `.csproj`，不是标签。两者不同时，会发布错误的版本，而且不能撤回。
+
+第一次使用前的设置见 [docs/releasing.md](../docs/releasing.md)。
+
+## 8. 动手实验
 
 1. 运行 `dotnet pack`，把 `.nupkg` 当作 zip 打开，找到 `LICENSE` 和 `tools` 里的 DLL。
 2. 不加 `ContinuousIntegrationBuild=true` 打包，在 `pinet.pdb` 里搜索你的用户名。
 3. 把 JsonSchema.Net 改回 9.7.3 编译，再改成 8.0.5 编译，比较 `bin` 里的文件。做完后删除 `bin` 和 `obj`。
 
-## 8. 自测题
+## 9. 自测题
 
 **Q1.** 为什么库的作者通常不用附上依赖的许可证，工具的作者却要？
 
@@ -95,12 +112,12 @@ Linux 上用的是自带运行时的版本，不是 `dotnet tool install`。
 
 </details>
 
-## 9. 掌握标准
+## 10. 掌握标准
 
 - [ ] 能说出工具包和普通库包的区别
 - [ ] 能解释为什么要在新目录里打包
 - [ ] 完成实验 1、3
 
-## 10. 下一站预告
+## 11. 下一站预告
 
 第 6 组：配置、模型与服务商。
