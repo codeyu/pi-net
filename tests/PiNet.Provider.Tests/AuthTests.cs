@@ -235,6 +235,7 @@ public class AuthTests
     public void EnvironmentVariablesForListsEveryNameThatIsRead()
     {
         Assert.Equal(["OPENROUTER_API_KEY"], CredentialStore.EnvironmentVariablesFor("openrouter"));
+        Assert.Equal(["NVIDIA_API_KEY", "NVIDIA_NIM_API_KEY"], CredentialStore.EnvironmentVariablesFor("nvidia"));
         Assert.Equal(["ANTHROPIC_API_KEY", "CLAUDE_API_KEY"], CredentialStore.EnvironmentVariablesFor("anthropic"));
         // The generic fallback is read as well, for known and unknown providers.
         Assert.Equal(["GOOGLE_API_KEY", "GEMINI_API_KEY"], CredentialStore.EnvironmentVariablesFor("google"));

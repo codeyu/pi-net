@@ -106,6 +106,31 @@ public class ProvidersTests
     }
 
     [Fact]
+    public async Task NvidiaProviderStreamsChatCompletions()
+    {
+        var capture = new CaptureHandler(OpenAIDecoderTests.ToolCallSse);
+        var p = Providers.Nvidia("http://capture.test", null, new HttpClient(capture));
+        Assert.Equal("nvidia", p.Name);
+
+        var stream = await p.StreamCompletionAsync(Request("z-ai/glm-5.3-flash", apiKey: "nvapi-test"), CancellationToken.None);
+        var (kinds, _) = await Drain(stream);
+
+        Assert.Equal(StreamEventKinds.Done, kinds[^1]);
+        Assert.Equal("http://capture.test/chat/completions", capture.Uri!.ToString());
+        Assert.Equal("Bearer nvapi-test", capture.Headers["Authorization"]);
+        Assert.False(capture.Headers.ContainsKey("HTTP-Referer")); // OpenRouter's own
+    }
+
+    [Fact]
+    public async Task NvidiaMissingKeyIsEarlyError()
+    {
+        var e = await Assert.ThrowsAsync<ProviderConfigException>(() =>
+            Providers.Nvidia("", null).StreamCompletionAsync(Request("m"), CancellationToken.None));
+
+        Assert.Equal("nvidia: missing API key", e.Message);
+    }
+
+    [Fact]
     public async Task BedrockProviderStreamsAnthropicWire()
     {
         var capture = new CaptureHandler(AnthropicDecoderTests.ToolUseSse);
@@ -223,6 +248,7 @@ public class ProvidersTests
     [Theory]
     [InlineData("openrouter", "https://openrouter.ai/api/v1/chat/completions")]
     [InlineData("ollama", "http://localhost:11434/v1/chat/completions")]
+    [InlineData("nvidia", "https://integrate.api.nvidia.com/v1/chat/completions")]
     [InlineData("bedrock", "https://bedrock-runtime.us-east-1.amazonaws.com/messages")]
     public async Task EmptyBaseUrlUsesTheDefault(string name, string expected)
     {
@@ -232,6 +258,7 @@ public class ProvidersTests
         {
             "openrouter" => Providers.OpenRouter("", null, client),
             "ollama" => Providers.Ollama(null, null, client),
+            "nvidia" => Providers.Nvidia(null, null, client),
             _ => Providers.Bedrock("", null, client),
         };
 

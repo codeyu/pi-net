@@ -27,7 +27,7 @@ internal sealed class ActiveModel
     {
         _baseUrl = BaseUrl = baseUrl;
         Model = model;
-        (Provider, ProviderName) = CliApp.ResolveProvider(model, baseUrl);
+        (Provider, ProviderName, WireId) = CliApp.ResolveProvider(model, baseUrl);
         _baseUrlProvider = ProviderName;
     }
 
@@ -36,11 +36,15 @@ internal sealed class ActiveModel
     {
         _baseUrl = BaseUrl = "";
         Model = model;
-        (Provider, ProviderName) = (provider, providerName);
+        (Provider, ProviderName, WireId) = (provider, providerName, model);
         _baseUrlProvider = ProviderName;
     }
 
+    /// <summary>The model as the user names it.</summary>
     public string Model { get; private set; }
+
+    /// <summary>The same model as the provider names it: without pinet's "ollama/" or "nvidia/".</summary>
+    public string WireId { get; private set; }
 
     public string ProviderName { get; private set; }
 
@@ -58,7 +62,7 @@ internal sealed class ActiveModel
     {
         BaseUrl = CliApp.ResolveProvider(model, _baseUrl).Name == _baseUrlProvider ? _baseUrl : "";
         Model = model;
-        (Provider, ProviderName) = CliApp.ResolveProvider(model, BaseUrl);
+        (Provider, ProviderName, WireId) = CliApp.ResolveProvider(model, BaseUrl);
     }
 }
 
@@ -187,14 +191,14 @@ internal static class Interactive
             : []);
     }
 
-    /// <summary>AddSessionCommands adds /model and /help (Go: registerLiveCommands).</summary>
+    /// <summary>AddSessionCommands adds /model, /models and /help (Go: registerLiveCommands).</summary>
     internal static void AddSessionCommands(SlashRegistry registry, ActiveModel active)
     {
         registry.AddBuiltin(new SlashCommand("model", "show the model, or switch: /model <model-id>", SlashCommandSource.Builtin, args =>
         {
             if (args.Length == 0)
             {
-                return $"model: {active.Model} (provider: {active.ProviderName})";
+                return $"model: {active.Model} (provider: {active.ProviderName})\n/models lists some to switch to";
             }
             if (args.Any(char.IsWhiteSpace))
             {
@@ -204,9 +208,32 @@ internal static class Interactive
             // Whether the id exists shows only when it is used.
             return $"model: {active.Model} (provider: {active.ProviderName}) from your next message";
         }, IsAction: true));
+        registry.AddBuiltin(new SlashCommand("models", "list models to switch to: /models [provider]", SlashCommandSource.Builtin,
+            ListPresets, IsAction: true));
         registry.AddBuiltin(new SlashCommand("help", "list the commands", SlashCommandSource.Builtin, _ =>
             "commands:" + string.Concat(registry.List().Select(c => $"\n/{c.Name}" + (c.Description.Length > 0 ? " — " + c.Description : ""))),
             IsAction: true));
+    }
+
+    // ListPresets is the text of /models: the catalog by provider, each with the
+    // name of the variable its API key is read from, never the value.
+    internal static string ListPresets(string filter)
+    {
+        var providers = filter.Length == 0
+            ? CliApp.ProviderNames
+            : [.. CliApp.ProviderNames.Where(name => name.Equals(filter, StringComparison.OrdinalIgnoreCase))];
+        if (providers.Length == 0)
+        {
+            return $"no provider \"{filter}\" (there are: {string.Join(", ", CliApp.ProviderNames)})";
+        }
+        var lines = new List<string> { "some models; /model <model-id> switches, other ids work too" };
+        foreach (var name in providers)
+        {
+            var key = name == "ollama" ? "local, no API key" : "API key: " + CredentialStore.EnvironmentVariablesFor(name)[0];
+            lines.Add($"{name} ({key})");
+            lines.AddRange(Presets.All.Where(p => p.Provider == name).Select(p => $"  {p.Id} — {p.DisplayName}"));
+        }
+        return string.Join('\n', lines);
     }
 
     /// <summary>
@@ -230,7 +257,7 @@ internal static class Interactive
             {
                 Loop = new LoopConfig
                 {
-                    Model = model,
+                    Model = setup.Active.WireId,
                     Provider = providerName,
                     Stream = setup.Active.Provider.AsStreamFn(),
                     GetApiKey = setup.Credentials.GetApiKeyAsync,

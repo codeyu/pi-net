@@ -206,6 +206,33 @@ public class TuiAppTests
         Assert.Contains("  /review — check a file", h.Term.Text);
     }
 
+    [Fact]
+    public void ModelsListsTheCatalogByProvider()
+    {
+        using var h = new Harness(new FauxProvider());
+        h.Term.Press("/models ollama\n");
+        Assert.Contains("  ollama (local, no API key)", h.Term.Text);
+        Assert.Contains("ollama/llama3.3 — Llama 3.3", h.Term.Text);
+        Assert.False(h.App.State.Running);
+
+        var all = Interactive.ListPresets("");
+        Assert.All(Presets.All, p => Assert.Contains($"  {p.Id} — {p.DisplayName}", all));
+        var nvidia = Interactive.ListPresets("NVIDIA");
+        Assert.Contains("nvidia (API key: NVIDIA_API_KEY)", nvidia);
+        Assert.DoesNotContain("openrouter", nvidia);
+        Assert.Equal("no provider \"bogus\" (there are: openrouter, nvidia, ollama)", Interactive.ListPresets("bogus"));
+    }
+
+    [Fact]
+    public void SwitchingKeepsTheUsersIdAndTheServersIdApart()
+    {
+        var active = new ActiveModel("openrouter/free", "");
+
+        active.Switch("nvidia/z-ai/glm-5.3-flash");
+
+        Assert.Equal(("nvidia/z-ai/glm-5.3-flash", "z-ai/glm-5.3-flash", "nvidia"), (active.Model, active.WireId, active.ProviderName));
+    }
+
     [Theory]
     [InlineData("ollama/llama3", "http://box:8080/v1", "openrouter/free", "openrouter", "")] // the key must not go to box
     [InlineData("openrouter/free", "https://gateway/v1", "ollama/llama3", "ollama", "")]

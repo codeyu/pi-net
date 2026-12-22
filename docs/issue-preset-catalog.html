@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Implementation Notes — pi-net 第 48 篇（对应 pigo 4b279fe）</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: #FAF9F6;
+      color: #1a1a1a;
+      padding: 2.5rem 2rem;
+      line-height: 1.7;
+    }
+    .container { max-width: 800px; margin: 0 auto; }
+    h1 { font-size: 1.375rem; font-weight: 700; margin-bottom: 0.25rem; }
+    .meta { color: #8B8680; font-size: 0.8125rem; margin-bottom: 2rem; }
+    h2 {
+      font-size: 1rem;
+      font-weight: 600;
+      margin-top: 2rem;
+      margin-bottom: 0.75rem;
+      padding-bottom: 0.375rem;
+      border-bottom: 1px solid #E8E4DE;
+      display: flex; align-items: center; gap: 0.5rem;
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+    .dot.design { background: #5B8A72; }
+    .dot.deviation { background: #D97757; }
+    .dot.tradeoff { background: #4A6FA5; }
+    .dot.question { background: #D4A843; }
+    .item {
+      background: #FFFFFF;
+      border: 1px solid #E8E4DE;
+      border-radius: 8px;
+      padding: 1rem 1.25rem;
+      margin-bottom: 0.75rem;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.03);
+    }
+    .item h3 { font-size: 0.875rem; font-weight: 600; margin-bottom: 0.375rem; }
+    .item p { font-size: 0.8125rem; color: #4A4540; margin-bottom: 0.375rem; }
+    .label {
+      display: inline-block; font-size: 0.6875rem; font-weight: 500;
+      padding: 0.125rem 0.5rem; border-radius: 4px; margin-right: 0.375rem;
+    }
+    .label-design { background: #F5F8F6; color: #5B8A72; border: 1px solid #5B8A72; }
+    .label-deviation { background: #FFF5F0; color: #D97757; border: 1px solid #D97757; }
+    .label-tradeoff { background: #F0F4F8; color: #4A6FA5; border: 1px solid #4A6FA5; }
+    .label-question { background: #FDF8F0; color: #D4A843; border: 1px solid #D4A843; }
+    .none { color: #B0AAA4; font-style: italic; font-size: 0.8125rem; }
+    code { background: #F0EEE9; padding: 0.05rem 0.3rem; border-radius: 3px; font-size: 0.78rem; }
+    .footer { text-align: center; margin-top: 2.5rem; color: #B0AAA4; font-size: 0.6875rem; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Implementation Notes</h1>
+    <p class="meta">pi-net 第 48 篇 &mdash; 对应 pigo <code>4b279fe</code> / PR <a href="https://github.com/smallnest/pigo/pull/104">#104</a> 模型菜单：预设目录和 NVIDIA &mdash; 2026-12-22</p>
+    <p class="meta">pigo 的这个提交没有决策记录；结构仿照它的其他记录（MIT, &copy; smallnest），内容是 C# 实现中的决策。</p>
+
+    <h2><span class="dot design"></span> Design Decisions</h2>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> 目录只用来显示</h3>
+      <p><strong>Choice:</strong> 模型名自己决定 provider。增删目录里的条目，不会改变任何名字的含义。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> <code>Model</code> 和 <code>WireId</code> 分开</h3>
+      <p><strong>Choice:</strong> 前者用来显示和保存，后者用来发送。修复了 <code>ollama/</code> 前缀被发给服务器的 bug（pigo 相同）。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> 优先使用 OpenRouter 的 latest 别名</h3>
+      <p><strong>Choice:</strong> 具体的模型会下线。代价是背后的模型和价格会变。</p>
+    </div>
+
+    <h2><span class="dot deviation"></span> Deviations</h2>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 目录内容重新挑选</h3>
+      <p><strong>Implemented:</strong> pigo 的 18 个云端模型，到 2026 年 12 月有 13 个已经不存在。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> <code>nvidia/x</code> 仍然发给 OpenRouter</h3>
+      <p><strong>Implemented:</strong> 只有 <code>nvidia/作者/模型</code> 使用 NVIDIA。OpenRouter 上有 NVIDIA 制作的模型，pigo 的规则会让它们无法使用。</p>
+    </div>
+
+    <h2><span class="dot question"></span> Open Questions</h2>
+    <div class="item">
+      <h3><span class="label label-question">Question</span> NVIDIA 和 Ollama 没有真实回答过</h3>
+      <p>没有 NVIDIA 密钥，也没有运行中的 Ollama。只验证了地址、请求内容和 401。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-question">Question</span> 用端口 11434 启动后切换到 OpenRouter</h3>
+      <p>这个端口上，没有前缀的名字都算 Ollama 的模型，所以在会话中无法切换到 OpenRouter。需要重新启动。</p>
+    </div>
+
+    <p class="footer">pi-net implementation notes</p>
+  </div>
+</body>
+</html>

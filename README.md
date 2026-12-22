@@ -109,6 +109,7 @@ description: 审查一个文件
 |------|------|
 | `/model` | 显示当前模型 |
 | `/model <模型>` | 从下一条消息开始换用另一个模型，对话保留 |
+| `/models` | 列出一些可以选用的模型；`/models nvidia` 只看一家 |
 | `/help` | 列出所有命令 |
 
 ### 单次执行（headless）
@@ -131,7 +132,7 @@ pinet -p "跑一下测试" --output-format stream-json
 | 参数 | 默认值 | 说明 |
 |------|--------|------|
 | `-p`, `--print <prompt>` | — | 单次执行的 prompt；也可以写成位置参数 |
-| `--model <id>` | `openrouter/free` | 模型 ID；以 `ollama/` 开头时使用本地 Ollama |
+| `--model <id>` | `openrouter/free` | 模型 ID；`ollama/<模型>` 使用本地 Ollama，`nvidia/<作者>/<模型>` 使用 NVIDIA |
 | `--base-url <url>` | 见下表 | OpenAI 兼容接口的地址 |
 | `--output-format <fmt>` | `text` | `text` 或 `stream-json`（仅单次执行） |
 | `--no-tools` | 关 | 不提供任何工具，只聊天 |
@@ -149,7 +150,8 @@ pinet -p "跑一下测试" --output-format stream-json
 | 用法 | 服务商 | 默认地址 | API key 环境变量 |
 |------|--------|----------|------------------|
 | `--model openrouter/free`（默认） | OpenRouter | `https://openrouter.ai/api/v1` | `OPENROUTER_API_KEY` |
-| `--model ollama/llama3` | 本地 Ollama | `http://localhost:11434/v1` | 不需要 |
+| `--model nvidia/z-ai/glm-5.3-flash` | NVIDIA | `https://integrate.api.nvidia.com/v1` | `NVIDIA_API_KEY` |
+| `--model ollama/llama3.3` | 本地 Ollama | `http://localhost:11434/v1` | 不需要 |
 | `--base-url <其他 OpenAI 兼容地址>` | 该地址的服务 | — | `OPENROUTER_API_KEY` |
 
 默认的 `openrouter/free` 不收费，但仍需要 OpenRouter 的 key。使用前请了解：
@@ -165,7 +167,7 @@ $env:OPENROUTER_API_KEY = "<你的 Gemini key>"
 pinet --base-url https://generativelanguage.googleapis.com/v1beta/openai --model gemini-3.5-flash-lite
 ```
 
-> 目前除 Ollama 外的地址都按 OpenRouter 处理，所以 key 统一从 `OPENROUTER_API_KEY` 读取。
+> 除了 `ollama/` 和 `nvidia/<作者>/` 开头的模型，其他地址都按 OpenRouter 处理，所以 key 统一从 `OPENROUTER_API_KEY` 读取。
 
 API key 只从环境变量读取，pinet 自己不会把它写入会话文件或日志：
 

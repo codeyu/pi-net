@@ -161,7 +161,7 @@ internal static class CliApp
             return ExitFailure;
         }
 
-        var (provider, providerName) = ResolveProvider(options.Model, options.BaseUrl);
+        var (provider, providerName, wireId) = ResolveProvider(options.Model, options.BaseUrl);
         var tools = BuiltinTools(cwd, options.NoTools, providerName);
         var agentContext = new AgentContext
         {
@@ -177,7 +177,7 @@ internal static class CliApp
             {
                 Loop = new LoopConfig
                 {
-                    Model = options.Model,
+                    Model = wireId,
                     Provider = providerName,
                     Stream = provider.AsStreamFn(),
                     GetApiKey = credentials.GetApiKeyAsync,
@@ -353,22 +353,40 @@ internal static class CliApp
     };
 
     /// <summary>ProviderNames are the providers ResolveProvider can choose.</summary>
-    internal static readonly string[] ProviderNames = ["openrouter", "ollama"];
+    internal static readonly string[] ProviderNames = ["openrouter", "nvidia", "ollama"];
 
     /// <summary>
-    /// ResolveProvider maps a model id to a built-in provider. A model id
-    /// prefixed with "ollama/" (or a base URL on Ollama's port) uses the local
-    /// Ollama gateway; everything else defaults to OpenRouter, the reference
-    /// OpenAI-compatible layer.
+    /// ResolveProvider maps a model id to the provider that serves it, and to the
+    /// id that provider knows the model by (WireId):
+    /// <list type="number">
+    /// <item>"ollama/NAME" is NAME on the local Ollama gateway;</item>
+    /// <item>"nvidia/ORG/NAME" is ORG/NAME on NVIDIA. With one slash, as in
+    /// "nvidia/nemotron-3-super-120b-a12b", nvidia is the maker of a model on
+    /// OpenRouter (pigo sends these to NVIDIA too);</item>
+    /// <item>any id, when the base URL has Ollama's port, is a model there;</item>
+    /// <item>everything else is on OpenRouter.</item>
+    /// </list>
     /// </summary>
-    internal static (IProvider Provider, string Name) ResolveProvider(string model, string baseUrl)
+    internal static (IProvider Provider, string Name, string WireId) ResolveProvider(string model, string baseUrl)
     {
-        if (model.StartsWith("ollama/", StringComparison.Ordinal) || baseUrl.Contains("11434", StringComparison.Ordinal))
+        const string ollama = "ollama/", nvidia = "nvidia/";
+        if (model.StartsWith(ollama, StringComparison.Ordinal))
         {
-            var id = model.StartsWith("ollama/", StringComparison.Ordinal) ? model["ollama/".Length..] : model;
-            return (Providers.Ollama(baseUrl, [new Model { Provider = "ollama", Id = id }]), "ollama");
+            return Ollama(model[ollama.Length..]);
         }
-        return (Providers.OpenRouter(baseUrl, [new Model { Provider = "openrouter", Id = model }]), "openrouter");
+        if (model.StartsWith(nvidia, StringComparison.Ordinal) && model.IndexOf('/', nvidia.Length) > 0)
+        {
+            var id = model[nvidia.Length..];
+            return (Providers.Nvidia(baseUrl, [new Model { Provider = "nvidia", Id = id }]), "nvidia", id);
+        }
+        if (baseUrl.Contains("11434", StringComparison.Ordinal))
+        {
+            return Ollama(model);
+        }
+        return (Providers.OpenRouter(baseUrl, [new Model { Provider = "openrouter", Id = model }]), "openrouter", model);
+
+        (IProvider, string, string) Ollama(string id) =>
+            (Providers.Ollama(baseUrl, [new Model { Provider = "ollama", Id = id }]), "ollama", id);
     }
 
     /// <summary>

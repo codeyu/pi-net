@@ -134,7 +134,7 @@ public sealed class CliTests : IDisposable
         Assert.Contains("OPENROUTER_API_KEY", bash.HiddenEnvironment);
         Assert.False(setup.Slash.Resolve("/model openrouter/free").Status is null);
         Assert.Equal("openrouter", setup.Active.ProviderName);
-        Assert.All(CliApp.ProviderNames, name => Assert.Contains(name, new[] { "x", "ollama/x" }.Select(m => CliApp.ResolveProvider(m, "").Name)));
+        Assert.All(CliApp.ProviderNames, name => Assert.Contains(name, new[] { "x", "ollama/x", "nvidia/x/y" }.Select(m => CliApp.ResolveProvider(m, "").Name)));
     }
 
     [Fact]
@@ -328,13 +328,86 @@ public sealed class CliTests : IDisposable
     [InlineData("openrouter/free", "", "openrouter", "openrouter/free")] // part of the id, not a prefix to strip like ollama/
     [InlineData("ollama/llama3", "", "ollama", "llama3")]
     [InlineData("llama3", "http://localhost:11434/v1", "ollama", "llama3")]
+    [InlineData("nvidia/z-ai/glm-5.3-flash", "", "nvidia", "z-ai/glm-5.3-flash")]
+    [InlineData("nvidia/nvidia/nemotron-3-ultra-550b-a55b", "", "nvidia", "nvidia/nemotron-3-ultra-550b-a55b")]
+    [InlineData("nvidia/nemotron-3-super-120b-a12b", "", "openrouter", "nvidia/nemotron-3-super-120b-a12b")] // the maker, not the host
+    [InlineData("nvidia/z-ai/glm-5.3-flash", "http://localhost:11434/v1", "nvidia", "z-ai/glm-5.3-flash")]
     public void ResolveProvider(string model, string baseUrl, string expectedName, string expectedId)
     {
-        var (provider, name) = CliApp.ResolveProvider(model, baseUrl);
+        var (provider, name, wireId) = CliApp.ResolveProvider(model, baseUrl);
 
         Assert.Equal(expectedName, name);
         Assert.Equal(expectedName, provider.Name);
         Assert.Equal(expectedId, Assert.Single(provider.Models).Id);
+        Assert.Equal(expectedId, wireId);
+    }
+
+    [Fact]
+    public void EveryPresetResolvesToTheProviderItIsListedUnder()
+    {
+        Assert.All(Presets.All, p => Assert.Equal(p.Provider, CliApp.ResolveProvider(p.Id, "").Name));
+        Assert.Equal(CliApp.ProviderNames, Presets.All.Select(p => p.Provider).Distinct());
+        Assert.Distinct(Presets.All.Select(p => p.Id));
+        Assert.Contains(Presets.All, p => p.Id == Configuration.DefaultModel);
+    }
+
+    [Theory]
+    [InlineData("ollama/llama3", "llama3")]
+    [InlineData("nvidia/z-ai/glm-5.3-flash", "z-ai/glm-5.3-flash")]
+    [InlineData("openrouter/free", "openrouter/free")]
+    public async Task TheServerGetsTheIdItKnows(string model, string expected)
+    {
+        // A real request to a local server: the id has to be right on the wire,
+        // not only in the provider's model list.
+        using var server = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        server.Start();
+        var url = $"http://127.0.0.1:{((System.Net.IPEndPoint)server.LocalEndpoint).Port}/v1";
+        var received = ReceiveOne(server);
+
+        await CliApp.RunAsync(["--no-tools", "--model", model, "--base-url", url, "-p", "hi"],
+            new StringWriter(), new StringWriter(), Directory.GetCurrentDirectory(),
+            new CredentialStore(getEnvironmentVariable: _ => "fake-key"), home: _home);
+
+        Assert.Contains($"\"model\":\"{expected}\"", await received.WaitAsync(TimeSpan.FromSeconds(10)));
+    }
+
+    [Fact]
+    public async Task TheUiSendsTheIdTheServerKnowsToo()
+    {
+        using var server = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        server.Start();
+        var url = $"http://127.0.0.1:{((System.Net.IPEndPoint)server.LocalEndpoint).Port}/v1";
+        var (_, _, _, setup) = await RunTui("--no-tools", "--model", "ollama/llama3", "--base-url", url);
+        var received = ReceiveOne(server);
+
+        var run = Interactive.NewRunFn(setup!)("hi", () => []);
+        await foreach (var _ in run.Stream.Events(CancellationToken.None))
+        {
+            // The run waits for its events to be read.
+        }
+
+        Assert.Contains("\"model\":\"llama3\"", await received.WaitAsync(TimeSpan.FromSeconds(10)));
+        Assert.Equal("ollama/llama3", setup!.Session.Header.Model); // the user's name for it
+    }
+
+    // ReceiveOne answers one request with 400, which is not retried, and returns it.
+    private static async Task<string> ReceiveOne(System.Net.Sockets.TcpListener server)
+    {
+        using var client = await server.AcceptTcpClientAsync();
+        var stream = client.GetStream();
+        var text = "";
+        var buffer = new byte[65536];
+        while (!text.Contains("\"stream_options\"", StringComparison.Ordinal))
+        {
+            var n = await stream.ReadAsync(buffer);
+            if (n == 0)
+            {
+                break;
+            }
+            text += System.Text.Encoding.UTF8.GetString(buffer, 0, n);
+        }
+        await stream.WriteAsync("HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"u8.ToArray());
+        return text;
     }
 
     [Fact]

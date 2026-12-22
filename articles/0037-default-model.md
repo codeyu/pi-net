@@ -92,6 +92,8 @@ openrouter/free   → 发送 openrouter/free
 
 两者看起来是同一种写法，但 `ollama/` 是 pinet 自己规定的前缀，而 `openrouter/` 是模型 ID 的一部分。如果"统一"处理，把它也去掉，请求就会变成不存在的模型 `free`。新增的测试固定了这一点。
 
+> **更正（第 48 篇）**：写这篇时，`ollama/` 前缀只在 provider 的模型列表里去掉了，发出的请求里仍然是 `ollama/llama3`，Ollama 不认识。第 48 篇已修复，现在的行为和上面写的一致。
+
 ## 6. 验证
 
 763 → 764 个测试，全部通过。新增 `ResolveProvider("openrouter/free")`，并更新了两处默认值。

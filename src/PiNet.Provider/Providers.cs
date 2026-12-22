@@ -44,6 +44,9 @@ public static class Providers
     internal const string OpenRouterBaseUrl = "https://openrouter.ai/api/v1";
     internal const string OllamaBaseUrl = "http://localhost:11434/v1";
 
+    // NVIDIA's hosted NIM endpoint speaks the OpenAI Chat Completions format.
+    internal const string NvidiaBaseUrl = "https://integrate.api.nvidia.com/v1";
+
     // A placeholder default; real Bedrock endpoints are region-specific
     // (bedrock-runtime.<region>.amazonaws.com) and supplied at construction.
     internal const string BedrockBaseUrl = "https://bedrock-runtime.us-east-1.amazonaws.com";
@@ -78,6 +81,19 @@ public static class Providers
             string.IsNullOrEmpty(baseUrl) ? OllamaBaseUrl : baseUrl,
             models ?? [],
             requiresAuth: false,
+            extraHeaders: null,
+            client);
+
+    /// <summary>
+    /// Nvidia builds the NVIDIA provider (hosted NIM, OpenAI-compatible, Bearer
+    /// auth). baseUrl defaults to the public endpoint when empty.
+    /// </summary>
+    public static IProvider Nvidia(string? baseUrl, IReadOnlyList<Model>? models, HttpClient? client = null) =>
+        new OpenAICompatDriver(
+            "nvidia",
+            string.IsNullOrEmpty(baseUrl) ? NvidiaBaseUrl : baseUrl,
+            models ?? [],
+            requiresAuth: true,
             extraHeaders: null,
             client);
 
