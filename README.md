@@ -156,7 +156,8 @@ pinet -p "跑一下测试" --output-format stream-json
 
 默认的 `openrouter/free` 不收费，但仍需要 OpenRouter 的 key。使用前请了解：
 
-- **每次请求随机选一个免费模型**，质量会有波动。需要稳定的结果时，用 `--model` 指定，例如 `--model openai/gpt-4o`（收费）。
+- **每次请求随机选一个免费模型**，质量会有波动。想固定用一个，可以指定以 `:free` 结尾的模型，例如 `--model nvidia/nemotron-3-ultra-550b-a55b:free`；去掉 `:free` 就是收费的版本。
+- **免费模型常常繁忙**，会返回 `429`。过一会儿再试，或者用 `/model` 换一个。`/models` 会列出一些。
 - **有次数限制**：每分钟 20 次；累计充值不到 10 美元额度时，每天 50 次。一个任务会请求多次。以 [OpenRouter 的说明](https://openrouter.ai/docs/api/reference/limits)为准。
 - **部分服务商可能用请求内容训练模型**。处理私有代码前，先检查 [OpenRouter 的隐私设置](https://openrouter.ai/settings/privacy)。
 

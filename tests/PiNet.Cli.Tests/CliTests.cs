@@ -351,6 +351,17 @@ public sealed class CliTests : IDisposable
         Assert.Contains(Presets.All, p => p.Id == Configuration.DefaultModel);
     }
 
+    [Fact]
+    public void FreePresetsAndOnlyThoseSayFree()
+    {
+        // A paid model that says "free" costs the user money: one missing ":free" is enough.
+        static bool IsFree(PresetModel p) => p.Id == "openrouter/free" || p.Id.EndsWith(":free", StringComparison.Ordinal);
+
+        Assert.All(Presets.All, p => Assert.Equal(IsFree(p), p.DisplayName.Contains("free", StringComparison.OrdinalIgnoreCase)));
+        Assert.True(Presets.All.Count(IsFree) > 1);
+        Assert.All(Presets.All.Where(IsFree), p => Assert.Equal("openrouter", p.Provider));
+    }
+
     [Theory]
     [InlineData("ollama/llama3", "llama3")]
     [InlineData("nvidia/z-ai/glm-5.3-flash", "z-ai/glm-5.3-flash")]

@@ -66,3 +66,4 @@
 | 46 | `c2960ff` | 验收：TUI 需求文档 | [0046-tui-acceptance.md](0046-tui-acceptance.md) |
 | 47 | `6c9cde9` | 换一个模型继续聊：动作命令 | [0047-action-commands.md](0047-action-commands.md) |
 | 48 | `4b279fe` | 模型菜单：预设目录和 NVIDIA | [0048-model-catalog.md](0048-model-catalog.md) |
+| 49 | `7868410` | 免费模型 | [0049-free-models.md](0049-free-models.md) |

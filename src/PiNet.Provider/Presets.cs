@@ -19,7 +19,14 @@ public static class Presets
     /// <summary>All entries, grouped by provider in display order.</summary>
     public static IReadOnlyList<PresetModel> All { get; } =
     [
-        new("openrouter", "openrouter/free", "a free model picked by OpenRouter (default)"),
+        // Free: no charge, but a daily limit, and often busy (429). Listed only
+        // after a try with pinet: some free models answer with garbage, and
+        // some can only call tools, never answer.
+        new("openrouter", "openrouter/free", "free, a model picked by OpenRouter (default)"),
+        new("openrouter", "~z-ai/glm-latest:free", "free, GLM"),
+        new("openrouter", "nvidia/nemotron-3-ultra-550b-a55b:free", "free, Nemotron 3 Ultra"),
+        new("openrouter", "nvidia/nemotron-3.5-lightning:free", "free, Nemotron 3.5 Lightning"),
+
         new("openrouter", "~anthropic/claude-opus-latest", "Claude Opus"),
         new("openrouter", "~anthropic/claude-sonnet-latest", "Claude Sonnet"),
         new("openrouter", "~anthropic/claude-haiku-latest", "Claude Haiku"),
@@ -34,6 +41,7 @@ public static class Presets
         new("openrouter", "mistralai/mistral-large-4-0", "Mistral Large 4"),
 
         new("nvidia", "nvidia/nvidia/nemotron-3-ultra-550b-a55b", "Nemotron 3 Ultra"),
+        new("nvidia", "nvidia/nvidia/nemotron-3.5-lightning-30b-a3b", "Nemotron 3.5 Lightning"),
         new("nvidia", "nvidia/moonshotai/kimi-k3.1-pro", "Kimi K3.1 Pro"),
         new("nvidia", "nvidia/z-ai/glm-5.3-flash", "GLM 5.3 Flash"),
         new("nvidia", "nvidia/qwen/qwen4-35b-a3b", "Qwen4 35B"),
