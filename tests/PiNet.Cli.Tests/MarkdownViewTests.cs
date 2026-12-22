@@ -57,7 +57,7 @@ public class MarkdownViewTests
             .WithHistory([new UserMessage([new TextContent("# not a **heading**")]), new AssistantMessage([new TextContent("# heading")])]);
         using var term = new TestTerminal(app, 40, 8, Interactive.TerminalOptions);
 
-        Assert.Equal(["you> # not a **heading**", "heading"], term.Text.Split('\n').Take(2).Select(r => r.TrimEnd()));
+        Assert.Equal(["you> # not a **heading**", "● heading"], term.Text.Split('\n').Take(2).Select(r => r.TrimEnd()));
     }
 
     // --- pi-net -------------------------------------------------------------

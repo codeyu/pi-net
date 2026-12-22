@@ -4,7 +4,7 @@
 // Colors are the 16 ANSI ones, which the user's terminal maps to its own scheme.
 // NO_COLOR is not handled here as it is in pigo: Tuinet honors it for the whole
 // screen when it writes (ColorMode.None). Meaning must therefore never rest on
-// color alone; the role prefixes ("you>", "⚙", "↳", "·") carry it.
+// color alone; the role prefixes ("you>", "●", "⚙", "↳", "·") carry it.
 
 using Tuinet;
 
@@ -26,7 +26,7 @@ internal enum ThemeMode
 /// <param name="ToolCall">A tool-call line.</param>
 /// <param name="ToolResult">A tool-result line.</param>
 /// <param name="System">Local status lines, such as an interrupt.</param>
-/// <param name="Accent">Hints and the running status.</param>
+/// <param name="Accent">Hints, the running status, headings and a reply's marker.</param>
 /// <param name="Error">Error lines.</param>
 /// <param name="Code">Code in a reply.</param>
 internal sealed record TuiTheme(

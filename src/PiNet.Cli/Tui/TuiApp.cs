@@ -230,51 +230,51 @@ internal sealed class TuiApp(RunFn run, Action<object> post, SlashRegistry? slas
         : state.CtrlCArmed ? "press Ctrl+C again to quit"
         : "Enter to send · Ctrl+C twice to quit";
 
-    // Layout turns one entry into rows. The style comes from the entry's kind,
-    // not from what a line looks like, so a reply that lists its points with "·"
-    // is not mistaken for a status line, and wrapped lines keep their color. Only
-    // replies are Markdown: "# " typed by the user is no heading.
+    // Layout turns one entry into rows: its role's marker, then the text, with
+    // every further row indented to match. The indentation and the style come from
+    // the entry's kind, not from what a line looks like, so a line in a reply that
+    // begins with "you>" or "·" cannot pass for another role's.
     private List<Span[]> Layout(TranscriptEntry entry, int width)
     {
-        if (entry.Kind == EntryKind.Assistant)
-        {
-            return MarkdownView.Render(entry.Text, width, _theme);
-        }
+        var prefix = RolePrefix(entry.Kind);
         var style = entry.Kind switch
         {
+            EntryKind.User => _theme.User,
+            EntryKind.Assistant => _theme.Accent,
             EntryKind.ToolCall => _theme.ToolCall,
             EntryKind.ToolResult => _theme.ToolResult,
-            EntryKind.System => entry.Text.StartsWith("error: ", StringComparison.Ordinal) ? _theme.Error : _theme.System,
-            _ => Style.Default,
+            _ => entry.Text.StartsWith("error: ", StringComparison.Ordinal) ? _theme.Error : _theme.System,
         };
-        var text = RenderEntry(entry, width);
-        return MarkdownView.Wrap(entry.Kind == EntryKind.User
-            ? [new Span(UserPrefix, _theme.User), new Span(text[UserPrefix.Length..], style)]
-            : [new Span(text, style)], width);
+        var inner = MarkdownView.Inner(width, prefix.Length);
+        var rows = entry.Kind switch
+        {
+            // Only replies are Markdown: "# " typed by the user is no heading.
+            EntryKind.Assistant => MarkdownView.Render(entry.Text, inner, _theme),
+            EntryKind.User => MarkdownView.Wrap([new Span(entry.Text, Style.Default)], inner),
+            EntryKind.ToolResult => [[new Span(Gist(entry.Text, inner), style)]],
+            _ => MarkdownView.Wrap([new Span(entry.Text, style)], inner),
+        };
+        return MarkdownView.Indent(rows, new Span(prefix, style), new Span(new string(' ', prefix.Length), default), width);
     }
 
-    private const string UserPrefix = "you>";
-    private const string ResultPrefix = "  ↳ ";
-
     /// <summary>
-    /// RenderEntry formats one entry with a role prefix (Go: renderEntry). A tool
-    /// result is a one-line gist, cut to width when that is known (above zero).
+    /// RolePrefix is the marker of an entry's role (Go: rolePrefix). It is what
+    /// tells the roles apart without color, so each is different.
     /// </summary>
-    internal static string RenderEntry(TranscriptEntry entry, int width = 0) => entry.Kind switch
+    internal static string RolePrefix(EntryKind kind) => kind switch
     {
-        EntryKind.User => UserPrefix + " " + entry.Text,
-        EntryKind.ToolCall => "⚙ " + entry.Text,
-        EntryKind.ToolResult => ResultPrefix + Gist(entry.Text, width),
-        EntryKind.System => "· " + entry.Text,
-        _ => entry.Text,
+        EntryKind.User => "you> ",
+        EntryKind.Assistant => "● ",
+        EntryKind.ToolCall => "⚙ ",
+        EntryKind.ToolResult => "  ↳ ",
+        EntryKind.System => "· ",
+        _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null),
     };
 
     /// <summary>FirstLine returns a tool result's first line: results can be long, the transcript shows a gist.</summary>
     internal static string FirstLine(string text) => text.IndexOf('\n') is var i and >= 0 ? text[..i] : text;
 
-    private static string Gist(string text, int width)
-    {
-        var line = TextLayout.ExpandTabs(FirstLine(text).TrimEnd('\r'));
-        return width > 0 ? TextLayout.Truncate(line, width - TextLayout.Width(ResultPrefix)) : line;
-    }
+    // Gist is a tool result on one line.
+    private static string Gist(string text, int width) =>
+        TextLayout.Truncate(TextLayout.ExpandTabs(FirstLine(text).TrimEnd('\r')), width);
 }

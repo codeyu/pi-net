@@ -142,14 +142,20 @@ internal sealed class MarkdownView
         return rows;
     }
 
-    // Inner is the room left inside an indentation, or all of it when that would
-    // leave too little; Indent then puts the marker on a row of its own.
-    private static int Inner(int width, int indent) => width - indent >= MinInner ? width - indent : width;
-
     private List<Span[]> Indent(List<Span[]> rows, string first, string rest, int width) =>
-        Inner(width, first.Length) == width
-            ? first.Trim().Length > 0 ? [[new Span(first.TrimEnd(), _theme.ToolResult)], .. rows] : rows
-            : [.. rows.Select((row, i) => (Span[])[new Span(i == 0 ? first : rest, _theme.ToolResult), .. row])];
+        Indent(rows, new Span(first, _theme.ToolResult), new Span(rest, _theme.ToolResult), width);
+
+    /// <summary>
+    /// Inner is the room left inside an indentation, or all of it when that would
+    /// leave too little; Indent then puts the marker on a row of its own.
+    /// </summary>
+    public static int Inner(int width, int indent) => width - indent >= MinInner ? width - indent : width;
+
+    /// <summary>Indent puts first before the first of rows, which are Inner wide, and rest before the others.</summary>
+    public static List<Span[]> Indent(List<Span[]> rows, Span first, Span rest, int width) =>
+        Inner(width, first.Text.Length) == width
+            ? first.Text.Trim().Length > 0 ? [[first with { Text = first.Text.Trim() }], .. rows] : rows
+            : [.. rows.Select((row, i) => (Span[])[i == 0 ? first : rest, .. row])];
 
     // --- tables -------------------------------------------------------------
 

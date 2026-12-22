@@ -423,15 +423,6 @@ public class TuiAppTests
     }
 
     [Fact]
-    public void RenderEntryPrefixesEachRole()
-    {
-        Assert.Equal("you> hi", TuiApp.RenderEntry(new TranscriptEntry(EntryKind.User, "hi")));
-        Assert.Equal("⚙ read", TuiApp.RenderEntry(new TranscriptEntry(EntryKind.ToolCall, "read")));
-        Assert.Equal("  ↳ first", TuiApp.RenderEntry(new TranscriptEntry(EntryKind.ToolResult, "first\nsecond")));
-        Assert.Equal("· note", TuiApp.RenderEntry(new TranscriptEntry(EntryKind.System, "note")));
-    }
-
-    [Fact]
     public async Task ProviderConfigFailureAppearsInTranscript()
     {
         // Real provider early-failure path: missing API key turns into a

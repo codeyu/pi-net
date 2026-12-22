@@ -35,7 +35,8 @@ public class TuiScrollTests
             Term?.Render();
         }
 
-        public string[] Rows => [.. Term.Text.Split('\n').Take(Term.Screen.Height - 2).Select(r => r.TrimEnd())];
+        // Without the marker or indentation of a reply (TuiRoleTests cover those).
+        public string[] Rows => [.. Term.Text.Split('\n').Take(Term.Screen.Height - 2).Select(r => r.TrimStart('●', ' ').TrimEnd())];
 
         public string First => Rows[0];
 

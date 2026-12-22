@@ -92,7 +92,7 @@ public class TextLayoutTests
     {
         using var term = Screen(20, new ToolResultMessage("1", "read", [new TextContent("1:\t" + new string('中', 40) + "\r\nmore")]), Reply("done"));
 
-        Assert.Equal(["  ↳ 1:    中中中中…", "done", ""], Rows(term)[..3]);
+        Assert.Equal(["  ↳ 1:    中中中中…", "● done", ""], Rows(term)[..3]);
     }
 
     [Fact]
@@ -100,7 +100,7 @@ public class TextLayoutTests
     {
         using var term = Screen(40, Reply("```\nif x {\n\treturn\n}\n```"));
 
-        Assert.Equal(["  if x {", "      return", "  }"], Rows(term)[..3]);
+        Assert.Equal(["●   if x {", "        return", "    }"], Rows(term)[..3]);
     }
 
     [Fact]
