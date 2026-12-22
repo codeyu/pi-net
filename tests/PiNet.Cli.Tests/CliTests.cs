@@ -161,8 +161,12 @@ public sealed class CliTests : IDisposable
     [InlineData(new[] { "-p=hello" }, "hello")]
     [InlineData(new[] { "--print=a=b" }, "a=b")]
     [InlineData(new[] { "read", "the", "README" }, "read the README")]
-    [InlineData(new[] { "--no-tools", "summarize", "-p" }, "summarize -p")] // parsing stops at the first positional
+    [InlineData(new[] { "-phello" }, "hello")]
+    [InlineData(new[] { "-p", "-x" }, "-x")] // the next argument is the value, whatever it looks like
+    [InlineData(new[] { "-p=" }, "=")]       // pflag's own corner case
+    [InlineData(new[] { "-", "a" }, "- a")]
     [InlineData(new[] { "--", "-p", "x" }, "-p x")]
+    [InlineData(new[] { "fix", "--no-tools", "it", "--", "--model" }, "fix it --model")] // flags may follow the prompt
     public void PromptFromFlagsOrPositionalArgs(string[] args, string expected)
     {
         Assert.True(CliApp.TryParse(args, out var options, out _));
@@ -176,20 +180,53 @@ public sealed class CliTests : IDisposable
         Assert.True(CliApp.TryParse(["-p", "x"], out var defaults, out _));
         Assert.Equal(("openrouter/free", "", "text", false), (defaults.Model, defaults.BaseUrl, defaults.OutputFormat, defaults.NoTools));
 
-        Assert.True(CliApp.TryParse(["--model", "ollama/llama3", "-base-url=http://h:11434/v1", "--output-format", "stream-json", "--no-tools", "-p", "x"], out var set, out _));
+        Assert.True(CliApp.TryParse(["--model", "ollama/llama3", "--base-url=http://h:11434/v1", "--output-format", "stream-json", "--no-tools", "-p", "x"], out var set, out _));
         Assert.Equal(("ollama/llama3", "http://h:11434/v1", "stream-json", true), (set.Model, set.BaseUrl, set.OutputFormat, set.NoTools));
     }
 
     [Theory]
-    [InlineData(new[] { "--bogus" }, "flag provided but not defined: -bogus")]
-    [InlineData(new[] { "--model" }, "flag needs an argument: -model")]
-    [InlineData(new[] { "--no-tools=maybe", "x" }, "invalid boolean value \"maybe\" for -no-tools")]
+    [InlineData(new[] { "--bogus" }, "unknown flag: --bogus")]
+    [InlineData(new[] { "--p", "x" }, "unknown flag: --p")]
+    [InlineData(new[] { "-model", "x" }, "unknown shorthand flag: 'm' in -model")] // one dash was enough before article 38
+    [InlineData(new[] { "-print", "x" }, "write --print or -p")]                   // pflag would run the prompt "rint"
+    [InlineData(new[] { "-print=x" }, "write --print or -p")]
+    [InlineData(new[] { "---model", "x" }, "bad flag syntax: ---model")]
+    [InlineData(new[] { "--model" }, "flag needs an argument: --model")]
+    [InlineData(new[] { "-p" }, "flag needs an argument: 'p' in -p")]
+    [InlineData(new[] { "--no-tools=maybe", "x" }, "invalid argument \"maybe\" for \"--no-tools\" flag")]
     public async Task BadFlagsAreUsageErrors(string[] args, string message)
     {
         var (code, _, stderr) = await Run(args);
 
         Assert.Equal(CliApp.ExitUsage, code);
         Assert.Contains(message, stderr);
+    }
+
+    [Theory]
+    [InlineData("--help")]
+    [InlineData("-h")]
+    [InlineData("--no-tools", "hi", "--help", "--bogus")]
+    public async Task HelpListsEveryFlagAndSucceeds(params string[] args)
+    {
+        var (code, stdout, stderr) = await Run(args);
+
+        Assert.Equal((CliApp.ExitOk, ""), (code, stderr));
+        foreach (var flag in new[] { "print", "model", "base-url", "output-format", "no-tools", "list-sessions", "resume", "continue", "help" })
+        {
+            Assert.Contains($"--{flag} ", stdout);
+        }
+        Assert.Contains("(default \"openrouter/free\")", stdout);
+    }
+
+    [Theory]
+    [InlineData("--no-tools", true)]
+    [InlineData("--no-tools=T", true)]
+    [InlineData("--no-tools=0", false)]
+    public void BooleanFlagsTakeAValueOnlyAfterEquals(string flag, bool expected)
+    {
+        Assert.True(CliApp.TryParse([flag, "false"], out var options, out _));
+
+        Assert.Equal((expected, "false"), (options.NoTools, options.Prompt));
     }
 
     [Fact]

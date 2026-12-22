@@ -159,6 +159,7 @@ pigo 有不少提交只改文档（如 112～135 写电子书，314～329 建网
 | 测试"真的并行" | `Barrier(2)`：不同时到达就等不到 | 第 29 篇 |
 | package（命名空间 + 编译边界） | 项目 / 程序集；命名空间不是边界 | 第 30 篇 |
 | 别名文件 `type X = agentcore.X` | 项目级 `<Using Include="..." />` | 第 31 篇 |
+| `spf13/pflag` | 手写解析，用真正的 pflag 做差分测试 | 第 38 篇 |
 | `go list -deps` 检查分层 | 测试读取 `.csproj` 的 `ProjectReference` | 第 36 篇 |
 | `go test ./...` 找到所有包 | `dotnet test` 只跑解决方案里列出的项目 | 第 36 篇 |
 | 每个文件必须 import 用到的包 | 项目引用默认传递；`DisableTransitiveProjectReferences` 可关闭 | 第 35 篇 |
@@ -223,6 +224,7 @@ pigo 有不少提交只改文档（如 112～135 写电子书，314～329 建网
 | 35 | `db5b978` 删除 PiNet.Agent | [0035](0035-delete-agent-project.md) | [ ] | [ ] | [ ] | [ ] |
 | 36 | `6f5e549` 验证分层 | [0036](0036-layering-tests.md) | [ ] | [ ] | [ ] | [ ] |
 | 37 | `4d90a5b` 默认模型换成 openrouter/free | [0037](0037-default-model.md) | [ ] | [ ] | [ ] | [ ] |
+| 38 | `af597d0` 参数解析改用 pflag 的规则 | [0038](0038-posix-flags.md) | [ ] | [ ] | [ ] | [ ] |
 
 ### 薄弱点清单
 

@@ -127,8 +127,9 @@ pinet -p "跑一下测试" --output-format stream-json
 | `--list-sessions` | — | 列出保存的会话，然后退出 |
 | `--resume <id>` | — | 在交互界面里恢复指定的会话 |
 | `--continue` | — | 在交互界面里恢复最近的会话 |
+| `-h`, `--help` | — | 显示帮助，然后退出 |
 
-参数写法与 Go 的 `flag` 包一致：`-model` 和 `--model` 等价，值可以写成 `--model x` 或 `--model=x`。
+长参数用两个横线，值可以写成 `--model x` 或 `--model=x`；`-p` 是 `--print` 的短写。参数写在 prompt 前后都可以。prompt 里有 `--` 开头的词时，请加引号，或者在前面写一个单独的 `--`。
 
 退出码：`0` 成功，`1` 运行失败（如缺少 API key、模型返回错误），`2` 参数错误。
 

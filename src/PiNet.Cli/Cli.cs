@@ -21,6 +21,7 @@ internal sealed record CliOptions
     public bool ListSessions { get; init; }
     public string Resume { get; init; } = "";
     public bool Continue { get; init; }
+    public bool Help { get; init; }
 }
 
 /// <summary>CliApp runs the pinet command.</summary>
@@ -29,6 +30,23 @@ internal static class CliApp
     internal const int ExitOk = 0;
     internal const int ExitFailure = 1;
     internal const int ExitUsage = 2;
+
+    internal const string Usage = $"""
+        Usage: pinet [flags] [prompt]
+
+        Without a prompt, pinet starts the interactive TUI.
+
+        Flags:
+              --base-url string        OpenAI-compatible endpoint to use instead of the provider's own
+              --continue               resume the most recent interactive session
+          -h, --help                   show this help and exit
+              --list-sessions          list stored interactive sessions and exit
+              --model string           model id to run against (default "{Configuration.DefaultModel}")
+              --no-tools               disable the built-in file/shell tools
+              --output-format string   output format: text | stream-json (default "text")
+          -p, --print string           prompt to run in headless print mode
+              --resume string          resume the interactive session with this id
+        """;
 
     /// <summary>
     /// RunAsync runs the command and returns the process exit code. The API key
@@ -41,7 +59,13 @@ internal static class CliApp
         if (!TryParse(args, out var options, out var usageError))
         {
             await stderr.WriteLineAsync("pinet: " + usageError);
+            await stderr.WriteLineAsync("Run 'pinet --help' for usage.");
             return ExitUsage;
+        }
+        if (options.Help)
+        {
+            await stdout.WriteLineAsync(Usage);
+            return ExitOk;
         }
         home ??= HomeDirectory(Environment.GetEnvironmentVariable);
         var sessionDir = Path.Combine(home, "sessions");
@@ -206,42 +230,78 @@ internal static class CliApp
         SystemPrompt.Build(new PromptConfig { WorkingDir = cwd, Root = cwd });
 
     /// <summary>
-    /// TryParse reads the flags with Go's flag-package rules: -name and --name
-    /// are the same flag, values come as "-name value" or "-name=value", boolean
-    /// flags take no value, parsing stops at the first non-flag argument or at
-    /// "--", and the remaining arguments are joined into the prompt when -p is
-    /// not given.
+    /// TryParse reads the flags with the rules of Go's spf13/pflag (POSIX/GNU
+    /// style, article 38): long flags take two dashes, as "--name value" or
+    /// "--name=value"; -p is short for --print and may touch its value, as in
+    /// "-phi"; boolean flags take a value only after "="; flags may come before
+    /// or after the prompt, and everything after "--" is prompt. The arguments
+    /// that are not flags are joined into the prompt when -p is not given.
     /// </summary>
     internal static bool TryParse(string[] args, out CliOptions options, out string error)
     {
         options = new CliOptions();
         error = "";
-        var i = 0;
-        for (; i < args.Length; i++)
+        var positional = new List<string>();
+        for (var i = 0; i < args.Length; i++)
         {
             var arg = args[i];
             if (arg == "--")
             {
-                i++;
+                positional.AddRange(args[(i + 1)..]);
                 break;
             }
             if (arg.Length < 2 || arg[0] != '-')
             {
-                break; // first positional argument
+                positional.Add(arg);
+                continue;
             }
-            var name = arg.TrimStart('-');
-            string? value = null;
-            if (name.IndexOf('=') is var eq and >= 0)
+
+            string name;
+            string? value;
+            string label; // how an error names the flag
+            if (arg.StartsWith("--", StringComparison.Ordinal))
             {
-                value = name[(eq + 1)..];
-                name = name[..eq];
+                var eq = arg.IndexOf('=');
+                name = eq < 0 ? arg[2..] : arg[2..eq];
+                value = eq < 0 ? null : arg[(eq + 1)..];
+                label = "--" + name;
+                if (name.Length == 0 || name[0] == '-')
+                {
+                    error = "bad flag syntax: " + arg;
+                    return false;
+                }
+            }
+            else if (arg == "-print" || arg.StartsWith("-print=", StringComparison.Ordinal))
+            {
+                // By the rules this is -p with the value "rint". It is also how
+                // --print could be written before article 38, and running a
+                // wrong prompt without a word is worse than an error.
+                error = "-print is not a flag: write --print or -p";
+                return false;
+            }
+            else if (arg[1] is 'p' or 'h')
+            {
+                name = arg[1] == 'p' ? "print" : "help";
+                // "-p=x" is x, but "-p=" is the value "=", as in pflag.
+                value = arg.Length == 2 ? null : arg.Length > 3 && arg[2] == '=' ? arg[3..] : arg[2..];
+                label = $"'{arg[1]}' in {arg}";
+            }
+            else
+            {
+                error = $"unknown shorthand flag: '{arg[1]}' in {arg}";
+                return false;
+            }
+
+            if (name == "help")
+            {
+                options = options with { Help = true };
+                return true; // nothing after it matters
             }
             if (name is "no-tools" or "list-sessions" or "continue")
             {
-                var on = true;
-                if (value is not null && !bool.TryParse(value, out on))
+                if (ParseBool(value ?? "true") is not { } on)
                 {
-                    error = $"invalid boolean value \"{value}\" for -{name}";
+                    error = $"invalid argument \"{value}\" for \"{label}\" flag: not a boolean";
                     return false;
                 }
                 options = name switch
@@ -252,23 +312,23 @@ internal static class CliApp
                 };
                 continue;
             }
-            if (name is not ("p" or "print" or "model" or "base-url" or "output-format" or "resume"))
+            if (name is not ("print" or "model" or "base-url" or "output-format" or "resume"))
             {
-                error = $"flag provided but not defined: -{name}";
+                error = "unknown flag: " + label;
                 return false;
             }
             if (value is null)
             {
                 if (i + 1 >= args.Length)
                 {
-                    error = $"flag needs an argument: -{name}";
+                    error = "flag needs an argument: " + label;
                     return false;
                 }
                 value = args[++i];
             }
             options = name switch
             {
-                "p" or "print" => options with { Prompt = value },
+                "print" => options with { Prompt = value },
                 "model" => options with { Model = value },
                 "base-url" => options with { BaseUrl = value },
                 "resume" => options with { Resume = value },
@@ -278,10 +338,18 @@ internal static class CliApp
         // A prompt may also be supplied as positional args.
         if (options.Prompt.Length == 0)
         {
-            options = options with { Prompt = string.Join(" ", args[i..]).Trim() };
+            options = options with { Prompt = string.Join(" ", positional).Trim() };
         }
         return true;
     }
+
+    // ParseBool accepts what Go's strconv.ParseBool does.
+    private static bool? ParseBool(string text) => text switch
+    {
+        "1" or "t" or "T" or "true" or "TRUE" or "True" => true,
+        "0" or "f" or "F" or "false" or "FALSE" or "False" => false,
+        _ => null,
+    };
 
     /// <summary>
     /// ResolveProvider maps a model id to a built-in provider. A model id
