@@ -59,3 +59,4 @@
 | 39 | `61a85b2` | TUI 的主题层 | [0039-tui-theme.md](0039-tui-theme.md) |
 | 40 | `313a710` | 中文输入和行内编辑 | [0040-text-input.md](0040-text-input.md) |
 | 41 | `ee52264` | 按宽度排版 | [0041-text-layout.md](0041-text-layout.md) |
+| 42 | `efc2dad` | 滚动查看历史 | [0042-transcript-scroll.md](0042-transcript-scroll.md) |

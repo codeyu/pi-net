@@ -45,6 +45,10 @@ internal sealed class TuiApp(RunFn run, Action<object> post, SlashRegistry? slas
     // Not readonly: Tuinet's Render takes widget state by ref.
     private TextInputState _input = new("", null);
     private CancellationTokenSource? _cancel;
+    private readonly TranscriptScroll _scroll = new();
+
+    // The transcript's size in the last frame: how far a page is.
+    private (int Width, int Height) _view;
 
     /// <summary>The state, exposed for tests.</summary>
     public TuiState State { get; } = new();
@@ -110,10 +114,27 @@ internal sealed class TuiApp(RunFn run, Action<object> post, SlashRegistry? slas
         {
             var text = _input.Text;
             _input.Clear();
+            _scroll.Follow(); // show what was just sent
             if (State.Submit(text, out var prompt, slash))
             {
                 StartRun(prompt);
             }
+            return true;
+        }
+        // Scrolling is not an edit, so it leaves an armed Ctrl+C alone. Most
+        // terminals turn the mouse wheel into Up and Down on a full-screen app.
+        // Ctrl+U stays an editing key (pigo scrolls with it).
+        var rows = key.Modifiers != Modifiers.None ? 0 : key.Code switch
+        {
+            KeyCode.Up => -1,
+            KeyCode.Down => 1,
+            KeyCode.PageUp => -_view.Height,
+            KeyCode.PageDown => _view.Height,
+            _ => 0,
+        };
+        if (rows != 0)
+        {
+            _scroll.Scroll(rows, State.Transcript.Count, _view.Height, i => Layout(State.Transcript[i], _view.Width));
             return true;
         }
         // Everything else edits the input line: typing (CJK included), cursor
@@ -159,7 +180,7 @@ internal sealed class TuiApp(RunFn run, Action<object> post, SlashRegistry? slas
         });
     }
 
-    /// <summary>Render draws the transcript (its tail, so the newest line is always visible), then the input.</summary>
+    /// <summary>Render draws the transcript (its newest lines unless the user scrolled up), then the input.</summary>
     public void Render(CellBuffer frame, long nowMs)
     {
         var area = frame.Area;
@@ -171,7 +192,8 @@ internal sealed class TuiApp(RunFn run, Action<object> post, SlashRegistry? slas
         var hintRow = area.Y + area.Height - 2;
         var inputRow = area.Y + area.Height - 1;
 
-        var rows = VisibleRows(transcriptArea.Width, transcriptArea.Height);
+        _view = (transcriptArea.Width, transcriptArea.Height);
+        var rows = _scroll.Visible(State.Transcript.Count, _view.Height, i => Layout(State.Transcript[i], _view.Width));
         for (var y = 0; y < rows.Count; y++)
         {
             var (text, style, prefix) = rows[y];
@@ -183,7 +205,7 @@ internal sealed class TuiApp(RunFn run, Action<object> post, SlashRegistry? slas
             frame.SetString(x, area.Y + y, text, style, area.X + area.Width - x, default);
         }
 
-        frame.SetString(area.X, hintRow, Hint(State), _theme.Accent, area.Width, default);
+        frame.SetString(area.X, hintRow, (_scroll.Following ? "" : ScrolledHint) + Hint(State), _theme.Accent, area.Width, default);
         frame.SetString(area.X, inputRow, "> ", _theme.User, area.Width, default);
         new TextInput { Focused = true }.Render(new Rect(area.X + 2, inputRow, Math.Max(0, area.Width - 2), 1), frame, ref _input);
     }
@@ -191,6 +213,9 @@ internal sealed class TuiApp(RunFn run, Action<object> post, SlashRegistry? slas
     public bool IsAnimating(long nowMs) => false;
 
     public long NextDueMs(long nowMs) => long.MaxValue;
+
+    // Shown while scrolled up, since new output then arrives out of sight.
+    internal const string ScrolledHint = "↑ history, PgDn for newest · ";
 
     internal static string Hint(TuiState state) =>
         state.Running ? "… running — type to steer, Ctrl+C to interrupt"
@@ -201,21 +226,10 @@ internal sealed class TuiApp(RunFn run, Action<object> post, SlashRegistry? slas
     // in the user's style.
     private readonly record struct Row(string Text, Style Style, string Prefix = "");
 
-    // VisibleRows lays out the newest entries, only as many as fill the height.
-    private List<Row> VisibleRows(int width, int height)
-    {
-        var rows = new List<Row>();
-        for (var i = State.Transcript.Count - 1; i >= 0 && rows.Count < height; i--)
-        {
-            rows.InsertRange(0, Layout(State.Transcript[i], width));
-        }
-        return rows.Count > height ? rows[^height..] : rows;
-    }
-
     // Layout turns one entry into rows. The style comes from the entry's kind,
     // not from what a line looks like, so a reply that lists its points with "·"
     // is not mistaken for a status line, and wrapped lines keep their color.
-    private IEnumerable<Row> Layout(TranscriptEntry entry, int width)
+    private List<Row> Layout(TranscriptEntry entry, int width)
     {
         var style = entry.Kind switch
         {
@@ -225,9 +239,9 @@ internal sealed class TuiApp(RunFn run, Action<object> post, SlashRegistry? slas
             _ => _theme.Assistant,
         };
         var lines = TextLayout.Wrap(TextLayout.ExpandTabs(RenderEntry(entry, width)), width);
-        return lines.Select((line, i) => i == 0 && entry.Kind == EntryKind.User && line.StartsWith(UserPrefix, StringComparison.Ordinal)
+        return [.. lines.Select((line, i) => i == 0 && entry.Kind == EntryKind.User && line.StartsWith(UserPrefix, StringComparison.Ordinal)
             ? new Row(line[UserPrefix.Length..], style, UserPrefix)
-            : new Row(line, style));
+            : new Row(line, style))];
     }
 
     private const string UserPrefix = "you>";
