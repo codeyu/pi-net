@@ -76,3 +76,5 @@
 | 54 | [路线图](roadmap.md)第 3 组 | 对话太长时，先写摘要：上下文压缩 | [0054-compaction.md](0054-compaction.md) |
 | 55 | [路线图](roadmap.md)第 4 组 | 看清每一次工具调用：状态、展开、差异 | [0055-tool-cards.md](0055-tool-cards.md) |
 | 56 | [路线图](roadmap.md)第 4 组 | 状态栏，以及 git status 的陷阱 | [0056-status-bar.md](0056-status-bar.md) |
+| 57 | [路线图](roadmap.md)第 5 组 | 多行输入、历史和长粘贴 | [0057-input-box.md](0057-input-box.md) |
+| 58 | [路线图](roadmap.md)第 5 组 | 鼠标、选择和剪贴板 | [0058-mouse-and-clipboard.md](0058-mouse-and-clipboard.md) |

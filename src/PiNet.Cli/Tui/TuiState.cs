@@ -207,6 +207,9 @@ internal sealed class TuiState : IRunView
         return true;
     }
 
+    /// <summary>The inputs of the conversation so far, for the history of a resumed one.</summary>
+    public IEnumerable<string> Inputs => _transcript.Where(e => e.Kind == EntryKind.User).Select(e => e.Text);
+
     /// <summary>AddNotice shows a local message; it is never sent to the model.</summary>
     public void AddNotice(string text) => _transcript.Add(new TranscriptEntry(EntryKind.System, text));
 

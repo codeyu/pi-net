@@ -27,12 +27,11 @@ internal sealed record GitStateMessage(GitState? State);
 /// <summary>TuiApp is the interactive UI: a transcript above; a hint, the input line and the status bar below.</summary>
 internal sealed class TuiApp(
     RunFn run, Action<object> post, SlashRegistry? slash = null, TuiTheme? theme = null, ModelPicker? picker = null,
-    StatusBar? status = null) : IApp
+    StatusBar? status = null, Clipboard? clipboard = null) : IApp
 {
     private readonly TuiTheme _theme = theme ?? TuiTheme.Build(ThemeMode.Dark);
 
-    // Not readonly: Tuinet's Render takes widget state by ref.
-    private TextInputState _input = new("", null);
+    private readonly InputBox _input = new();
     private CancellationTokenSource? _cancel;
     private readonly TranscriptScroll _scroll = new();
 
@@ -60,6 +59,19 @@ internal sealed class TuiApp(
 
     private Task _gitRead = Task.CompletedTask;
 
+    // Where the last frame put things, for the mouse: the transcript and the input
+    // box, whether there is a scrollbar, and how many rows are above the screen.
+    private (Rect Transcript, Rect Input, bool Bar, int Above) _shown;
+
+    // What the button that is down began to drag.
+    private enum Drag { None, Text, Scrollbar, Input }
+
+    private Drag _drag;
+    private TranscriptSelection? _selection;
+
+    // A word on the last key, such as "copied"; the next key or click removes it.
+    private string _flash = "";
+
     /// <summary>The state, exposed for tests.</summary>
     public TuiState State { get; } = new();
 
@@ -73,6 +85,10 @@ internal sealed class TuiApp(
     public TuiApp WithHistory(IEnumerable<Message> history)
     {
         State.Replay(history);
+        foreach (var input in State.Inputs)
+        {
+            _input.Remember(input);
+        }
         return this;
     }
 
@@ -107,23 +123,48 @@ internal sealed class TuiApp(
                     status.Git = git.State;
                 }
                 return true;
-            case EventKind.Paste when _picker is not null:
-                return true;
             case EventKind.Paste:
-                State.DisarmCtrlC();
-                var before = _input.Text;
-                // The input drops control characters, which would glue the words
-                // around a line break or a tab together. Tuinet sends every line
-                // break as '\n'.
-                _input.Insert((ev.Paste ?? "").Replace("\r\n", " ").Replace('\n', ' ').Replace('\t', ' '));
-                RefreshMenu(before);
+                Paste(ev.Paste ?? "");
+                return true;
+            case EventKind.Mouse:
+                HandleMouse(ev.Mouse);
                 return true;
             case EventKind.Key:
+                _flash = "";
                 return HandleKey(ev.Key);
             default:
                 return true;
         }
     }
+
+    private void Paste(string text)
+    {
+        if (_picker is not null)
+        {
+            return;
+        }
+        State.DisarmCtrlC();
+        var before = _input.Text;
+        _input.Paste(text);
+        RefreshMenu(before);
+    }
+
+    // PasteFromClipboard is for keys and buttons the terminal did not turn into a
+    // paste itself. With the mouse on, a right click comes here.
+    private void PasteFromClipboard()
+    {
+        if (clipboard?.Read() is { } text)
+        {
+            Paste(text);
+        }
+        else
+        {
+            _flash = "to paste, use your terminal's own key, often Ctrl+Shift+V";
+        }
+    }
+
+    private void Copy(string text) =>
+        _flash = clipboard?.Write(text) == true ? $"copied {new System.Globalization.StringInfo(text).LengthInTextElements} characters" : "not copied: the clipboard is not available";
 
     private bool HandleKey(KeyEvent key)
     {
@@ -151,6 +192,14 @@ internal sealed class TuiApp(
         }
         if (key.IsCtrl('c'))
         {
+            // Copying must not stop a run.
+            if (Selected is { Length: > 0 } selected)
+            {
+                Copy(selected);
+                _selection = null;
+                _input.Unselect(); // so the next Ctrl+C interrupts or quits
+                return true;
+            }
             switch (State.PressCtrlC())
             {
                 case CtrlCAction.Interrupt:
@@ -162,10 +211,26 @@ internal sealed class TuiApp(
                     return true;
             }
         }
+        if (key.IsCtrl('v'))
+        {
+            PasteFromClipboard();
+            return true;
+        }
+        if (_selection is not null && key.Is(KeyCode.Escape, Modifiers.None))
+        {
+            _selection = null;
+            return true;
+        }
         if (key.Is(KeyCode.Enter, Modifiers.None))
         {
-            var text = _input.Text;
+            if (_input.ContinueLine())
+            {
+                return true;
+            }
+            var (text, prompt) = (_input.Text, _input.Prompt);
+            _input.Remember(text);
             _input.Clear();
+            _selection = null;
             _menu = null;
             _scroll.Follow(); // show what was just sent
             // "/models nvidia" still lists as text. Checked before Submit, so it
@@ -178,36 +243,161 @@ internal sealed class TuiApp(
                 _picker = new(models, models.ToList().FindIndex(m => m.Id == current));
                 return true;
             }
-            if (State.Submit(text, out var prompt, slash))
+            // What was typed decides, not a paste: "/usr/bin …" in one is no command.
+            if (State.Submit(prompt, out var run, text.TrimStart().StartsWith('/') ? slash : null))
             {
-                StartRun(prompt);
+                StartRun(run);
             }
             return !State.ExitRequested;
         }
-        // Scrolling is not an edit, so it leaves an armed Ctrl+C alone. Most
-        // terminals turn the mouse wheel into Up and Down on a full-screen app.
-        // Ctrl+U stays an editing key (pigo scrolls with it).
-        var rows = key.Modifiers != Modifiers.None ? 0 : key.Code switch
+        // Scrolling is not an edit, so it leaves an armed Ctrl+C alone.
+        int? rows = (key.Code, key.Modifiers) switch
         {
-            KeyCode.Up => -1,
-            KeyCode.Down => 1,
-            KeyCode.PageUp => -_view.Height,
-            KeyCode.PageDown => _view.Height,
-            _ => 0,
+            (KeyCode.PageUp, Modifiers.None) => -_view.Height,
+            (KeyCode.PageDown, Modifiers.None) => _view.Height,
+            (KeyCode.Up, Modifiers.Ctrl) => -1,
+            (KeyCode.Down, Modifiers.Ctrl) => 1,
+            _ => null,
         };
-        if (rows != 0)
+        if (rows is not null)
         {
-            _scroll.Scroll(rows, State.Transcript.Count, _view.Height, i => Layout(i, _view.Width));
+            Scroll(rows.Value);
             return true;
         }
-        // Everything else edits the input line: typing (CJK included), cursor
-        // keys, Backspace, Ctrl+W… (pigo's first version appended single-byte
-        // keys only; it adopted a text-input widget later, in #90).
+        // Everything else is for the input box: typing (CJK included), cursor keys,
+        // Backspace, Ctrl+W…
         State.DisarmCtrlC();
         var before = _input.Text;
         _input.Handle(key);
         RefreshMenu(before);
         return true;
+    }
+
+    private string Selected => _selection is { Text.Length: > 0 } selection ? selection.Text : _input.Selection;
+
+    private void Scroll(int rows) => _scroll.Scroll(rows, State.Transcript.Count, _view.Height, i => Layout(i, _view.Width));
+
+    // Rows a notch of the wheel moves.
+    internal const int WheelRows = 3;
+
+    private void HandleMouse(MouseEvent mouse)
+    {
+        if (mouse.IsWheel)
+        {
+            if (_picker is not null)
+            {
+                _picker.Move(Math.Sign(mouse.WheelDelta));
+            }
+            else
+            {
+                Scroll(Math.Sign(mouse.WheelDelta) * WheelRows);
+            }
+            return;
+        }
+        if (_picker is not null)
+        {
+            return;
+        }
+        var area = _shown.Transcript;
+        switch (mouse.Kind)
+        {
+            case MouseKind.Down when mouse.Button == MouseButton.Right:
+                PasteFromClipboard();
+                break;
+            case MouseKind.Down when mouse.Button == MouseButton.Left:
+                _flash = "";
+                _selection = null;
+                _drag = mouse.IsIn(_shown.Input) ? Drag.Input
+                    : !mouse.IsIn(area) ? Drag.None
+                    : _shown.Bar && mouse.X == area.X + area.Width - 1 ? Drag.Scrollbar
+                    : Drag.Text;
+                if (_drag == Drag.Text && PlaceAt(mouse) is { } start)
+                {
+                    _selection = new(start);
+                }
+                break;
+            case MouseKind.Drag when _drag == Drag.Text && _selection is not null:
+                // Dragging over an edge scrolls, so more than one screen can be selected.
+                if (mouse.Y <= area.Y || mouse.Y >= area.Y + area.Height - 1)
+                {
+                    Scroll(mouse.Y <= area.Y ? -1 : 1);
+                    _shown.Above = RowsAbove();
+                }
+                if (PlaceAt(mouse) is { } place)
+                {
+                    _selection.Extend(place, RowsForSelection);
+                }
+                break;
+        }
+        if (_drag == Drag.Input)
+        {
+            _input.HandleMouse(mouse);
+        }
+        else if (_drag == Drag.Scrollbar && mouse.Kind is MouseKind.Down or MouseKind.Drag)
+        {
+            DragScrollbar(mouse.Y - area.Y);
+        }
+        if (mouse.Kind == MouseKind.Up)
+        {
+            _drag = Drag.None;
+        }
+    }
+
+    // DragScrollbar shows the part of the transcript that row y of the track stands for.
+    private void DragScrollbar(int y)
+    {
+        var height = _view.Height;
+        var hidden = Heights().Sum() - height;
+        var above = (int)Math.Round((double)hidden * Math.Clamp(y, 0, height - 1) / Math.Max(1, height - 1));
+        if (above >= hidden || Locate(above) is not var (entry, row))
+        {
+            _scroll.Follow();
+            return;
+        }
+        _scroll.MoveTo(entry, row);
+    }
+
+    // PlaceAt is the text under the mouse; outside the transcript, the nearest.
+    private TextPlace? PlaceAt(MouseEvent mouse)
+    {
+        var area = _shown.Transcript;
+        var y = Math.Clamp(mouse.Y - area.Y, 0, Math.Max(0, area.Height - 1));
+        return Locate(_shown.Above + y) is var (entry, row) ? new TextPlace(entry, row, Math.Max(0, mouse.X - area.X))
+            // Below the last row: the end of it.
+            : State.Transcript.Count > 0 ? new TextPlace(State.Transcript.Count - 1, Layout(State.Transcript.Count - 1, _view.Width).Count - 1, area.Width)
+            : null;
+    }
+
+    private int[] Heights() => [.. Enumerable.Range(0, State.Transcript.Count).Select(i => Layout(i, _view.Width).Count)];
+
+    // Locate finds the row that has count rows before it.
+    private (int Entry, int Row)? Locate(int count)
+    {
+        for (var i = 0; i < State.Transcript.Count; i++)
+        {
+            var height = Layout(i, _view.Width).Count;
+            if (count < height)
+            {
+                return (i, count);
+            }
+            count -= height;
+        }
+        return null;
+    }
+
+    // RowsAbove is how many rows are above the screen.
+    private int RowsAbove()
+    {
+        var heights = Heights();
+        return _scroll.Top is var (entry, row) && entry < heights.Length ? heights.Take(entry).Sum() + Math.Min(row, heights[entry] - 1)
+            : Math.Max(0, heights.Sum() - _view.Height);
+    }
+
+    // The rows of an entry and how many columns its marker takes.
+    private (List<Span[]> Rows, int Indent) RowsForSelection(int index)
+    {
+        var indent = RolePrefix(State.Transcript[index].Kind).Length;
+        return (Layout(index, _view.Width), MarkdownView.Inner(_view.Width, indent) == _view.Width ? 0 : indent);
     }
 
     // HandleQuestionKey takes only the keys that choose. Letters go on to the input
@@ -253,8 +443,7 @@ internal sealed class TuiApp(
         if (key.Is(KeyCode.Tab, Modifiers.None)
             || (key.Is(KeyCode.Enter, Modifiers.None) && _input.Text != "/" + menu.Current.Name))
         {
-            _input.Clear();
-            _input.Insert($"/{menu.Current.Name} ");
+            _input.Set($"/{menu.Current.Name} ");
             _menu = null;
             return true;
         }
@@ -368,7 +557,10 @@ internal sealed class TuiApp(
         }
         // The menu takes its rows from the transcript, so it covers nothing.
         var question = State.Question;
-        var footer = status is not null && area.Height >= MinStatusHeight ? 3 : 2;
+        var inputArea = new Rect(area.X + 2, 0, Math.Max(1, area.Width - 2), 0);
+        var statusRows = status is not null && area.Height >= MinStatusHeight ? 1 : 0;
+        var inputRows = Math.Min(_input.Rows(inputArea.Width), Math.Max(1, area.Height / 3));
+        var footer = 1 + inputRows + statusRows;
         var menuRows = Math.Min(Math.Min(question?.Choices.Items.Count ?? _menu?.Items.Count ?? 0, MaxMenuRows), area.Height - footer);
         var transcriptArea = new Rect(area.X, area.Y, area.Width, area.Height - footer - menuRows);
         var hintRow = area.Y + area.Height - footer;
@@ -377,6 +569,7 @@ internal sealed class TuiApp(
         var bar = Overflows(transcriptArea.Width, transcriptArea.Height);
         _view = (transcriptArea.Width - (bar ? 1 : 0), transcriptArea.Height);
         var rows = _scroll.Visible(State.Transcript.Count, _view.Height, i => Layout(i, _view.Width));
+        _shown = (transcriptArea, new Rect(inputArea.X, inputRow, inputArea.Width, inputRows), bar, bar ? RowsAbove() : 0);
         for (var y = 0; y < rows.Count; y++)
         {
             var x = area.X;
@@ -386,6 +579,7 @@ internal sealed class TuiApp(
             }
         }
 
+        RenderSelection(frame);
         if (bar)
         {
             RenderScrollbar(frame, area.X + area.Width - 1, area.Y);
@@ -402,15 +596,45 @@ internal sealed class TuiApp(
                 c => $"/{c.Name}" + (c.Description.Length > 0 ? " — " + c.Description : ""), _theme.System);
         }
         var hint = question is not null ? $"allow {question.Tool}? · ↑↓ to choose · Enter to answer · Esc for no"
+            : _flash.Length > 0 ? _flash
+            : Selected.Length > 0 ? "Ctrl+C to copy the selected text"
             : _menu is null ? (_scroll.Following ? "" : ScrolledHint) + Hint(State, nowMs)
             : $"{_menu.Index + 1}/{_menu.Items.Count} · ↑↓ to choose · Tab to complete · Esc to close";
         frame.SetString(area.X, hintRow, hint, _theme.Accent, area.Width, default);
-        if (footer == 3)
+        if (statusRows > 0)
         {
-            frame.SetString(area.X, inputRow + 1, status!.Render(area.Width), _theme.ToolResult, area.Width, default);
+            frame.SetString(area.X, inputRow + inputRows, status!.Render(area.Width), _theme.ToolResult, area.Width, default);
         }
         frame.SetString(area.X, inputRow, "> ", _theme.User, area.Width, default);
-        new TextInput { Focused = true }.Render(new Rect(area.X + 2, inputRow, Math.Max(0, area.Width - 2), 1), frame, ref _input);
+        _input.Render(frame, _shown.Input);
+    }
+
+    private void RenderSelection(CellBuffer frame)
+    {
+        if (_selection is not { Text.Length: > 0 } selection)
+        {
+            return;
+        }
+        if (!selection.Holds(State.Transcript.Count, RowsForSelection))
+        {
+            _selection = null; // the mark would be on other text than Ctrl+C copies
+            return;
+        }
+        var area = _shown.Transcript;
+        for (var y = 0; y < area.Height; y++)
+        {
+            if (Locate(_shown.Above + y) is not var (entry, row))
+            {
+                break;
+            }
+            var (rows, indent) = RowsForSelection(entry);
+            var (from, to) = selection.Columns(entry, row);
+            (from, to) = (Math.Max(from, indent), Math.Min(to, rows[row].Sum(s => TextLayout.Width(s.Text))));
+            if (from < to)
+            {
+                frame.SetStyle(new Rect(area.X + from, area.Y + y, to - from, 1), new Style(default, default, Attr.Reverse));
+            }
+        }
     }
 
     private const int MaxMenuRows = 8;
@@ -445,14 +669,12 @@ internal sealed class TuiApp(
 
     private void RenderScrollbar(CellBuffer frame, int x, int y)
     {
-        var heights = Enumerable.Range(0, State.Transcript.Count).Select(i => Layout(i, _view.Width).Count).ToArray();
-        var total = heights.Sum();
+        var total = Heights().Sum();
         if (total <= _view.Height)
         {
             return;
         }
-        var above = _scroll.Top is var (entry, row) ? heights.Take(entry).Sum() + Math.Min(row, heights[entry] - 1) : total - _view.Height;
-        var (start, size) = Thumb(_view.Height, total, above);
+        var (start, size) = Thumb(_view.Height, total, _shown.Above);
         for (var i = start; i < start + size; i++)
         {
             frame.SetString(x, y + i, " ", _theme.Thumb, 1, default);
@@ -512,7 +734,7 @@ internal sealed class TuiApp(
     internal static string Hint(TuiState state, long nowMs) =>
         state.Running ? $"{Spinner.Frame(Spinner.Dots, nowMs, SpinnerMs)} running — type to steer, Ctrl+C to interrupt"
         : state.CtrlCArmed ? "press Ctrl+C again to quit"
-        : "Enter to send · Ctrl+C twice to quit";
+        : "Enter to send · \\ and Enter for a new line · Ctrl+C twice to quit";
 
     // Layout is the rows of the entry at index, laid out again only when something
     // changed: entries are replaced, never modified. A blank row begins each turn
@@ -562,7 +784,7 @@ internal sealed class TuiApp(
         {
             // Only replies are Markdown: "# " typed by the user is no heading.
             EntryKind.Assistant => MarkdownView.Render(entry.Text, inner, _theme),
-            EntryKind.User => MarkdownView.Wrap([new Span(entry.Text, Style.Default)], inner),
+            EntryKind.User => ToolCard.Cut(MarkdownView.Wrap([new Span(entry.Text, Style.Default)], inner), ToolCard.UserRows, _expanded, _theme, inner),
             EntryKind.ToolCall => ToolCard.Call(entry, _expanded, inner, _theme),
             EntryKind.ToolResult => ToolCard.Result(entry, _expanded, inner, _theme),
             _ => MarkdownView.Wrap([new Span(entry.Text, style)], inner),

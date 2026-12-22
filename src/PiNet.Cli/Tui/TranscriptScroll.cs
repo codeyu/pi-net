@@ -21,6 +21,9 @@ internal sealed class TranscriptScroll
     /// <summary>The place scrolled up to; null while following.</summary>
     public (int Entry, int Row)? Top => _top;
 
+    /// <summary>MoveTo puts a row at the top of the screen.</summary>
+    public void MoveTo(int entry, int row) => _top = (entry, row);
+
     /// <summary>Follow goes back to the newest output.</summary>
     public void Follow() => _top = null;
 

@@ -708,7 +708,7 @@ public class TuiAppTests
     }
 
     [Fact]
-    public async Task PasteGoesIntoTheInputOnOneLine()
+    public async Task APasteOfTwoLinesIsSentAsTwoLines()
     {
         var provider = new FauxProvider(TextTurn("ok"));
         using var h = new Harness(provider);
@@ -716,7 +716,7 @@ public class TuiAppTests
         h.Term.Paste("two\r\nlines").Press("\n");
         await h.Settle();
 
-        Assert.Contains("you> two lines", h.Term.Text);
+        Assert.Equal(["two\nlines"], Texts(provider.RequestAt(0).Context.Messages));
     }
 
     [Fact]

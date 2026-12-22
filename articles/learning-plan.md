@@ -174,6 +174,9 @@ pigo 有不少提交只改文档（如 112～135 写电子书，314～329 建网
 | `map[string]any` 里的元数据 | `object?`：实时是具体类型，从 JSON 读回来是 `JsonElement`，两种都要认 | 第 55 篇 |
 | 比较指针，判断是不是同一个对象 | `ReferenceEquals`；`record` 的 `==` 会比较每个字段 | 第 55 篇 |
 | `exec.Command("git", …)` | `ProcessStartInfo`；Windows 上先在 `PATH` 里找到完整路径 | 第 56 篇 |
+| `regexp.ReplaceAllStringFunc` | `Regex.Replace` 加 `MatchEvaluator`；`[GeneratedRegex]` 在编译时生成代码 | 第 57 篇 |
+| 自己写 `Less` 比较位置 | `IComparable<T>`，用元组的 `CompareTo` 按顺序比较 | 第 58 篇 |
+| `syscall.NewLazyDLL("user32.dll")` | `[DllImport("user32.dll")]` | 第 58 篇 |
 | `glamour`（内部用 `goldmark`） | `Markdig` 解析，`MarkdownView` 显示 | 第 44 篇 |
 | `spinner.Tick` 消息循环 | `IApp.NextDueMs` 加 `Spinner.Frame(…, nowMs, …)` | 第 43 篇 |
 | `bool` 加位置两个字段 | 可空元组 `(int, int)?`，`null` 表示跟随 | 第 42 篇 |
@@ -266,6 +269,8 @@ pigo 有不少提交只改文档（如 112～135 写电子书，314～329 建网
 | 54 | 第 3 组：对话太长时，先写摘要 | [0054](0054-compaction.md) | [ ] | [ ] | [ ] | [ ] |
 | 55 | 第 4 组：看清每一次工具调用 | [0055](0055-tool-cards.md) | [ ] | [ ] | [ ] | [ ] |
 | 56 | 第 4 组：状态栏，以及 git status 的陷阱 | [0056](0056-status-bar.md) | [ ] | [ ] | [ ] | [ ] |
+| 57 | 第 5 组：多行输入、历史和长粘贴 | [0057](0057-input-box.md) | [ ] | [ ] | [ ] | [ ] |
+| 58 | 第 5 组：鼠标、选择和剪贴板 | [0058](0058-mouse-and-clipboard.md) | [ ] | [ ] | [ ] | [ ] |
 
 ### 薄弱点清单
 

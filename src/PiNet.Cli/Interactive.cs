@@ -14,9 +14,12 @@ internal static class Interactive
 {
     /// <summary>
     /// TerminalOptions are the options the TUI runs with. Without BracketedPaste a
-    /// pasted line break would arrive as Enter and send a half-pasted prompt.
+    /// pasted line break would arrive as Enter and send a half-pasted prompt. With
+    /// Mouse the wheel is not mistaken for the arrow keys, which belong to the input
+    /// box. KittyKeyboard tells Shift+Enter from Enter where the terminal can; Tuinet
+    /// asks for its first level only, which leaves input methods alone (#411).
     /// </summary>
-    internal static readonly TerminalOptions TerminalOptions = new() { BracketedPaste = true };
+    internal static readonly TerminalOptions TerminalOptions = new() { BracketedPaste = true, Mouse = true, KittyKeyboard = true };
 
     /// <summary>
     /// Run opens the terminal and runs the TUI until the user quits. Tuinet
@@ -25,7 +28,7 @@ internal static class Interactive
     public static int Run(InteractiveSetup setup)
     {
         using var terminal = Terminal.Open(TerminalOptions);
-        var app = NewApp(setup, terminal.Post);
+        var app = NewApp(setup, terminal.Post, Clipboard.For(text => terminal.CopyToClipboard(text)));
         app.RefreshGit();
         terminal.Run(app, Terminal.DefaultFrameMs);
         return CliApp.ExitOk;
@@ -73,12 +76,12 @@ internal static class Interactive
     }
 
     /// <summary>NewApp builds the TUI: the resumed conversation, then any startup notices.</summary>
-    internal static TuiApp NewApp(InteractiveSetup setup, Action<object> post)
+    internal static TuiApp NewApp(InteractiveSetup setup, Action<object> post, Clipboard? clipboard = null)
     {
         var status = new StatusBar(setup.Active, new ContextMeter(setup.Session.Context), setup.ContextWindow, setup.Cwd,
             Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
             () => setup.Cwd.Length > 0 ? GitState.Read(setup.Cwd, setup.Approvals.IsTrusted) : null);
-        var app = new TuiApp(Conversation.NewRunFn(setup), post, setup.Slash, picker: NewModelPicker(setup.Active), status: status)
+        var app = new TuiApp(Conversation.NewRunFn(setup), post, setup.Slash, picker: NewModelPicker(setup.Active), status: status, clipboard: clipboard)
             .WithHistory(setup.Session.Context.Messages);
         app.State.AddNotice(setup.Welcome);
         foreach (var notice in setup.Notices)

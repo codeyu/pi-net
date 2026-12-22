@@ -109,18 +109,18 @@ public class TuiScrollTests
     // --- pi-net -------------------------------------------------------------
 
     [Fact]
-    public void ArrowsMoveOneRowAndStopAtBothEnds()
+    public void CtrlArrowsMoveOneRowAndStopAtBothEnds()
     {
         using var s = new Screen(lines: 6);
-        s.Term.Key(KeyCode.Up, Modifiers.None);
+        s.Term.Key(KeyCode.Up, Modifiers.Ctrl);
         Assert.Equal("line 2", s.First);
         for (var i = 0; i < 5; i++)
         {
-            s.Term.Key(KeyCode.Up, Modifiers.None);
+            s.Term.Key(KeyCode.Up, Modifiers.Ctrl);
         }
         Assert.Equal("line 1", s.First);
 
-        s.Term.Key(KeyCode.Down, Modifiers.None); // one press is enough: the extra ups were not counted
+        s.Term.Key(KeyCode.Down, Modifiers.Ctrl); // one press is enough: the extra ups were not counted
         Assert.Equal("line 2", s.First);
         s.Term.Key(KeyCode.PageDown, Modifiers.None);
         Assert.Equal("line 6", s.Last);
@@ -169,7 +169,7 @@ public class TuiScrollTests
         s.Term.Render();
 
         s.Term.Key(KeyCode.PageUp, Modifiers.None);
-        s.Term.Key(KeyCode.Up, Modifiers.None);
+        s.Term.Key(KeyCode.Up, Modifiers.Ctrl);
 
         Assert.Equal(["row 22", "row 23", "row 24", "row 25"], s.Rows);
     }

@@ -213,6 +213,15 @@ public sealed class TuiMenuTests : IDisposable
         Assert.StartsWith("▸ /refactor", Assert.Single(Listed));
     }
 
+    [Fact]
+    public void AFoldedPasteThatStartsWithASlashIsNoCommand()
+    {
+        var log = "/review of the log\n" + string.Join('\n', Enumerable.Range(1, 20));
+        _term.Paste(log);
+        Key(KeyCode.Enter);
+        Assert.Equal([log], _prompts);
+    }
+
     [Theory]
     [InlineData(1)]
     [InlineData(2)]

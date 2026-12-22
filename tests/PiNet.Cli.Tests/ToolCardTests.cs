@@ -155,7 +155,7 @@ public class ToolCardTests
 
         using var term = Screen(20, 12, [.. Enumerable.Range(1, 50).Select(i => Reply($"line {i}"))]);
         Assert.Equal([8, 9], ThumbRows(term));
-        term.Key(KeyCode.Up, Modifiers.None);
+        term.Key(KeyCode.Up, Modifiers.Ctrl);
         Assert.Equal([7, 8], ThumbRows(term)); // one row away already shows
         for (var i = 0; i < 10; i++)
         {

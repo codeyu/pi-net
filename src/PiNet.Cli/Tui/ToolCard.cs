@@ -16,6 +16,9 @@ internal static class ToolCard
     internal const int ResultRows = 5;
     internal const int DiffRows = 12;
 
+    // And of a message the user sent, which can hold a long paste.
+    internal const int UserRows = 10;
+
     // Unchanged lines shown around a change.
     private const int DiffContext = 2;
 
@@ -95,7 +98,7 @@ internal static class ToolCard
     private static Style LineStyle(string line, TuiTheme theme) =>
         line.StartsWith('+') ? theme.Added : line.StartsWith('-') ? theme.Removed : theme.ToolResult;
 
-    private static List<Span[]> Cut(List<Span[]> rows, int max, bool expanded, TuiTheme theme, int width) =>
+    internal static List<Span[]> Cut(List<Span[]> rows, int max, bool expanded, TuiTheme theme, int width) =>
         // The hint takes a row, so leaving out a single one would gain nothing.
         expanded || rows.Count <= max + 1 ? rows
             : [.. rows.Take(max), [new Span(TextLayout.Truncate($"… {rows.Count - max} more rows · Ctrl+O", width), theme.Accent)]];

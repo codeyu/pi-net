@@ -46,7 +46,7 @@ public class TuiRoleTests
     [Theory]
     [InlineData(16)]
     [InlineData(9)]
-    [InlineData(4)]
+    [InlineData(6)]
     public void PrefixedLinesStayInsideTheWidth(int width)
     {
         const string text = "这是一段需要按显示宽度折行的很长中文内容不应超出边界";
