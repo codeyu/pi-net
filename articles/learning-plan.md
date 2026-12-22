@@ -206,6 +206,7 @@ pigo 有不少提交只改文档（如 112～135 写电子书，314～329 建网
 | 28.1 | .NET 专属：修复打断后残缺的上下文 | [0028-1](0028-1-context-repair.md) | [ ] | [ ] | [ ] | [ ] |
 | 29 | `1644cc6` 子 agent、skills 和斜杠命令 | [0029](0029-subagents-skills-slash.md) | [ ] | [ ] | [ ] | [ ] |
 | 29.1 | .NET 专属：没有 index 的并行工具调用 | [0029-1](0029-1-parallel-calls-without-index.md) | [ ] | [ ] | [ ] | [ ] |
+| 30 | `5c285b2` 拆分 PiNet.Agent 的计划 | [0030](0030-split-plan.md) | [ ] | [ ] | [ ] | [ ] |
 
 ### 薄弱点清单
 

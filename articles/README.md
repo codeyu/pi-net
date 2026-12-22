@@ -46,3 +46,4 @@
 | 28.1 | .NET 专属 | 打断之后，对话还能继续 | [0028-1-context-repair.md](0028-1-context-repair.md) |
 | 29 | `1644cc6` | 子 agent、skills 和斜杠命令 | [0029-subagents-skills-slash.md](0029-subagents-skills-slash.md) |
 | 29.1 | .NET 专属 | 没有 index 的并行工具调用 | [0029-1-parallel-calls-without-index.md](0029-1-parallel-calls-without-index.md) |
+| 30 | `5c285b2` | 动手拆分之前，先写计划 | [0030-split-plan.md](0030-split-plan.md) |
