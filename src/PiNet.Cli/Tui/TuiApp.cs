@@ -44,7 +44,6 @@ internal sealed class TuiApp(RunFn run, Action<object> post, SlashRegistry? slas
 
     // Not readonly: Tuinet's Render takes widget state by ref.
     private TextInputState _input = new("", null);
-    private ParagraphState _paragraph = new();
     private CancellationTokenSource? _cancel;
 
     /// <summary>The state, exposed for tests.</summary>
@@ -172,14 +171,17 @@ internal sealed class TuiApp(RunFn run, Action<object> post, SlashRegistry? slas
         var hintRow = area.Y + area.Height - 2;
         var inputRow = area.Y + area.Height - 1;
 
-        var text = TranscriptText(State.Transcript);
-        var lines = _paragraph.LineCount(text, transcriptArea.Width, TextWrap.Word);
-        new Paragraph(text, _theme.Assistant)
+        var rows = VisibleRows(transcriptArea.Width, transcriptArea.Height);
+        for (var y = 0; y < rows.Count; y++)
         {
-            Wrap = TextWrap.Word,
-            Scroll = Math.Max(0, lines - transcriptArea.Height),
-        }.Render(transcriptArea, frame, ref _paragraph);
-        HighlightPrefixes(frame, transcriptArea);
+            var (text, style, prefix) = rows[y];
+            var x = area.X;
+            if (prefix.Length > 0)
+            {
+                x = frame.SetString(x, area.Y + y, prefix, _theme.User, area.Width, default);
+            }
+            frame.SetString(x, area.Y + y, text, style, area.X + area.Width - x, default);
+        }
 
         frame.SetString(area.X, hintRow, Hint(State), _theme.Accent, area.Width, default);
         frame.SetString(area.X, inputRow, "> ", _theme.User, area.Width, default);
@@ -195,17 +197,52 @@ internal sealed class TuiApp(RunFn run, Action<object> post, SlashRegistry? slas
         : state.CtrlCArmed ? "press Ctrl+C again to quit"
         : "Enter to send · Ctrl+C twice to quit";
 
-    /// <summary>TranscriptText renders every entry with its role prefix, one per line.</summary>
-    internal static string TranscriptText(IReadOnlyList<TranscriptEntry> transcript) =>
-        string.Join("\n", transcript.Select(RenderEntry));
+    // A Row is one line on screen. Prefix, when there is one, is drawn before Text
+    // in the user's style.
+    private readonly record struct Row(string Text, Style Style, string Prefix = "");
 
-    /// <summary>RenderEntry formats one entry with a role prefix (Go: renderEntry).</summary>
-    internal static string RenderEntry(TranscriptEntry entry) => entry.Kind switch
+    // VisibleRows lays out the newest entries, only as many as fill the height.
+    private List<Row> VisibleRows(int width, int height)
     {
-        EntryKind.User => "you> " + entry.Text,
+        var rows = new List<Row>();
+        for (var i = State.Transcript.Count - 1; i >= 0 && rows.Count < height; i--)
+        {
+            rows.InsertRange(0, Layout(State.Transcript[i], width));
+        }
+        return rows.Count > height ? rows[^height..] : rows;
+    }
+
+    // Layout turns one entry into rows. The style comes from the entry's kind,
+    // not from what a line looks like, so a reply that lists its points with "·"
+    // is not mistaken for a status line, and wrapped lines keep their color.
+    private IEnumerable<Row> Layout(TranscriptEntry entry, int width)
+    {
+        var style = entry.Kind switch
+        {
+            EntryKind.ToolCall => _theme.ToolCall,
+            EntryKind.ToolResult => _theme.ToolResult,
+            EntryKind.System => entry.Text.StartsWith("error: ", StringComparison.Ordinal) ? _theme.Error : _theme.System,
+            _ => _theme.Assistant,
+        };
+        var lines = TextLayout.Wrap(TextLayout.ExpandTabs(RenderEntry(entry, width)), width);
+        return lines.Select((line, i) => i == 0 && entry.Kind == EntryKind.User && line.StartsWith(UserPrefix, StringComparison.Ordinal)
+            ? new Row(line[UserPrefix.Length..], style, UserPrefix)
+            : new Row(line, style));
+    }
+
+    private const string UserPrefix = "you>";
+    private const string ResultPrefix = "  ↳ ";
+
+    /// <summary>
+    /// RenderEntry formats one entry with a role prefix (Go: renderEntry). A tool
+    /// result is a one-line gist, cut to width when that is known (above zero).
+    /// </summary>
+    internal static string RenderEntry(TranscriptEntry entry, int width = 0) => entry.Kind switch
+    {
+        EntryKind.User => UserPrefix + " " + entry.Text,
         EntryKind.Assistant => FenceBuffer(entry.Text),
         EntryKind.ToolCall => "⚙ " + entry.Text,
-        EntryKind.ToolResult => "  ↳ " + FirstLine(entry.Text),
+        EntryKind.ToolResult => ResultPrefix + Gist(entry.Text, width),
         EntryKind.System => "· " + entry.Text,
         _ => entry.Text,
     };
@@ -240,28 +277,9 @@ internal sealed class TuiApp(RunFn run, Action<object> post, SlashRegistry? slas
     /// <summary>FirstLine returns a tool result's first line: results can be long, the transcript shows a gist.</summary>
     internal static string FirstLine(string text) => text.IndexOf('\n') is var i and >= 0 ? text[..i] : text;
 
-    // HighlightPrefixes colors the role prefixes after the paragraph is drawn:
-    // the text is plain, so color is applied to the cells that start a line.
-    private void HighlightPrefixes(CellBuffer frame, Rect area)
+    private static string Gist(string text, int width)
     {
-        for (var y = area.Y; y < area.Y + area.Height; y++)
-        {
-            var row = frame.RowText(y);
-            bool Starts(string prefix) => row.StartsWith(prefix, StringComparison.Ordinal);
-            if (Starts("you> "))
-            {
-                frame.SetStyle(new Rect(area.X, y, 4, 1), _theme.User);
-                continue;
-            }
-            Style? style = Starts("⚙ ") ? _theme.ToolCall
-                : Starts("  ↳ ") ? _theme.ToolResult
-                : Starts("· error: ") ? _theme.Error
-                : Starts("· ") ? _theme.System
-                : null;
-            if (style is { } whole)
-            {
-                frame.SetStyle(new Rect(area.X, y, area.Width, 1), whole);
-            }
-        }
+        var line = TextLayout.ExpandTabs(FirstLine(text).TrimEnd('\r'));
+        return width > 0 ? TextLayout.Truncate(line, width - TextLayout.Width(ResultPrefix)) : line;
     }
 }

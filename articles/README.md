@@ -58,3 +58,4 @@
 | 38 | `af597d0` | 参数解析改用 pflag 的规则 | [0038-posix-flags.md](0038-posix-flags.md) |
 | 39 | `61a85b2` | TUI 的主题层 | [0039-tui-theme.md](0039-tui-theme.md) |
 | 40 | `313a710` | 中文输入和行内编辑 | [0040-text-input.md](0040-text-input.md) |
+| 41 | `ee52264` | 按宽度排版 | [0041-text-layout.md](0041-text-layout.md) |
