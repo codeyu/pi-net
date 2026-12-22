@@ -70,7 +70,12 @@ internal sealed class ActiveModel
 internal sealed record InteractiveSetup(
     ActiveModel Active, IReadOnlyList<IAgentTool> Tools,
     CredentialStore Credentials, InteractiveSession Session, SlashRegistry Slash, Approvals Approvals, IReadOnlyList<string> Notices,
-    int ContextWindow = CliApp.DefaultContextWindow);
+    int ContextWindow = CliApp.DefaultContextWindow, string Cwd = "")
+{
+    /// <summary>Welcome is the first line a front end shows.</summary>
+    public string Welcome => $"pinet {CliApp.Version} · session {Session.Header.Id}"
+        + (Session.Context.Messages.Count is var count and > 0 ? $", resumed with {count} messages" : "") + " · /help lists the commands, /exit leaves";
+}
 
 /// <summary>
 /// InteractiveSession is the conversation the user is having: one AgentContext

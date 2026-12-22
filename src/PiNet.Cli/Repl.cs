@@ -43,8 +43,7 @@ internal sealed class Repl(
 
     private async Task<int> LoopAsync()
     {
-        var count = setup.Session.Context.Messages.Count;
-        Line($"session {setup.Session.Header.Id}" + (count > 0 ? $", resumed with {count} messages" : "") + " · /help lists the commands, /exit leaves");
+        Line(setup.Welcome);
         foreach (var notice in setup.Notices)
         {
             Line(notice);
@@ -135,10 +134,10 @@ internal sealed class Repl(
         _printed = "";
     }
 
-    void IRunView.ToolStarted(string id, string label) => Line("→ " + label, ConsoleColor.Green);
+    void IRunView.ToolStarted(string id, string label, string detail) => Line("→ " + label, ConsoleColor.Green);
 
     // Tools can finish in another order than they started, so the line has the name.
-    void IRunView.ToolEnded(string id, string name, string text, bool isError) =>
+    void IRunView.ToolEnded(string id, string name, string text, bool isError, bool isDiff) =>
         Line($"← {name}{(isError ? " failed" : "")}: {RunReader.OneLine(text)}", isError ? ConsoleColor.Red : ConsoleColor.Green);
 
     void IRunView.Ask(string tool, string what, TaskCompletionSource<ToolApproval> answer)

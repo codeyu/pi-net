@@ -21,9 +21,13 @@ internal sealed record AgentEventMessage(int RunId, AgentEvent Event);
 /// <summary>RunDoneMessage signals that a run finished, tagged with its run.</summary>
 internal sealed record RunDoneMessage(int RunId, Exception? Error);
 
-/// <summary>TuiApp is the interactive UI: a transcript above, an input line and a hint below.</summary>
+/// <summary>GitStateMessage carries the git state, read in the background, to the UI thread.</summary>
+internal sealed record GitStateMessage(GitState? State);
+
+/// <summary>TuiApp is the interactive UI: a transcript above; a hint, the input line and the status bar below.</summary>
 internal sealed class TuiApp(
-    RunFn run, Action<object> post, SlashRegistry? slash = null, TuiTheme? theme = null, ModelPicker? picker = null) : IApp
+    RunFn run, Action<object> post, SlashRegistry? slash = null, TuiTheme? theme = null, ModelPicker? picker = null,
+    StatusBar? status = null) : IApp
 {
     private readonly TuiTheme _theme = theme ?? TuiTheme.Build(ThemeMode.Dark);
 
@@ -38,8 +42,23 @@ internal sealed class TuiApp(
     // The models to choose from; while open, it takes all keys and the screen.
     private SelectList<PickerItem>? _picker;
 
-    // The transcript's size in the last frame: how far a page is.
+    // The transcript's size in the last frame, without the scrollbar: how far a page is.
     private (int Width, int Height) _view;
+
+    // Whether tool calls and results show in full (Ctrl+O). It is one switch for
+    // all: pigo opens the last call only, so the other one of two that ran side by
+    // side, or any earlier one, cannot be read.
+    private bool _expanded;
+
+    // The rows of every entry as last laid out. The scrollbar needs the height of
+    // the whole transcript in every frame.
+    private readonly List<(TranscriptEntry Entry, int Width, bool Expanded, List<Span[]> Rows)> _layouts = [];
+
+    // The size at which the transcript was last found not to fit. It only grows,
+    // so it still does not.
+    private (int Width, int Height, bool Expanded)? _overflows;
+
+    private Task _gitRead = Task.CompletedTask;
 
     /// <summary>The state, exposed for tests.</summary>
     public TuiState State { get; } = new();
@@ -64,7 +83,10 @@ internal sealed class TuiApp(
         {
             case EventKind.Message when ev.Message is AgentEventMessage message:
                 var asked = State.Question;
-                State.ApplyEvent(message.RunId, message.Event);
+                if (State.ApplyEvent(message.RunId, message.Event))
+                {
+                    status?.Meter.Apply(message.Event);
+                }
                 if (State.Question is not null && State.Question != asked)
                 {
                     _scroll.Follow(); // to what the user is asked to allow
@@ -75,6 +97,14 @@ internal sealed class TuiApp(
                 {
                     _cancel?.Dispose();
                     _cancel = null;
+                    status?.Meter.Refresh();
+                    RefreshGit(); // the run may have changed files
+                }
+                return true;
+            case EventKind.Message when ev.Message is GitStateMessage git:
+                if (status is not null)
+                {
+                    status.Git = git.State;
                 }
                 return true;
             case EventKind.Paste when _picker is not null:
@@ -100,6 +130,12 @@ internal sealed class TuiApp(
         if (_picker is not null)
         {
             HandlePickerKey(_picker, key);
+            return true;
+        }
+        // Also while a question is open: the answer may depend on what was found.
+        if (key.IsCtrl('o'))
+        {
+            _expanded = !_expanded;
             return true;
         }
         if (State.Question is { } question)
@@ -161,7 +197,7 @@ internal sealed class TuiApp(
         };
         if (rows != 0)
         {
-            _scroll.Scroll(rows, State.Transcript.Count, _view.Height, i => Layout(State.Transcript[i], _view.Width));
+            _scroll.Scroll(rows, State.Transcript.Count, _view.Height, i => Layout(i, _view.Width));
             return true;
         }
         // Everything else edits the input line: typing (CJK included), cursor
@@ -292,6 +328,15 @@ internal sealed class TuiApp(
         : key.Is(KeyCode.Down, Modifiers.None) || key.IsCtrl('n') ? 1
         : 0;
 
+    /// <summary>RefreshGit reads the git state in the background, one read after the other.</summary>
+    public void RefreshGit()
+    {
+        if (status is not null)
+        {
+            _gitRead = _gitRead.ContinueWith(_ => post(new GitStateMessage(status.ReadGit())), TaskScheduler.Default);
+        }
+    }
+
     // StartRun launches the run and drains its stream on a background task.
     private void StartRun(string? prompt)
     {
@@ -323,13 +368,15 @@ internal sealed class TuiApp(
         }
         // The menu takes its rows from the transcript, so it covers nothing.
         var question = State.Question;
-        var menuRows = Math.Min(Math.Min(question?.Choices.Items.Count ?? _menu?.Items.Count ?? 0, MaxMenuRows), area.Height - 2);
-        var transcriptArea = new Rect(area.X, area.Y, area.Width, area.Height - 2 - menuRows);
-        var hintRow = area.Y + area.Height - 2;
-        var inputRow = area.Y + area.Height - 1;
+        var footer = status is not null && area.Height >= MinStatusHeight ? 3 : 2;
+        var menuRows = Math.Min(Math.Min(question?.Choices.Items.Count ?? _menu?.Items.Count ?? 0, MaxMenuRows), area.Height - footer);
+        var transcriptArea = new Rect(area.X, area.Y, area.Width, area.Height - footer - menuRows);
+        var hintRow = area.Y + area.Height - footer;
+        var inputRow = hintRow + 1;
 
-        _view = (transcriptArea.Width, transcriptArea.Height);
-        var rows = _scroll.Visible(State.Transcript.Count, _view.Height, i => Layout(State.Transcript[i], _view.Width));
+        var bar = Overflows(transcriptArea.Width, transcriptArea.Height);
+        _view = (transcriptArea.Width - (bar ? 1 : 0), transcriptArea.Height);
+        var rows = _scroll.Visible(State.Transcript.Count, _view.Height, i => Layout(i, _view.Width));
         for (var y = 0; y < rows.Count; y++)
         {
             var x = area.X;
@@ -337,6 +384,11 @@ internal sealed class TuiApp(
             {
                 x = frame.SetString(x, area.Y + y, span.Text, span.Style, area.X + area.Width - x, default);
             }
+        }
+
+        if (bar)
+        {
+            RenderScrollbar(frame, area.X + area.Width - 1, area.Y);
         }
 
         var menuArea = new Rect(area.X, hintRow - menuRows, area.Width, menuRows);
@@ -353,11 +405,76 @@ internal sealed class TuiApp(
             : _menu is null ? (_scroll.Following ? "" : ScrolledHint) + Hint(State, nowMs)
             : $"{_menu.Index + 1}/{_menu.Items.Count} · ↑↓ to choose · Tab to complete · Esc to close";
         frame.SetString(area.X, hintRow, hint, _theme.Accent, area.Width, default);
+        if (footer == 3)
+        {
+            frame.SetString(area.X, inputRow + 1, status!.Render(area.Width), _theme.ToolResult, area.Width, default);
+        }
         frame.SetString(area.X, inputRow, "> ", _theme.User, area.Width, default);
         new TextInput { Focused = true }.Render(new Rect(area.X + 2, inputRow, Math.Max(0, area.Width - 2), 1), frame, ref _input);
     }
 
     private const int MaxMenuRows = 8;
+
+    // On a lower screen the transcript needs the row more than the status bar does.
+    internal const int MinStatusHeight = 8;
+
+    // Overflows reports whether the transcript is higher than height at the full
+    // width. Then one column goes to the scrollbar.
+    private bool Overflows(int width, int height)
+    {
+        if (width < 2 || height < 1)
+        {
+            return false;
+        }
+        if (_overflows == (width, height, _expanded))
+        {
+            return true;
+        }
+        _overflows = null;
+        for (int i = 0, rows = 0; i < State.Transcript.Count; i++)
+        {
+            rows += Layout(i, width).Count;
+            if (rows > height)
+            {
+                _overflows = (width, height, _expanded);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void RenderScrollbar(CellBuffer frame, int x, int y)
+    {
+        var heights = Enumerable.Range(0, State.Transcript.Count).Select(i => Layout(i, _view.Width).Count).ToArray();
+        var total = heights.Sum();
+        if (total <= _view.Height)
+        {
+            return;
+        }
+        var above = _scroll.Top is var (entry, row) ? heights.Take(entry).Sum() + Math.Min(row, heights[entry] - 1) : total - _view.Height;
+        var (start, size) = Thumb(_view.Height, total, above);
+        for (var i = start; i < start + size; i++)
+        {
+            frame.SetString(x, y + i, " ", _theme.Thumb, 1, default);
+        }
+    }
+
+    /// <summary>
+    /// Thumb is where the scrollbar's thumb begins and how long it is, for a view of
+    /// height rows into total with above rows before it. It touches an end only when
+    /// the view does: a place near the end must not look like the end.
+    /// </summary>
+    internal static (int Start, int Size) Thumb(int height, int total, int above)
+    {
+        var size = Math.Max(1, (int)((long)height * height / total));
+        var (room, hidden) = (height - size, total - height);
+        if (above <= 0)
+        {
+            return (0, size);
+        }
+        return above >= hidden || room < 2 ? (room, size)
+            : (Math.Clamp((int)((long)above * room / hidden), 1, room - 1), size);
+    }
 
     internal const string PickerTitle = "choose a model · ↑↓ to move · Enter to switch · Esc to cancel";
 
@@ -397,18 +514,46 @@ internal sealed class TuiApp(
         : state.CtrlCArmed ? "press Ctrl+C again to quit"
         : "Enter to send · Ctrl+C twice to quit";
 
+    // Layout is the rows of the entry at index, laid out again only when something
+    // changed: entries are replaced, never modified. A blank row begins each turn
+    // (#416).
+    private List<Span[]> Layout(int index, int width)
+    {
+        var entry = State.Transcript[index];
+        if (index < _layouts.Count && _layouts[index] is var kept && ReferenceEquals(kept.Entry, entry)
+            && kept.Width == width && kept.Expanded == _expanded)
+        {
+            return kept.Rows;
+        }
+        var rows = Layout(entry, width);
+        if (index > 0 && entry.Kind == EntryKind.User)
+        {
+            rows.Insert(0, []);
+        }
+        var laidOut = (entry, width, _expanded, rows);
+        if (index < _layouts.Count)
+        {
+            _layouts[index] = laidOut;
+        }
+        else if (index == _layouts.Count)
+        {
+            _layouts.Add(laidOut);
+        }
+        return rows;
+    }
+
     // Layout turns one entry into rows: its role's marker, then the text, with
     // every further row indented to match. The indentation and the style come from
     // the entry's kind, not from what a line looks like, so a line in a reply that
     // begins with "you>" or "·" cannot pass for another role's.
     private List<Span[]> Layout(TranscriptEntry entry, int width)
     {
-        var prefix = RolePrefix(entry.Kind);
+        var prefix = entry.Kind == EntryKind.ToolCall ? ToolCard.Marker(entry.Status) : RolePrefix(entry.Kind);
         var style = entry.Kind switch
         {
             EntryKind.User => _theme.User,
             EntryKind.Assistant => _theme.Accent,
-            EntryKind.ToolCall => _theme.ToolCall,
+            EntryKind.ToolCall => ToolCard.MarkerStyle(entry.Status, _theme),
             EntryKind.ToolResult => _theme.ToolResult,
             _ => entry.Text.StartsWith("error: ", StringComparison.Ordinal) ? _theme.Error : _theme.System,
         };
@@ -418,7 +563,8 @@ internal sealed class TuiApp(
             // Only replies are Markdown: "# " typed by the user is no heading.
             EntryKind.Assistant => MarkdownView.Render(entry.Text, inner, _theme),
             EntryKind.User => MarkdownView.Wrap([new Span(entry.Text, Style.Default)], inner),
-            EntryKind.ToolResult => [[new Span(Gist(entry.Text, inner), style)]],
+            EntryKind.ToolCall => ToolCard.Call(entry, _expanded, inner, _theme),
+            EntryKind.ToolResult => ToolCard.Result(entry, _expanded, inner, _theme),
             _ => MarkdownView.Wrap([new Span(entry.Text, style)], inner),
         };
         return MarkdownView.Indent(rows, new Span(prefix, style), new Span(new string(' ', prefix.Length), default), width);
@@ -437,11 +583,4 @@ internal sealed class TuiApp(
         EntryKind.System => "· ",
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null),
     };
-
-    /// <summary>FirstLine returns a tool result's first line: results can be long, the transcript shows a gist.</summary>
-    internal static string FirstLine(string text) => text.IndexOf('\n') is var i and >= 0 ? text[..i] : text;
-
-    // Gist is a tool result on one line.
-    private static string Gist(string text, int width) =>
-        TextLayout.Truncate(TextLayout.ExpandTabs(FirstLine(text).TrimEnd('\r')), width);
 }

@@ -38,7 +38,7 @@ public class TuiRoleTests
 
     [Fact]
     public void RolesShowWithoutColor() =>
-        Assert.Equal(["you> hi", "● text", "⚙ read_file", "  ↳ ok", "· interrupted"],
+        Assert.Equal(["you> hi", "● text", "✓ read_file", "  ↳ ok", "    more", "· interrupted"],
             Rows(40, "interrupted", User("hi"),
                 new AssistantMessage([new TextContent("text"), new ToolCallContent("1", "read_file", default)]) { StopReason = StopReasons.ToolUse },
                 new ToolResultMessage("1", "read_file", [new TextContent("ok\nmore")])));

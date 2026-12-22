@@ -3,6 +3,7 @@
 // (Go: cmd/pigo/main.go, which is not unit tested).
 
 using System.Globalization;
+using System.Reflection;
 using PiNet.AgentCore;
 using PiNet.AgentTool;
 using PiNet.Provider;
@@ -38,6 +39,10 @@ internal static class CliApp
     /// number yet; a smaller model needs --context-window.
     /// </summary>
     internal const int DefaultContextWindow = 128000;
+
+    /// <summary>The version of this build, without the commit the SDK adds to it.</summary>
+    internal static string Version =>
+        (typeof(CliApp).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "?").Split('+')[0];
 
     internal const int ExitOk = 0;
     internal const int ExitFailure = 1;
@@ -179,7 +184,7 @@ internal static class CliApp
             {
                 notices = [asks, .. notices];
             }
-            return await frontEnd(new InteractiveSetup(active, tools, credentials, session, slash, approvals, notices, options.ContextWindow));
+            return await frontEnd(new InteractiveSetup(active, tools, credentials, session, slash, approvals, notices, options.ContextWindow, cwd));
         }
 
         HeadlessMode mode;

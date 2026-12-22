@@ -249,9 +249,69 @@ public class TuiAppTests
         await h.Settle();
 
         var text = h.Term.Text;
-        Assert.Contains("⚙ echo", text);
+        Assert.Contains("✓ echo", text);
         Assert.Contains("↳ echo", text); // EchoTool returns its own name
-        Assert.True(text.IndexOf("⚙ echo") < text.IndexOf("all done"));
+        Assert.True(text.IndexOf("✓ echo") < text.IndexOf("all done"));
+    }
+
+    [Fact]
+    public async Task ARunUpdatesTheStatusBar()
+    {
+        var reads = 0;
+        var posted = new ConcurrentQueue<object>();
+        var usage = new AssistantMessage([new TextContent("x")]) { StopReason = StopReasons.EndTurn, Usage = new Usage(30000, 2000) };
+        var context = new AgentContext();
+        var stream = new EventStream<AgentEvent, IReadOnlyList<Message>>(0);
+        var bar = new StatusBar(new ActiveModel("ollama/m", ""), new ContextMeter(context), 128000, "", "", () => new GitState("main", ++reads));
+        var app = new TuiApp((_, _) => new StartedRun(stream, new CancellationTokenSource(), () => context.Messages.Add(usage)), posted.Enqueue, status: bar);
+        using var term = new TestTerminal(app, 60, 12, new TerminalOptions());
+        Assert.Contains("context 0% of 128k", term.Text);
+
+        term.Press("go\n");
+        await stream.EmitAsync(new TurnEndEvent(usage, []), CancellationToken.None);
+        await Replay<AgentEventMessage>();
+        Assert.True(app.State.Running);
+        Assert.Contains("context 25% of 128k", term.Text); // while the run goes on
+        Assert.Equal(0, reads);
+
+        stream.SetResult([]);
+        stream.Close();
+        await app.Drain;
+        await Replay<GitStateMessage>();
+        Assert.Contains("context 25% of 128k · main (1 changed)", term.Text);
+
+        async Task Replay<T>()
+        {
+            for (var i = 0; i < 200; i++)
+            {
+                while (posted.TryDequeue(out var message))
+                {
+                    term.Post(message);
+                    if (message is T)
+                    {
+                        return;
+                    }
+                }
+                await Task.Delay(10);
+            }
+            Assert.Fail($"no {typeof(T).Name}");
+        }
+    }
+
+    [Fact]
+    public async Task ResultsCanBeOpenedWhileAQuestionWaits()
+    {
+        var (h, runs) = Asking();
+        using var _ = h;
+        await h.Question();
+
+        h.Term.Press('o', Modifiers.Ctrl);
+
+        Assert.Contains("allow act?", h.Term.Text);
+        Assert.NotNull(h.App.State.Question);
+        Assert.Equal(0, runs());
+        h.Term.Press('c', Modifiers.Ctrl);
+        await h.Settle();
     }
 
     [Fact]

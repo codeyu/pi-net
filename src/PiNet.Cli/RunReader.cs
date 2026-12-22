@@ -5,6 +5,7 @@
 
 using System.Text.Json;
 using PiNet.AgentCore;
+using PiNet.AgentTool;
 
 namespace PiNet.Cli;
 
@@ -17,10 +18,14 @@ internal interface IRunView
     /// <summary>The reply is complete; the next Reply belongs to another one.</summary>
     void ReplyDone();
 
-    void ToolStarted(string id, string label);
+    /// <summary>A tool starts. label is the call on one line, detail its arguments in full.</summary>
+    void ToolStarted(string id, string label, string detail);
 
-    /// <summary>A tool finished. Tools can run side by side, so this may not be the one started last.</summary>
-    void ToolEnded(string id, string name, string text, bool isError);
+    /// <summary>
+    /// A tool finished. Tools can run side by side, so this may not be the one
+    /// started last. isDiff: text ends with a diff.
+    /// </summary>
+    void ToolEnded(string id, string name, string text, bool isError, bool isDiff);
 
     /// <summary>
     /// The user must decide whether a tool call may run. what is the call in full.
@@ -74,13 +79,13 @@ internal sealed class RunReader(IRunView view)
                 break;
             case ToolExecutionStartEvent start:
                 _started.Add(start.ToolCallId);
-                view.ToolStarted(start.ToolCallId, Label(start.ToolName, start.Args as JsonElement? ?? default));
+                ShowCall(start.ToolCallId, start.ToolName, start.Args as JsonElement? ?? default);
                 break;
             // A call that is refused (unknown tool, bad arguments) ends without
             // having started. It waits for the end of the turn, which has the call.
             case ToolExecutionEndEvent end when _started.Contains(end.ToolCallId):
                 _ended.Add(end.ToolCallId);
-                view.ToolEnded(end.ToolCallId, end.ToolName, ContentText(end.Result.Content), end.IsError);
+                view.ToolEnded(end.ToolCallId, end.ToolName, ContentText(end.Result.Content), end.IsError, HasDiff(end.Result.Details));
                 break;
             case TurnEndEvent turn:
                 ShowText(turn.Message);
@@ -90,7 +95,7 @@ internal sealed class RunReader(IRunView view)
                 {
                     if (!_started.Remove(call.Id))
                     {
-                        view.ToolStarted(call.Id, Label(call.Name, call.Arguments));
+                        ShowCall(call.Id, call.Name, call.Arguments);
                     }
                 }
                 foreach (var result in turn.ToolResults)
@@ -122,7 +127,7 @@ internal sealed class RunReader(IRunView view)
                 ShowOutcome(assistant);
                 foreach (var call in assistant.ToolCalls())
                 {
-                    view.ToolStarted(call.Id, Label(call.Name, call.Arguments));
+                    ShowCall(call.Id, call.Name, call.Arguments);
                 }
                 break;
             case ToolResultMessage result:
@@ -143,7 +148,13 @@ internal sealed class RunReader(IRunView view)
     }
 
     private void ShowResult(ToolResultMessage result) =>
-        view.ToolEnded(result.ToolCallId, result.ToolName, ContentText(result.Content), result.IsError);
+        view.ToolEnded(result.ToolCallId, result.ToolName, ContentText(result.Content), result.IsError, HasDiff(result.Details));
+
+    private void ShowCall(string id, string name, JsonElement arguments) => view.ToolStarted(id, Label(name, arguments), Detail(arguments));
+
+    // Details are an object in a live run and JSON in a stored one.
+    private static bool HasDiff(object? details) =>
+        details is EditDetails || (details is JsonElement { ValueKind: JsonValueKind.Object } json && json.TryGetProperty("diff", out _));
 
     // Provider and transport failures ride turn_end as a terminal message rather
     // than failing the stream (FR-13). Without this, the user would be back at the
@@ -160,12 +171,39 @@ internal sealed class RunReader(IRunView view)
         }
     }
 
-    /// <summary>Label is a tool call on one line: its name and its arguments (Go: ToolCallLabel).</summary>
+    // The argument that says what a call is about, as text: "read a.txt" (Go: primaryArg).
+    private static readonly Dictionary<string, string> MainArgument = new()
+    {
+        ["bash"] = "command", ["read"] = "path", ["write"] = "path", ["edit"] = "path", ["grep"] = "pattern", ["find"] = "glob",
+    };
+
+    // Too long for one line; Detail has them, and an edit's result shows its diff.
+    private static readonly string[] LongArguments = ["content", "old_string", "new_string"];
+
+    /// <summary>
+    /// Label is a tool call on one line: its name, its main argument and the others
+    /// as JSON (Go: ToolCallLabel). A tool not known here has them all as JSON.
+    /// </summary>
     internal static string Label(string name, JsonElement arguments)
     {
+        if (arguments.ValueKind == JsonValueKind.Object && MainArgument.TryGetValue(name, out var main)
+            && arguments.TryGetProperty(main, out var value) && value.ValueKind == JsonValueKind.String)
+        {
+            var rest = arguments.EnumerateObject().Where(p => p.Name != main && !LongArguments.Contains(p.Name)).ToDictionary(p => p.Name, p => p.Value);
+            return $"{name} {OneLine(Approvals.Visible(value.GetString()!))}"
+                + (rest.Count > 0 ? " " + OneLine(Approvals.Visible(JsonSerializer.Serialize(rest, Readable))) : "");
+        }
         var args = arguments.ValueKind == JsonValueKind.Undefined ? "" : Approvals.Visible(ReadableJson(arguments));
         return args is "" or "{}" or "null" ? name : name + " " + OneLine(args);
     }
+
+    /// <summary>Detail is the arguments in full, one per line; text of several lines starts on its own.</summary>
+    internal static string Detail(JsonElement arguments) => arguments.ValueKind != JsonValueKind.Object ? ""
+        : Approvals.Visible(string.Join('\n', arguments.EnumerateObject().Select(p =>
+        {
+            var text = p.Value.ValueKind == JsonValueKind.String ? p.Value.GetString()!.ReplaceLineEndings("\n") : ReadableJson(p.Value);
+            return $"{p.Name}:{(text.Contains('\n') ? "\n" : " ")}{text}";
+        })));
 
     internal static string ReadableJson(JsonElement json) => JsonSerializer.Serialize(json, Readable);
 

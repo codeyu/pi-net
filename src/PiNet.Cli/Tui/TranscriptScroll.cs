@@ -7,8 +7,8 @@ namespace PiNet.Cli.Tui;
 /// TranscriptScroll decides which rows are on screen. It either follows the
 /// newest output or holds the place the user scrolled up to. The place is an
 /// entry and a row in it, not a count of rows from the top: a count would point
-/// at other text once a narrower window wraps the entries above differently, and
-/// keeping it would mean laying out the whole history for every frame.
+/// at other text once a narrower window wraps the entries above differently or
+/// Ctrl+O opens one of them.
 /// </summary>
 internal sealed class TranscriptScroll
 {
@@ -17,6 +17,9 @@ internal sealed class TranscriptScroll
 
     /// <summary>Following is true while the newest output stays in view.</summary>
     public bool Following => _top is null;
+
+    /// <summary>The place scrolled up to; null while following.</summary>
+    public (int Entry, int Row)? Top => _top;
 
     /// <summary>Follow goes back to the newest output.</summary>
     public void Follow() => _top = null;

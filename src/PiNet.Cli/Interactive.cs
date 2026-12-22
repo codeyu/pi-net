@@ -5,6 +5,7 @@
 using System.Text;
 using PiNet.Cli.Tui;
 using PiNet.Provider;
+using PiNet.Runtime;
 using Tuinet;
 
 namespace PiNet.Cli;
@@ -24,7 +25,9 @@ internal static class Interactive
     public static int Run(InteractiveSetup setup)
     {
         using var terminal = Terminal.Open(TerminalOptions);
-        terminal.Run(NewApp(setup, terminal.Post), Terminal.DefaultFrameMs);
+        var app = NewApp(setup, terminal.Post);
+        app.RefreshGit();
+        terminal.Run(app, Terminal.DefaultFrameMs);
         return CliApp.ExitOk;
     }
 
@@ -72,7 +75,12 @@ internal static class Interactive
     /// <summary>NewApp builds the TUI: the resumed conversation, then any startup notices.</summary>
     internal static TuiApp NewApp(InteractiveSetup setup, Action<object> post)
     {
-        var app = new TuiApp(Conversation.NewRunFn(setup), post, setup.Slash, picker: NewModelPicker(setup.Active)).WithHistory(setup.Session.Context.Messages);
+        var status = new StatusBar(setup.Active, new ContextMeter(setup.Session.Context), setup.ContextWindow, setup.Cwd,
+            Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+            () => setup.Cwd.Length > 0 ? GitState.Read(setup.Cwd, setup.Approvals.IsTrusted) : null);
+        var app = new TuiApp(Conversation.NewRunFn(setup), post, setup.Slash, picker: NewModelPicker(setup.Active), status: status)
+            .WithHistory(setup.Session.Context.Messages);
+        app.State.AddNotice(setup.Welcome);
         foreach (var notice in setup.Notices)
         {
             app.State.AddNotice(notice);

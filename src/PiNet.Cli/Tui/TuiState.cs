@@ -27,7 +27,27 @@ internal enum EntryKind
 /// TranscriptEntry is one line of the conversation. A streaming assistant entry
 /// is replaced in place by each message_update.
 /// </summary>
-internal sealed record TranscriptEntry(EntryKind Kind, string Text, bool Streaming = false);
+internal sealed record TranscriptEntry(EntryKind Kind, string Text, bool Streaming = false)
+{
+    /// <summary>How a tool call is doing.</summary>
+    public ToolStatus Status { get; init; }
+
+    /// <summary>A tool call's arguments in full.</summary>
+    public string Detail { get; init; } = "";
+
+    /// <summary>Whether a tool result ends with a diff.</summary>
+    public bool IsDiff { get; init; }
+}
+
+/// <summary>ToolStatus is how a tool call is doing.</summary>
+internal enum ToolStatus
+{
+    Running,
+    Done,
+
+    /// <summary>It failed, was refused, or never ended.</summary>
+    Failed,
+}
 
 /// <summary>
 /// ToolQuestion asks whether a tool call may run. It starts on "No": Enter may
@@ -122,6 +142,7 @@ internal sealed class TuiState : IRunView
                     break;
             }
         }
+        StopPending();
     }
 
     /// <summary>
@@ -258,6 +279,7 @@ internal sealed class TuiState : IRunView
             return false;
         }
         ReplyDone();
+        StopPending();
         Question = null;
         Running = false;
         if (error is not null)
@@ -292,23 +314,41 @@ internal sealed class TuiState : IRunView
         }
     }
 
-    void IRunView.ToolStarted(string id, string label)
+    // StopPending: a call that is still without a result will not get one.
+    private void StopPending()
     {
-        var entry = new TranscriptEntry(EntryKind.ToolCall, label);
+        foreach (var (_, entry) in _pending)
+        {
+            SetStatus(entry, ToolStatus.Failed);
+        }
+        _pending.Clear();
+    }
+
+    // SetStatus replaces a call's entry and returns its place.
+    private int SetStatus(TranscriptEntry entry, ToolStatus status)
+    {
+        var at = _transcript.FindLastIndex(e => ReferenceEquals(e, entry));
+        _transcript[at] = entry with { Status = status };
+        return at;
+    }
+
+    void IRunView.ToolStarted(string id, string label, string detail)
+    {
+        var entry = new TranscriptEntry(EntryKind.ToolCall, label) { Detail = detail };
         _transcript.Add(entry);
         _pending.Add((id, entry));
     }
 
     // A result goes under its own call, also when several tools run side by side.
-    void IRunView.ToolEnded(string id, string name, string text, bool isError)
+    void IRunView.ToolEnded(string id, string name, string text, bool isError, bool isDiff)
     {
         var at = _transcript.Count;
         if (_pending.FindLastIndex(p => p.Id == id) is var pending and >= 0)
         {
-            at = _transcript.FindIndex(e => ReferenceEquals(e, _pending[pending].Entry)) + 1;
+            at = SetStatus(_pending[pending].Entry, isError ? ToolStatus.Failed : ToolStatus.Done) + 1;
             _pending.RemoveAt(pending);
         }
-        _transcript.Insert(at, new TranscriptEntry(EntryKind.ToolResult, text));
+        _transcript.Insert(at, new TranscriptEntry(EntryKind.ToolResult, text) { IsDiff = isDiff });
     }
 
     // The call goes into the transcript in full, where it can be scrolled.

@@ -44,7 +44,8 @@ public class TuiThemeTests
 
         Assert.Equal(theme.User, StyleAt(term, "you>"));
         Assert.Equal(theme.Assistant, StyleAt(term, "answer"));
-        Assert.Equal(theme.ToolCall, StyleAt(term, "⚙ read"));
+        Assert.Equal(theme.Added, StyleAt(term, "✓ read"));
+        Assert.Equal(theme.ToolCall, StyleAt(term, "read"));
         Assert.Equal(theme.ToolResult, StyleAt(term, "↳ contents"));
         Assert.Equal(theme.System, StyleAt(term, "· status"));
         Assert.Equal(theme.Error, StyleAt(term, "· error: broken"));
@@ -77,7 +78,7 @@ public class TuiThemeTests
         var codes = Regex.Matches(term.Tty.WrittenText, @"\x1b\[([0-9;]*)m")
             .SelectMany(m => m.Groups[1].Value.Split(';', StringSplitOptions.RemoveEmptyEntries)).Select(int.Parse);
         Assert.Equal(color, codes.Any(c => c is >= 30 and <= 38 or >= 40 and <= 48 or >= 90 and <= 107));
-        foreach (var prefix in new[] { "you> question", "⚙ read", "↳ contents", "· status", "· error: broken" })
+        foreach (var prefix in new[] { "you> question", "✓ read", "↳ contents", "· status", "· error: broken" })
         {
             Assert.Contains(prefix, term.Text); // the role shows without color
         }

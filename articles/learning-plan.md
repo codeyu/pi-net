@@ -171,6 +171,9 @@ pigo 有不少提交只改文档（如 112～135 写电子书，314～329 建网
 | 消息里带一个应答用的 `chan bool` | 事件里带一个 `TaskCompletionSource<T>`，用 `WaitAsync(ct)` 等待 | 第 53 篇 |
 | `sync.Mutex` 保护一段会等待的代码 | `SemaphoreSlim(1, 1)`，因为 `lock` 里不能 `await` | 第 53 篇 |
 | `len(s)` 是字节数 | `s.Length` 是 UTF-16 字符数；要字节数用 `Encoding.UTF8.GetByteCount` | 第 54 篇 |
+| `map[string]any` 里的元数据 | `object?`：实时是具体类型，从 JSON 读回来是 `JsonElement`，两种都要认 | 第 55 篇 |
+| 比较指针，判断是不是同一个对象 | `ReferenceEquals`；`record` 的 `==` 会比较每个字段 | 第 55 篇 |
+| `exec.Command("git", …)` | `ProcessStartInfo`；Windows 上先在 `PATH` 里找到完整路径 | 第 56 篇 |
 | `glamour`（内部用 `goldmark`） | `Markdig` 解析，`MarkdownView` 显示 | 第 44 篇 |
 | `spinner.Tick` 消息循环 | `IApp.NextDueMs` 加 `Spinner.Frame(…, nowMs, …)` | 第 43 篇 |
 | `bool` 加位置两个字段 | 可空元组 `(int, int)?`，`null` 表示跟随 | 第 42 篇 |
@@ -261,6 +264,8 @@ pigo 有不少提交只改文档（如 112～135 写电子书，314～329 建网
 | 52 | 第 1 组：一个核心，两个界面 | [0052](0052-one-core-two-front-ends.md) | [ ] | [ ] | [ ] | [ ] |
 | 53 | 第 2 组：先问，再动手 | [0053](0053-ask-before-acting.md) | [ ] | [ ] | [ ] | [ ] |
 | 54 | 第 3 组：对话太长时，先写摘要 | [0054](0054-compaction.md) | [ ] | [ ] | [ ] | [ ] |
+| 55 | 第 4 组：看清每一次工具调用 | [0055](0055-tool-cards.md) | [ ] | [ ] | [ ] | [ ] |
+| 56 | 第 4 组：状态栏，以及 git status 的陷阱 | [0056](0056-status-bar.md) | [ ] | [ ] | [ ] | [ ] |
 
 ### 薄弱点清单
 

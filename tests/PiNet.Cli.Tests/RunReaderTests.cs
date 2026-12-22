@@ -40,10 +40,10 @@ public class RunReaderTests
 
         state.ApplyEvent(1, new MessageEndEvent(reply));
         state.ApplyEvent(1, Start(TwoCalls[0]));
-        Assert.Equal(["Assistant: Looking.", "ToolCall: read {\"path\":\"a.txt\"}"], Shown(state));
+        Assert.Equal(["Assistant: Looking.", "ToolCall: read a.txt"], Shown(state));
 
         state.ApplyEvent(1, End(TwoCalls[0], "text"));
-        string[] complete = ["Assistant: Looking.", "ToolCall: read {\"path\":\"a.txt\"}", "ToolResult: text"];
+        string[] complete = ["Assistant: Looking.", "ToolCall: read a.txt", "ToolResult: text"];
         Assert.Equal(complete, Shown(state));
 
         // The end of the turn has it all again and must add nothing.
@@ -68,7 +68,7 @@ public class RunReaderTests
         replayed.Replay([new UserMessage([new TextContent("go")]), reply, .. results]);
 
         Assert.Equal(
-            ["Assistant: Both.", "ToolCall: read {\"path\":\"a.txt\"}", "ToolResult: A", "ToolCall: bash {\"command\":\"ls\"}", "ToolResult: B"],
+            ["Assistant: Both.", "ToolCall: read a.txt", "ToolResult: A", "ToolCall: bash ls", "ToolResult: B"],
             Shown(live));
         Assert.Equal(live.Transcript, replayed.Transcript);
     }
@@ -84,7 +84,7 @@ public class RunReaderTests
         Assert.Empty(Shown(state));
         state.ApplyEvent(1, new TurnEndEvent(reply, [Result(TwoCalls[0], "unknown tool")]));
 
-        Assert.Equal(["ToolCall: read {\"path\":\"a.txt\"}", "ToolResult: unknown tool"], Shown(state));
+        Assert.Equal(["ToolCall: read a.txt", "ToolResult: unknown tool"], Shown(state));
     }
 
     [Fact]
@@ -114,7 +114,7 @@ public class RunReaderTests
 
         state.ApplyEvent(2, new TurnEndEvent(Reply("", TwoCalls[0]), [Result(TwoCalls[0], "new")]));
 
-        Assert.Equal(["User: again", "ToolCall: read {\"path\":\"a.txt\"}", "ToolResult: new"], Shown(state)[1..]);
+        Assert.Equal(["User: again", "ToolCall: read a.txt", "ToolResult: new"], Shown(state)[1..]);
     }
 
     [Fact]
@@ -142,9 +142,30 @@ public class RunReaderTests
 
     [Theory]
     [InlineData("{}", "read")]
-    [InlineData("""{"path":"a"}""", """read {"path":"a"}""")]
-    [InlineData("{\n \"path\": \"\\u4f60\\u597d\"}", "read {\"path\":\"你好\"}")]
+    [InlineData("""{"path":"a"}""", "read a")]
+    [InlineData("""{"limit":5,"path":"a"}""", """read a {"limit":5}""")]
+    [InlineData("""{"path":3}""", """read {"path":3}""")]
+    [InlineData("{\n \"path\": \"\\u4f60\\u597d\"}", "read 你好")]
+    [InlineData("""{"path":"a\nb"}""", "read a …")]
     public void ALabelIsOneLine(string arguments, string expected) => Assert.Equal(expected, RunReader.Label("read", Json(arguments)));
+
+    [Theory]
+    [InlineData("bash", """{"command":"ls -l","timeout_ms":5}""", """bash ls -l {"timeout_ms":5}""")]
+    [InlineData("grep", """{"pattern":"x","path":"src"}""", """grep x {"path":"src"}""")]
+    [InlineData("find", """{"glob":"*.cs"}""", "find *.cs")]
+    [InlineData("write", """{"path":"a","content":"long"}""", "write a")]
+    [InlineData("edit", """{"path":"a","old_string":"x","new_string":"y","replace_all":true}""", """edit a {"replace_all":true}""")]
+    [InlineData("other", """{"path":"a"}""", """other {"path":"a"}""")]
+    public void ALabelBeginsWithWhatTheCallIsAbout(string tool, string arguments, string expected) =>
+        Assert.Equal(expected, RunReader.Label(tool, Json(arguments)));
+
+    [Fact]
+    public void TheDetailHasEveryArgumentInFull()
+    {
+        Assert.Equal("path: a\ncontent:\none\ntwo\nlimit: 5", RunReader.Detail(Json("""{"path":"a","content":"one\r\ntwo","limit":5}""")));
+        Assert.Equal("command: a\\u001b[8m", RunReader.Detail(Json("""{"command":"a\u001b[8m"}""")));
+        Assert.Equal("", RunReader.Detail(default));
+    }
 
     [Fact]
     public void ALongLineIsCutBetweenCharacters()

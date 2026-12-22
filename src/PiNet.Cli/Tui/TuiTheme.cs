@@ -4,7 +4,7 @@
 // Colors are the 16 ANSI ones, which the user's terminal maps to its own scheme.
 // NO_COLOR is not handled here as it is in pigo: Tuinet honors it for the whole
 // screen when it writes (ColorMode.None). Meaning must therefore never rest on
-// color alone; the role prefixes ("you>", "●", "⚙", "↳", "·") carry it.
+// color alone; the role prefixes ("you>", "●", "⚙", "↳", "·", ToolCard.Marker) carry it.
 
 using Tuinet;
 
@@ -29,8 +29,12 @@ internal enum ThemeMode
 /// <param name="Accent">Hints, the running status, headings and a reply's marker.</param>
 /// <param name="Error">Error lines.</param>
 /// <param name="Code">Code in a reply.</param>
+/// <param name="Added">A line an edit added, and the marker of a tool that succeeded.</param>
+/// <param name="Removed">A line an edit removed.</param>
+/// <param name="Thumb">The scrollbar: a background, so it needs no character.</param>
 internal sealed record TuiTheme(
-    Style User, Style Assistant, Style ToolCall, Style ToolResult, Style System, Style Accent, Style Error, Style Code)
+    Style User, Style Assistant, Style ToolCall, Style ToolResult, Style System, Style Accent, Style Error, Style Code,
+    Style Added, Style Removed, Style Thumb)
 {
     /// <summary>
     /// Build returns the theme for mode. Both leave the reply in the terminal's
@@ -41,11 +45,13 @@ internal sealed record TuiTheme(
         ? new(
             User: Fg(Color.Blue, Attr.Bold), Assistant: Style.Default,
             ToolCall: Fg(Color.Magenta), ToolResult: Fg(Color.BrightBlack),
-            System: Fg(Color.Yellow), Accent: Fg(Color.Cyan), Error: Fg(Color.Red, Attr.Bold), Code: Fg(Color.Green))
+            System: Fg(Color.Yellow), Accent: Fg(Color.Cyan), Error: Fg(Color.Red, Attr.Bold), Code: Fg(Color.Green),
+            Added: Fg(Color.Green), Removed: Fg(Color.Red), Thumb: Fg(Color.BrightBlack, Attr.Reverse))
         : new(
             User: Fg(Color.BrightBlue, Attr.Bold), Assistant: Style.Default,
             ToolCall: Fg(Color.BrightMagenta), ToolResult: Fg(Color.BrightBlack),
-            System: Fg(Color.BrightYellow), Accent: Fg(Color.BrightCyan), Error: Fg(Color.BrightRed, Attr.Bold), Code: Fg(Color.BrightGreen));
+            System: Fg(Color.BrightYellow), Accent: Fg(Color.BrightCyan), Error: Fg(Color.BrightRed, Attr.Bold), Code: Fg(Color.BrightGreen),
+            Added: Fg(Color.BrightGreen), Removed: Fg(Color.BrightRed), Thumb: Fg(Color.BrightBlack, Attr.Reverse));
 
     private static Style Fg(Color color, Attr attributes = Attr.None) => new(color, default, attributes);
 }

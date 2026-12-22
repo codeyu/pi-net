@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Implementation Notes — pi-net 第 55、56 篇（路线图第 4 组）</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: #FAF9F6;
+      color: #1a1a1a;
+      padding: 2.5rem 2rem;
+      line-height: 1.7;
+    }
+    .container { max-width: 800px; margin: 0 auto; }
+    h1 { font-size: 1.375rem; font-weight: 700; margin-bottom: 0.25rem; }
+    .meta { color: #8B8680; font-size: 0.8125rem; margin-bottom: 2rem; }
+    h2 {
+      font-size: 1rem;
+      font-weight: 600;
+      margin-top: 2rem;
+      margin-bottom: 0.75rem;
+      padding-bottom: 0.375rem;
+      border-bottom: 1px solid #E8E4DE;
+      display: flex; align-items: center; gap: 0.5rem;
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+    .dot.design { background: #5B8A72; }
+    .dot.deviation { background: #D97757; }
+    .dot.tradeoff { background: #4A6FA5; }
+    .dot.question { background: #D4A843; }
+    .item {
+      background: #FFFFFF;
+      border: 1px solid #E8E4DE;
+      border-radius: 8px;
+      padding: 1rem 1.25rem;
+      margin-bottom: 0.75rem;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.03);
+    }
+    .item h3 { font-size: 0.875rem; font-weight: 600; margin-bottom: 0.375rem; }
+    .item p { font-size: 0.8125rem; color: #4A4540; margin-bottom: 0.375rem; }
+    .label {
+      display: inline-block; font-size: 0.6875rem; font-weight: 500;
+      padding: 0.125rem 0.5rem; border-radius: 4px; margin-right: 0.375rem;
+    }
+    .label-design { background: #F5F8F6; color: #5B8A72; border: 1px solid #5B8A72; }
+    .label-deviation { background: #FFF5F0; color: #D97757; border: 1px solid #D97757; }
+    .label-tradeoff { background: #F0F4F8; color: #4A6FA5; border: 1px solid #4A6FA5; }
+    .label-question { background: #FDF8F0; color: #D4A843; border: 1px solid #D4A843; }
+    .none { color: #B0AAA4; font-style: italic; font-size: 0.8125rem; }
+    code { background: #F0EEE9; padding: 0.05rem 0.3rem; border-radius: 3px; font-size: 0.78rem; }
+    .footer { text-align: center; margin-top: 2.5rem; color: #B0AAA4; font-size: 0.6875rem; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Implementation Notes</h1>
+    <p class="meta">pi-net 第 55、56 篇 &mdash; 路线图第 4 组：TUI 看得清 &mdash; 2026-12-23</p>
+    <p class="meta">对应 pigo 第 230～274 个提交中的 20 个；结构仿照 pigo 的决策记录（MIT, &copy; smallnest），内容是 C# 实现中的决策。</p>
+
+    <h2><span class="dot design"></span> Design Decisions</h2>
+    <div class="item">
+      <h3><span class="label label-design">Design</span> 结果里有没有差异，由工具说明</h3>
+      <p>看 <code>Details</code>，不看内容。<code>git diff</code> 的输出和 Markdown 列表也有 <code>-</code> 开头的行。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Design</span> 保留排好的行</h3>
+      <p>滚动条每一帧都需要全部内容的高度。条目不可变，用引用判断是否需要重新排。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Design</span> 上下文用量跟随事件</h3>
+      <p>运行中不读取消息列表，它由 agent 的线程修改；结束后再重新计算。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Design</span> 滚动条用背景色画</h3>
+      <p>不依赖字符宽度，<code>NO_COLOR</code> 时用反色。</p>
+    </div>
+
+    <h2><span class="dot deviation"></span> Deviations</h2>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 未信任的目录里不运行 git</h3>
+      <p><code>git status</code> 会运行仓库配置里的 <code>core.fsmonitor</code> 和 <code>filter.*.clean</code>，已用测试仓库确认。这时只读 <code>.git/HEAD</code>。pigo 一启动就运行。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 工具卡片没有边框</h3>
+      <p>省两行，复制的文字干净，也避免框线字符在中日文控制台里占两列。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> Ctrl+O 展开全部</h3>
+      <p>pigo 只展开最后一个，更早的打不开。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 截断按屏幕行计算</h3>
+      <p>pigo 按文本行，一个很长的行就能占满屏幕。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 中断的调用标成 <code>!</code></h3>
+      <p>pigo 的卡片会一直显示运行中。</p>
+    </div>
+
+    <h2><span class="dot tradeoff"></span> Tradeoffs</h2>
+    <div class="item">
+      <h3><span class="label label-tradeoff">Tradeoff</span> 未信任的目录里看不到改动数</h3>
+      <p>换来的是打开陌生项目时不运行其中的程序。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-tradeoff">Tradeoff</span> 不能用鼠标拖动滑块</h3>
+      <p>接管鼠标会让终端自己的选择和复制失效。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-tradeoff">Tradeoff</span> 没有彩色方块和 logo</h3>
+      <p>不要求安装 Nerd Font，也不占对话的位置。</p>
+    </div>
+
+    <h2><span class="dot question"></span> Open Questions</h2>
+    <div class="item">
+      <h3><span class="label label-question">Question</span> <code>bash</code> 工具里的 git</h3>
+      <p>模型运行 git 命令之前会询问，但用户未必知道 <code>git status</code> 也会运行程序。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-question">Question</span> 只能全部展开</h3>
+      <p>对话很长时，展开后要滚动很远。以后可以选择单个调用。</p>
+    </div>
+
+    <p class="footer">pi-net implementation notes</p>
+  </div>
+</body>
+</html>

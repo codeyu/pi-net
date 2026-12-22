@@ -74,3 +74,5 @@
 | 52 | [路线图](roadmap.md)第 1 组 | 一个核心，两个界面：行式 REPL | [0052-one-core-two-front-ends.md](0052-one-core-two-front-ends.md) |
 | 53 | [路线图](roadmap.md)第 2 组 | 先问，再动手：信任目录、执行前确认、工具名单 | [0053-ask-before-acting.md](0053-ask-before-acting.md) |
 | 54 | [路线图](roadmap.md)第 3 组 | 对话太长时，先写摘要：上下文压缩 | [0054-compaction.md](0054-compaction.md) |
+| 55 | [路线图](roadmap.md)第 4 组 | 看清每一次工具调用：状态、展开、差异 | [0055-tool-cards.md](0055-tool-cards.md) |
+| 56 | [路线图](roadmap.md)第 4 组 | 状态栏，以及 git status 的陷阱 | [0056-status-bar.md](0056-status-bar.md) |

@@ -88,11 +88,11 @@ public class TextLayoutTests
     private static AssistantMessage Reply(string text) => new([new TextContent(text)]);
 
     [Fact]
-    public void AToolResultStaysOnOneLine()
+    public void AToolResultIsWrappedAndCut()
     {
-        using var term = Screen(20, new ToolResultMessage("1", "read", [new TextContent("1:\t" + new string('中', 40) + "\r\nmore")]), Reply("done"));
+        using var term = Screen(20, new ToolResultMessage("1", "read", [new TextContent("1:\t" + new string('中', 60) + "\r\nmore")]), Reply("done"));
 
-        Assert.Equal(["  ↳ 1:    中中中中…", "● done", ""], Rows(term)[..3]);
+        Assert.Equal(["  ↳ 1:    中中中中中", "    中中中中中中中中", "    中中中中中中中中", "    中中中中中中中中", "    中中中中中中中中", "    … 4 more rows ·…", "● done"], Rows(term)[..7]);
     }
 
     [Fact]
