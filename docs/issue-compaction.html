@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Implementation Notes — pi-net 第 54 篇（路线图第 3 组）</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: #FAF9F6;
+      color: #1a1a1a;
+      padding: 2.5rem 2rem;
+      line-height: 1.7;
+    }
+    .container { max-width: 800px; margin: 0 auto; }
+    h1 { font-size: 1.375rem; font-weight: 700; margin-bottom: 0.25rem; }
+    .meta { color: #8B8680; font-size: 0.8125rem; margin-bottom: 2rem; }
+    h2 {
+      font-size: 1rem;
+      font-weight: 600;
+      margin-top: 2rem;
+      margin-bottom: 0.75rem;
+      padding-bottom: 0.375rem;
+      border-bottom: 1px solid #E8E4DE;
+      display: flex; align-items: center; gap: 0.5rem;
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+    .dot.design { background: #5B8A72; }
+    .dot.deviation { background: #D97757; }
+    .dot.tradeoff { background: #4A6FA5; }
+    .dot.question { background: #D4A843; }
+    .item {
+      background: #FFFFFF;
+      border: 1px solid #E8E4DE;
+      border-radius: 8px;
+      padding: 1rem 1.25rem;
+      margin-bottom: 0.75rem;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.03);
+    }
+    .item h3 { font-size: 0.875rem; font-weight: 600; margin-bottom: 0.375rem; }
+    .item p { font-size: 0.8125rem; color: #4A4540; margin-bottom: 0.375rem; }
+    .label {
+      display: inline-block; font-size: 0.6875rem; font-weight: 500;
+      padding: 0.125rem 0.5rem; border-radius: 4px; margin-right: 0.375rem;
+    }
+    .label-design { background: #F5F8F6; color: #5B8A72; border: 1px solid #5B8A72; }
+    .label-deviation { background: #FFF5F0; color: #D97757; border: 1px solid #D97757; }
+    .label-tradeoff { background: #F0F4F8; color: #4A6FA5; border: 1px solid #4A6FA5; }
+    .label-question { background: #FDF8F0; color: #D4A843; border: 1px solid #D4A843; }
+    .none { color: #B0AAA4; font-style: italic; font-size: 0.8125rem; }
+    code { background: #F0EEE9; padding: 0.05rem 0.3rem; border-radius: 3px; font-size: 0.78rem; }
+    .footer { text-align: center; margin-top: 2.5rem; color: #B0AAA4; font-size: 0.6875rem; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Implementation Notes</h1>
+    <p class="meta">pi-net 第 54 篇 &mdash; 路线图第 3 组：上下文压缩 &mdash; 2026-12-22</p>
+    <p class="meta">对应 pigo 第 62～65、275 个提交；结构仿照 pigo 的决策记录（MIT, &copy; smallnest），内容是 C# 实现中的决策。</p>
+
+    <h2><span class="dot design"></span> Design Decisions</h2>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> 插入标记，不删除消息</h3>
+      <p><strong>Choice:</strong> <code>CompactionMessage</code> 插在切点，<code>ContextRepair.ForRequest</code> 从最后一个标记开始发送。会话文件保留全部对话。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> 按 UTF-8 字节估算</h3>
+      <p><strong>Choice:</strong> Go 的 <code>len</code> 是字节数。用 C# 的 <code>Length</code> 会让中文少算三分之二。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> 标记里记录 <code>KeptCount</code></h3>
+      <p><strong>Choice:</strong> 留下来的回复带着压缩之前的用量。记录条数就能区分，不依赖时钟。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> 失败后同一次运行不再尝试</h3>
+      <p><strong>Choice:</strong> 每次尝试都是很长的请求。对话保持不变，运行继续。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> <code>/compact</code> 是没有 prompt 的运行</h3>
+      <p><strong>Choice:</strong> 复用事件流、取消和保存，两个界面不需要各写一套。</p>
+    </div>
+
+    <h2><span class="dot deviation"></span> Deviations</h2>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 第二次压缩合并第一次的摘要</h3>
+      <p><strong>Implemented:</strong> pigo 有更新用的提示，但两处调用都没有传入旧摘要，第一次的内容会丢失。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 每次请求之前检查</h3>
+      <p><strong>Implemented:</strong> pigo 在每轮结束后检查，恢复的长会话第一次请求就可能失败。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 最后的结果很大时退到它的调用</h3>
+      <p><strong>Implemented:</strong> pigo 找不到切点，不压缩。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 预留和保留的大小随窗口缩小</h3>
+      <p><strong>Implemented:</strong> pigo 是固定值，窗口小于 16384 时每一轮都会压缩。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 被截断的摘要算失败</h3>
+      <p><strong>Implemented:</strong> pigo 会接受，丢掉的部分没有提示。</p>
+    </div>
+
+    <h2><span class="dot tradeoff"></span> Tradeoffs</h2>
+    <div class="item">
+      <h3><span class="label label-tradeoff">Tradeoff</span> 会话文件会更大</h3>
+      <p>换来的是原文不丢失。第 7 组的会话树也需要完整的历史。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-tradeoff">Tradeoff</span> 默认窗口 128000</h3>
+      <p>对大窗口的模型来说压缩得偏早，但请求更便宜，也不需要联网查询。</p>
+    </div>
+
+    <h2><span class="dot question"></span> Open Questions</h2>
+    <div class="item">
+      <h3><span class="label label-question">Question</span> 每个模型的真实窗口</h3>
+      <p>移到路线图第 6 组，与在线模型列表一起做。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-question">Question</span> 超出窗口报错后自动压缩再试</h3>
+      <p>pi 有，pigo 没有。目前会显示服务商的错误，可以手动运行 <code>/compact</code>。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-question">Question</span> 小模型写的摘要不完全可靠</h3>
+      <p>真实测试中，免费模型翻译了专有名词，还加了一个没有人要求的下一步。前者改进了提示，后者还没有办法。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-question">Question</span> 摘要请求本身也可能超出窗口</h3>
+      <p>换到窗口小得多的模型时会发生，表现为压缩失败。</p>
+    </div>
+
+    <p class="footer">pi-net implementation notes</p>
+  </div>
+</body>
+</html>

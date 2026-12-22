@@ -285,7 +285,7 @@ public sealed class CliTests : IDisposable
         var (code, stdout, stderr) = await Run(args);
 
         Assert.Equal((CliApp.ExitOk, ""), (code, stderr));
-        foreach (var flag in new[] { "print", "model", "base-url", "output-format", "no-tools", "no-tui", "no-skills", "approve", "allowed-tools", "disallowed-tools", "list-sessions", "resume", "continue", "help" })
+        foreach (var flag in new[] { "print", "model", "base-url", "output-format", "no-tools", "no-tui", "no-skills", "approve", "allowed-tools", "disallowed-tools", "context-window", "list-sessions", "resume", "continue", "help" })
         {
             Assert.Contains($"--{flag} ", stdout);
         }
@@ -398,6 +398,23 @@ public sealed class CliTests : IDisposable
 
         Assert.False(CliApp.TryParse(["-approve"], out _, out var error)); // would be -a -p "prove"
         Assert.Contains("--approve", error);
+    }
+
+    [Theory]
+    [InlineData(128000)]
+    [InlineData(32000, "--context-window", "32000")]
+    [InlineData(0, "--context-window=0")]
+    public async Task TheContextWindowCanBeGiven(int expected, params string[] args) =>
+        Assert.Equal(expected, (await RunTui(args)).Setup!.ContextWindow);
+
+    [Theory]
+    [InlineData("-1")]
+    [InlineData("32k")]
+    [InlineData("")]
+    public void AContextWindowIsANumber(string value)
+    {
+        Assert.False(CliApp.TryParse(["--context-window", value], out _, out var error));
+        Assert.Contains("--context-window", error);
     }
 
     [Fact]

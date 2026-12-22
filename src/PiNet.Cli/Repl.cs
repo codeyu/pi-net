@@ -66,6 +66,9 @@ internal sealed class Repl(
                 case UserLineKind.Notice:
                     Line(line.Text);
                     break;
+                case UserLineKind.Compact:
+                    await RunPromptAsync(null);
+                    break;
                 case UserLineKind.Prompt:
                     await RunPromptAsync(line.Text);
                     break;
@@ -95,7 +98,7 @@ internal sealed class Repl(
         return true;
     }
 
-    private async Task RunPromptAsync(string prompt)
+    private async Task RunPromptAsync(string? prompt)
     {
         // There is no steering here: what is typed during a run stays in the
         // console and is the next prompt.

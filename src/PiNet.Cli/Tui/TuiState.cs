@@ -128,7 +128,7 @@ internal sealed class TuiState : IRunView
     /// Submit handles Enter. Idle: starts a run (returns the prompt and true;
     /// the caller launches the loop under the new RunId). Running: queues the
     /// text as steering, echoes it, and returns false. Blank input is ignored.
-    /// Any submit disarms Ctrl+C.
+    /// Any submit disarms Ctrl+C. The prompt of /compact is null.
     ///
     /// slash, when given, expands a "/name" line first: the transcript shows what
     /// was typed, and the expanded text is what runs or is queued. An unknown
@@ -137,7 +137,7 @@ internal sealed class TuiState : IRunView
     /// aborts it (abortStartedRun), and sends "/name" typed during a run to the
     /// model unexpanded.
     /// </summary>
-    public bool Submit(string input, out string prompt, SlashRegistry? slash = null)
+    public bool Submit(string input, out string? prompt, SlashRegistry? slash = null)
     {
         CtrlCArmed = false;
         prompt = input.Trim();
@@ -147,8 +147,12 @@ internal sealed class TuiState : IRunView
         }
         _transcript.Add(new TranscriptEntry(EntryKind.User, prompt));
         var line = UserLine.Read(prompt, slash);
-        prompt = line.Text;
-        if (line.Kind != UserLineKind.Prompt)
+        prompt = line.Kind == UserLineKind.Compact ? null : line.Text;
+        if (Running && line.Kind == UserLineKind.Compact)
+        {
+            line = new(UserLineKind.Notice, "a run is in progress: it summarizes older messages itself when it needs room");
+        }
+        if (line.Kind is not (UserLineKind.Prompt or UserLineKind.Compact))
         {
             if (line.Kind == UserLineKind.Notice)
             {
@@ -170,7 +174,7 @@ internal sealed class TuiState : IRunView
         {
             lock (_steeringLock)
             {
-                _steering.Add(prompt);
+                _steering.Add(line.Text);
             }
             prompt = "";
             return false;

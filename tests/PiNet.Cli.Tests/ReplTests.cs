@@ -29,7 +29,7 @@ public sealed class ReplTests : IDisposable
         var approvals = new Approvals(new TrustStore(Path.Combine(_store.Directory, "trust.json")), _store.Directory, approved);
         SessionCommands.Add(slash, active, approvals);
         slash.AddUser(new SlashCommand("twice", "", SlashCommandSource.User, args => $"{args} {args}"));
-        var setup = new InteractiveSetup(active, tools, new CredentialStore(getEnvironmentVariable: _ => null), session, slash, approvals, ["a startup notice"]);
+        var setup = new InteractiveSetup(active, tools, new CredentialStore(getEnvironmentVariable: _ => null), session, slash, approvals, ["a startup notice"], ContextWindow: 8000);
         return new Repl(setup, Conversation.NewRunFn(setup), input, _out, color);
     }
 
@@ -242,6 +242,25 @@ public sealed class ReplTests : IDisposable
             Assert.Equal(0, runs);
             Assert.Equal("yes", RunReader.ContentText(Assert.IsType<UserMessage>(provider.RequestAt(1).Context.Messages[^1]).Content));
         }
+    }
+
+    [Fact]
+    public async Task CompactSummarizesSavesAndAResumedSessionStillHasIt()
+    {
+        var provider = new FauxProvider(TextTurn("reply one"), TextTurn(new string('b', 9000)), TextTurn("SUMMARY"), TextTurn("after"));
+
+        var text = await Run(provider, $"/compact\n{new string('a', 9000)}\nmore\n/compact now\n/compact\ngo on\n");
+
+        Assert.Contains("nothing to summarize", text);
+        Assert.Contains("usage: /compact", text);
+        Assert.Contains("3 messages summarized, the last 1 kept", text);
+        Assert.Equal(3, provider.RequestAt(3).Context.Messages.Count);
+
+        var again = new FauxProvider(TextTurn("resumed"));
+        var id = Assert.Single(_store.List()).Id;
+        Assert.Equal(7, _store.Load(id).Messages.Count);
+        await Run(again, "hi\n", resume: id);
+        Assert.Contains("SUMMARY", RunReader.ContentText(((UserMessage)again.RequestAt(0).Context.Messages[0]).Content));
     }
 
     [Fact]

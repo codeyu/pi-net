@@ -30,6 +30,18 @@ public sealed class SessionTests : IDisposable
     // ---- ported from pigo ----
 
     [Fact]
+    public void ACompactionIsStoredWithTheWholeConversation()
+    {
+        var marker = new CompactionMessage("摘要") { KeptCount = 1, TokensBefore = 9, ReadFiles = ["a"], ModifiedFiles = ["b"] };
+
+        _store.Save(new SessionHeader { Id = "compacted" }, [new UserMessage([new TextContent("old")]), marker, new UserMessage([new TextContent("new")])]);
+
+        var messages = _store.Load("compacted").Messages;
+        Assert.Equal(3, messages.Count);
+        Assert.Equivalent(marker, messages[1], strict: true);
+    }
+
+    [Fact]
     public void SaveLoadRoundTrip()
     {
         var header = Header(SessionStore.NewId(Now)) with { Model = "anthropic/claude-opus-4", Provider = "anthropic", SystemPrompt = "You are pinet." };
@@ -94,7 +106,7 @@ public sealed class SessionTests : IDisposable
 
         var e = Assert.Throws<SessionException>(() => _store.Load("future"));
 
-        Assert.Contains("newer than the supported 1", e.Message);
+        Assert.Contains("newer than the supported 2", e.Message);
     }
 
     [Fact]
@@ -122,7 +134,7 @@ public sealed class SessionTests : IDisposable
         Assert.DoesNotContain('\r', text);
         var lines = text.Split('\n');
         Assert.Equal(4, lines.Length); // header, two messages, end of file
-        Assert.StartsWith("""{"version":1,"id":"shape","createdAt":"2026-07-10T14:25:30Z",""", lines[0]);
+        Assert.StartsWith("""{"version":2,"id":"shape","createdAt":"2026-07-10T14:25:30Z",""", lines[0]);
         Assert.Contains("\"role\":\"user\"", lines[1]);
         Assert.Contains("第一行\\n第二行", lines[1]); // readable, and the newline is escaped
         Assert.Equal("", lines[3]);

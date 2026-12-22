@@ -69,7 +69,8 @@ internal sealed class ActiveModel
 /// <summary>InteractiveSetup is everything a front end needs, resolved by the CLI.</summary>
 internal sealed record InteractiveSetup(
     ActiveModel Active, IReadOnlyList<IAgentTool> Tools,
-    CredentialStore Credentials, InteractiveSession Session, SlashRegistry Slash, Approvals Approvals, IReadOnlyList<string> Notices);
+    CredentialStore Credentials, InteractiveSession Session, SlashRegistry Slash, Approvals Approvals, IReadOnlyList<string> Notices,
+    int ContextWindow = CliApp.DefaultContextWindow);
 
 /// <summary>
 /// InteractiveSession is the conversation the user is having: one AgentContext
@@ -149,6 +150,9 @@ internal enum UserLineKind
 
     /// <summary>Text is for the model.</summary>
     Prompt,
+
+    /// <summary>Summarize the older messages: a run without a prompt.</summary>
+    Compact,
 }
 
 /// <summary>UserLine is an input line understood: the same line does the same in every front end.</summary>
@@ -172,6 +176,10 @@ internal readonly record struct UserLine(UserLineKind Kind, string Text)
         {
             return new(UserLineKind.Exit, "");
         }
+        if (line == "/compact" && slash is not null)
+        {
+            return new(UserLineKind.Compact, "");
+        }
         if (slash?.Resolve(line) is not { } resolved)
         {
             return new(UserLineKind.Prompt, line);
@@ -183,11 +191,12 @@ internal readonly record struct UserLine(UserLineKind Kind, string Text)
 }
 
 /// <summary>
-/// RunFn starts an agent run for prompt. steering is consulted by the loop between
+/// RunFn starts an agent run for prompt, or, when that is null, only summarizes the
+/// older messages (/compact). steering is consulted by the loop between
 /// turns and returns (and clears) the queued steering text. Injected so a front
 /// end is testable without a real provider.
 /// </summary>
-internal delegate StartedRun RunFn(string prompt, Func<IReadOnlyList<string>> steering);
+internal delegate StartedRun RunFn(string? prompt, Func<IReadOnlyList<string>> steering);
 
 /// <summary>
 /// StartedRun is one run in flight. Settled is called once the stream has ended
@@ -265,16 +274,28 @@ internal static class Conversation
             var (model, providerName) = (setup.Active.Model, setup.Active.ProviderName);
             var cancel = new CancellationTokenSource();
             var agentContext = setup.Session.Context;
+            var loop = new LoopConfig
+            {
+                Model = setup.Active.WireId,
+                Provider = providerName,
+                Stream = setup.Active.Provider.AsStreamFn(),
+                GetApiKey = setup.Credentials.GetApiKeyAsync,
+                ContextWindow = setup.ContextWindow,
+            };
+            if (prompt is null)
+            {
+                return new StartedRun(AgentRunner.Compact(agentContext, loop, cancel.Token), cancel, () =>
+                {
+                    if (agentContext.Messages.Count > 0)
+                    {
+                        setup.Session.Save(model, providerName);
+                    }
+                });
+            }
             agentContext.Messages.Add(new UserMessage([new TextContent(prompt)]));
             var config = new RunConfig
             {
-                Loop = new LoopConfig
-                {
-                    Model = setup.Active.WireId,
-                    Provider = providerName,
-                    Stream = setup.Active.Provider.AsStreamFn(),
-                    GetApiKey = setup.Credentials.GetApiKeyAsync,
-                },
+                Loop = loop,
                 Batch = batch,
                 // Bridge the front end's steering queue into the loop's per-turn hook.
                 GetSteeringMessages = _ => ValueTask.FromResult<IReadOnlyList<Message>>(
@@ -354,6 +375,8 @@ internal static class SessionCommands
         registry.AddBuiltin(new SlashCommand("help", "list the commands", SlashCommandSource.Builtin, _ =>
             "commands:" + string.Concat(registry.List().Select(c => $"\n/{c.Name}" + (c.Description.Length > 0 ? " — " + Brief(c.Description) : ""))),
             IsAction: true));
+        registry.AddBuiltin(new SlashCommand("compact", "summarize the older messages, to make room for more", SlashCommandSource.Builtin,
+            _ => "usage: /compact", IsAction: true)); // reached only with arguments, see UserLine.Read
         // UserLine.Read acts on these. They are here for /help, for the menu, and so
         // that a user command cannot take the name.
         foreach (var name in UserLine.ExitCommands)

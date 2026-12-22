@@ -201,6 +201,28 @@ public class TuiAppTests
     }
 
     [Fact]
+    public async Task CompactIsARunWithoutAPromptAndNotSteering()
+    {
+        var gate = new TaskCompletionSource();
+        using var h = new Harness(new FauxProvider(ToolCallTurn("1", "wait", "{}"), TextTurn("done")), new ExecTool("wait", async _ =>
+        {
+            await gate.Task;
+            return new AgentToolResult([]);
+        }));
+        h.Term.Press("/compact\n");
+        await h.Settle();
+        Assert.Contains("nothing to summarize", h.Term.Text);
+
+        h.Term.Press("go\n/compact\n");
+        Assert.Contains("a run is in progress", h.Term.Text);
+        Assert.Empty(h.App.State.DrainSteering());
+        gate.SetResult();
+        await h.Settle();
+
+        Assert.Contains("done", h.Term.Text);
+    }
+
+    [Fact]
     public async Task CtrlCEndsARunThatIsWaitingForAnAnswer()
     {
         var (h, runs) = Asking();

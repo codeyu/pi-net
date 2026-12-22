@@ -47,8 +47,18 @@ public sealed class LoopConfig
     /// <summary>Provider is the provider name passed to GetApiKey.</summary>
     public string Provider { get; set; } = "";
 
+    /// <summary>
+    /// ContextWindow is how many tokens the model can take. Before a request comes
+    /// close to it, older messages are summarized. 0 = unknown, never.
+    /// </summary>
+    public int ContextWindow { get; set; }
+
     /// <summary>Extra is forwarded to StreamConfig.Extra.</summary>
     public IReadOnlyDictionary<string, object?>? Extra { get; set; }
+
+    // The key for one request: a fresh one, else the static one.
+    internal async ValueTask<string> ResolveApiKeyAsync(CancellationToken cancellationToken) =>
+        GetApiKey is not null && await GetApiKey(Provider, cancellationToken) is { Length: > 0 } fresh ? fresh : ApiKey;
 
     /// <summary>
     /// Clone returns a shallow copy. Go copies a struct when it is passed by
@@ -89,11 +99,7 @@ internal static class StreamResponse
         var llm = new LlmContext(agentContext.SystemPrompt, ContextRepair.ForRequest(messages), [.. agentContext.Tools]);
 
         // 4. resolve API key dynamically, fall back to static.
-        var key = config.ApiKey;
-        if (config.GetApiKey is not null && await config.GetApiKey(config.Provider, cancellationToken) is { Length: > 0 } dynamicKey)
-        {
-            key = dynamicKey;
-        }
+        var key = await config.ResolveApiKeyAsync(cancellationToken);
 
         // 5. build the provider stream.
         AssistantMessageEventStream stream;

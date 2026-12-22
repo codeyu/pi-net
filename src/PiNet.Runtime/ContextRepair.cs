@@ -19,7 +19,8 @@ internal static class ContextRepair
         "It may or may not have taken effect; check before repeating it.";
 
     /// <summary>
-    /// ForRequest returns messages with, for every assistant reply:
+    /// ForRequest returns the messages from the last compaction on, which becomes a
+    /// user message with the summary, and with, for every assistant reply:
     ///   - tool calls that have no result removed when the reply itself was cut
     ///     off (they never ran, and their arguments may be incomplete), or
     ///     answered with an error result when the reply was complete (the tool
@@ -29,8 +30,13 @@ internal static class ContextRepair
     internal static List<Message> ForRequest(IReadOnlyList<Message> messages)
     {
         var repaired = new List<Message>(messages.Count);
-        for (var i = 0; i < messages.Count; i++)
+        for (var i = Math.Max(Compaction.LastMarker(messages), 0); i < messages.Count; i++)
         {
+            if (messages[i] is CompactionMessage marker)
+            {
+                repaired.Add(Compaction.AsUserMessage(marker));
+                continue;
+            }
             if (messages[i] is not AssistantMessage assistant)
             {
                 repaired.Add(messages[i]);

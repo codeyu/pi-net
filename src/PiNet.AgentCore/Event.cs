@@ -30,6 +30,8 @@ public static class EventTypes
     public const string ToolExecutionUpdate = "tool_execution_update";
     public const string ToolExecutionEnd = "tool_execution_end";
     public const string ToolApproval = "tool_approval";
+    public const string CompactionStart = "compaction_start";
+    public const string CompactionEnd = "compaction_end";
 }
 
 /// <summary>AgentStartEvent is emitted once when a loop run begins.</summary>
@@ -99,6 +101,22 @@ public sealed record ToolExecutionUpdateEvent(string ToolCallId, string ToolName
 public sealed record ToolExecutionEndEvent(string ToolCallId, string ToolName, AgentToolResult Result, bool IsError) : AgentEvent
 {
     public override string EventType => EventTypes.ToolExecutionEnd;
+}
+
+/// <summary>CompactionStartEvent is emitted before older messages are summarized, which takes a model request.</summary>
+public sealed record CompactionStartEvent(int Tokens) : AgentEvent
+{
+    public override string EventType => EventTypes.CompactionStart;
+}
+
+/// <summary>
+/// CompactionEndEvent follows every CompactionStartEvent, unless the run was
+/// cancelled. With Error, or with Summarized 0 (all messages are recent), nothing
+/// was changed. Token numbers are estimates.
+/// </summary>
+public sealed record CompactionEndEvent(int TokensBefore, int TokensAfter, int Summarized, int Kept, string? Error = null) : AgentEvent
+{
+    public override string EventType => EventTypes.CompactionEnd;
 }
 
 /// <summary>

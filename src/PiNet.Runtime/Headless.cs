@@ -177,6 +177,19 @@ public static class Headless
                     envelope["text"] = updateText;
                 }
                 break;
+            case CompactionStartEvent e:
+                envelope["tokens"] = e.Tokens;
+                break;
+            case CompactionEndEvent e:
+                envelope["tokensBefore"] = e.TokensBefore;
+                envelope["tokensAfter"] = e.TokensAfter;
+                envelope["summarized"] = e.Summarized;
+                envelope["kept"] = e.Kept;
+                if (e.Error is not null)
+                {
+                    envelope["error"] = e.Error;
+                }
+                break;
             case ToolExecutionStartEvent e:
                 envelope["toolCallId"] = e.ToolCallId;
                 envelope["toolName"] = e.ToolName;

@@ -293,7 +293,7 @@ internal sealed class TuiApp(
         : 0;
 
     // StartRun launches the run and drains its stream on a background task.
-    private void StartRun(string prompt)
+    private void StartRun(string? prompt)
     {
         var runId = State.RunId;
         var started = run(prompt, State.DrainSteering);

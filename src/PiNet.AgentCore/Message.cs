@@ -8,10 +8,12 @@ public static class Roles
     public const string User = "user";
     public const string Assistant = "assistant";
     public const string ToolResult = "toolResult";
+    public const string Compaction = "compaction";
 }
 
 /// <summary>
-/// Message is the sealed base implemented by the three message roles.
+/// Message is the sealed base implemented by the three message roles and by
+/// CompactionMessage, which is not sent as such.
 /// AgentMessage (the loop's message abstraction) is simply Message: a global
 /// using alias declared in the .csproj (<c>&lt;Using Alias="AgentMessage" /&gt;</c>)
 /// documents intent at call sites that deal with the loop rather than raw LLM
@@ -22,6 +24,7 @@ public static class Roles
 [JsonDerivedType(typeof(UserMessage), Roles.User)]
 [JsonDerivedType(typeof(AssistantMessage), Roles.Assistant)]
 [JsonDerivedType(typeof(ToolResultMessage), Roles.ToolResult)]
+[JsonDerivedType(typeof(CompactionMessage), Roles.Compaction)]
 public abstract record Message
 {
     private protected Message() { }
@@ -114,6 +117,33 @@ public sealed record ToolResultMessage(
 
     [JsonPropertyName("timestamp")]
     public long Timestamp { get; init; }
+}
+
+/// <summary>
+/// CompactionMessage marks a place in the conversation: for the model, Summary
+/// stands in for everything before it. The messages before it are still there, for
+/// the user and in the session file.
+/// </summary>
+public sealed record CompactionMessage([property: JsonPropertyName("summary")] string Summary) : Message
+{
+    [JsonIgnore]
+    public override string Role => Roles.Compaction;
+
+    /// <summary>How many messages followed the mark when it was made. Their token usage is that of the longer context.</summary>
+    [JsonPropertyName("keptCount")]
+    public int KeptCount { get; init; }
+
+    /// <summary>The size of the context before, in tokens.</summary>
+    [JsonPropertyName("tokensBefore")]
+    public int TokensBefore { get; init; }
+
+    /// <summary>Files read, but not changed, up to here.</summary>
+    [JsonPropertyName("readFiles")]
+    public IReadOnlyList<string> ReadFiles { get; init; } = [];
+
+    /// <summary>Files written or edited up to here.</summary>
+    [JsonPropertyName("modifiedFiles")]
+    public IReadOnlyList<string> ModifiedFiles { get; init; } = [];
 }
 
 /// <summary>StopReason values, matching pi.</summary>

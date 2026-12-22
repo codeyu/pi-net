@@ -26,12 +26,19 @@ internal sealed record CliOptions
     public bool ListSessions { get; init; }
     public string Resume { get; init; } = "";
     public bool Continue { get; init; }
+    public int ContextWindow { get; init; } = CliApp.DefaultContextWindow;
     public bool Help { get; init; }
 }
 
 /// <summary>CliApp runs the pinet command.</summary>
 internal static class CliApp
 {
+    /// <summary>
+    /// What most hosted models can take at least. pinet does not look up the real
+    /// number yet; a smaller model needs --context-window.
+    /// </summary>
+    internal const int DefaultContextWindow = 128000;
+
     internal const int ExitOk = 0;
     internal const int ExitFailure = 1;
     internal const int ExitUsage = 2;
@@ -45,6 +52,8 @@ internal static class CliApp
               --allowed-tools list     only these tools, separated by commas; can be repeated
           -a, --approve                run tools without asking, for this session (a prompt with -p never asks)
               --base-url string        OpenAI-compatible endpoint to use instead of the provider's own
+              --context-window int     how many tokens the model can take; older messages are summarized
+                                       before that, 0 = never (default 128000)
               --continue               resume the most recent interactive session
           -h, --help                   show this help and exit
               --disallowed-tools list  all tools but these; wins over --allowed-tools
@@ -170,7 +179,7 @@ internal static class CliApp
             {
                 notices = [asks, .. notices];
             }
-            return await frontEnd(new InteractiveSetup(active, tools, credentials, session, slash, approvals, notices));
+            return await frontEnd(new InteractiveSetup(active, tools, credentials, session, slash, approvals, notices, options.ContextWindow));
         }
 
         HeadlessMode mode;
@@ -216,6 +225,7 @@ internal static class CliApp
                     Provider = providerName,
                     Stream = provider.AsStreamFn(),
                     GetApiKey = credentials.GetApiKeyAsync,
+                    ContextWindow = options.ContextWindow,
                 },
                 Batch = NewBatch(tools, credentials),
             },
@@ -373,7 +383,7 @@ internal static class CliApp
                 };
                 continue;
             }
-            if (name is not ("print" or "model" or "base-url" or "output-format" or "resume" or "allowed-tools" or "disallowed-tools"))
+            if (name is not ("print" or "model" or "base-url" or "output-format" or "resume" or "allowed-tools" or "disallowed-tools" or "context-window"))
             {
                 error = "unknown flag: " + label;
                 return false;
@@ -387,8 +397,15 @@ internal static class CliApp
                 }
                 value = args[++i];
             }
+            var window = 0;
+            if (name == "context-window" && !int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out window))
+            {
+                error = $"invalid argument \"{value}\" for \"{label}\" flag: not a number of tokens";
+                return false;
+            }
             options = name switch
             {
+                "context-window" => options with { ContextWindow = window },
                 "print" => options with { Prompt = value },
                 "model" => options with { Model = value },
                 "base-url" => options with { BaseUrl = value },

@@ -101,6 +101,13 @@ public static class AgentRunner
     /// </summary>
     public static LoopEventStream ContinueRun(AgentContext agentContext, RunConfig config, CancellationToken cancellationToken = default) =>
         AgentLoop.Continue(agentContext, config, cancellationToken);
+
+    /// <summary>
+    /// Compact summarizes the older messages now, whatever their size. The stream
+    /// has the compaction events only, and no messages as its result.
+    /// </summary>
+    public static LoopEventStream Compact(AgentContext agentContext, LoopConfig config, CancellationToken cancellationToken = default) =>
+        AgentLoop.Compact(agentContext, config, cancellationToken);
 }
 
 internal static class AgentLoop
@@ -136,6 +143,29 @@ internal static class AgentLoop
             return stream;
         }
         return Start(agentContext, config, cancellationToken);
+    }
+
+    internal static LoopEventStream Compact(AgentContext agentContext, LoopConfig config, CancellationToken cancellationToken)
+    {
+        var stream = new LoopEventStream(0);
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await Compaction.CompactAsync(agentContext, config, stream.EmitAsync, cancellationToken);
+                stream.SetResult([]);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                stream.SetResult([]);
+            }
+            catch (Exception e)
+            {
+                stream.SetError(e);
+            }
+            stream.Close();
+        }, CancellationToken.None);
+        return stream;
     }
 
     // RunLoopAsync is the producer: it drives the two-layer loop, emitting
@@ -186,11 +216,16 @@ internal static class AgentLoop
     {
         var agentContext = run.Context;
         await emit(new AgentStartEvent(), ct);
+        var mayCompact = true;
 
         while (true) // outer loop: pending / follow-up messages
         {
             while (true) // inner loop: turns until no tool calls
             {
+                // Before the request, not after the turn as in pigo: so a resumed long
+                // session is covered too, and nobody waits for a summary after the
+                // last reply.
+                mayCompact = mayCompact && await Compaction.CompactIfNeededAsync(agentContext, loop, emit, ct);
                 await emit(new TurnStartEvent(), ct);
 
                 run.BeginStreaming();

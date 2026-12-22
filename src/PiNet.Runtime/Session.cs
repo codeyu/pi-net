@@ -1,7 +1,7 @@
 // This file implements local JSONL session persistence and resume (US-024; Go:
 // internal/session). A session is one JSONL file: the first line is a
 // SessionHeader (schema version + metadata) and every following line is one
-// message (user / assistant / toolResult) in the same "role"-discriminated
+// message (user / assistant / toolResult / compaction) in the same "role"-discriminated
 // encoding used everywhere else.
 //
 // The format is pi-net's own: it is versioned through SessionHeader.Version and
@@ -58,7 +58,7 @@ public sealed class SessionStore
     /// SchemaVersion is the version this build writes. A file with a higher one
     /// is rejected, so an older build never silently misreads a newer file.
     /// </summary>
-    public const int SchemaVersion = 1;
+    public const int SchemaVersion = 2; // 2: CompactionMessage
 
     private const string Extension = ".jsonl";
 

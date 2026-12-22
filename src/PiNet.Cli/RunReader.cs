@@ -57,6 +57,18 @@ internal sealed class RunReader(IRunView view)
             case MessageEndEvent { Message: AssistantMessage message }:
                 ShowText(message); // before its tools start
                 break;
+            case CompactionStartEvent start:
+                view.Notice($"summarizing older messages to make room (~{start.Tokens} tokens in use) …");
+                break;
+            case CompactionEndEvent { Error: { } error }:
+                view.Notice("error: older messages were not summarized, nothing has changed: " + error);
+                break;
+            case CompactionEndEvent { Summarized: 0 } end:
+                view.Notice($"nothing to summarize: all messages are recent (~{end.TokensBefore} tokens in use)");
+                break;
+            case CompactionEndEvent end:
+                view.Notice($"{end.Summarized} messages summarized, the last {end.Kept} kept: ~{end.TokensBefore} → ~{end.TokensAfter} tokens");
+                break;
             case ToolApprovalEvent question:
                 view.Ask(question.ToolName, Approvals.Describe(question.ToolName, question.Args), question.Answer);
                 break;
@@ -99,7 +111,7 @@ internal sealed class RunReader(IRunView view)
         _ended.Clear();
     }
 
-    /// <summary>Replay shows a stored assistant message or tool result as a live run would have.</summary>
+    /// <summary>Replay shows a stored assistant message, tool result or compaction as a live run would have.</summary>
     public void Replay(Message message)
     {
         switch (message)
@@ -115,6 +127,9 @@ internal sealed class RunReader(IRunView view)
                 break;
             case ToolResultMessage result:
                 ShowResult(result);
+                break;
+            case CompactionMessage:
+                view.Notice("the model has only a summary of the messages above");
                 break;
         }
     }

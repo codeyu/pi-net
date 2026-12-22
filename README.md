@@ -121,7 +121,14 @@ description: 审查一个文件
 | `/models` | 打开列表选择模型，Enter 切换，Esc 取消；`/models nvidia` 以文字列出一家的模型 |
 | `/help` | 列出所有命令和 skill |
 | `/trust` | 显示执行前是否会询问；`/trust on`、`once`、`off` 可以改变 |
+| `/compact` | 把较早的对话写成摘要，腾出空间 |
 | `/exit`、`/quit` | 退出 |
+
+#### 很长的对话
+
+对话接近模型的上限时，pinet 会先让模型把较早的内容写成摘要，之后只发送摘要和最近的消息。这会多用一次请求。你看到的对话和会话文件都保持完整，但模型只知道摘要里的内容，细节可能丢失。
+
+pinet 默认按 128000 个 token 计算。使用更小的模型时，请用 `--context-window` 指定，尤其是本地的 Ollama：它的上限由 Ollama 自己的设置决定，常常小得多。
 
 #### 执行前的确认
 
@@ -188,6 +195,7 @@ pinet -p "总结这个项目" --allowed-tools read,grep,find
 | `--disallowed-tools <名单>` | — | 去掉这些工具，优先于 `--allowed-tools` |
 | `-a`, `--approve` | 关 | 这次会话里执行前不询问 |
 | `--no-skills` | 关 | 不加载 skill |
+| `--context-window <n>` | 128000 | 模型能接受多少 token，接近时压缩较早的对话；`0` 表示从不自动压缩 |
 | `--list-sessions` | — | 列出保存的会话，然后退出 |
 | `--resume <id>` | — | 在交互界面里恢复指定的会话 |
 | `--continue` | — | 在交互界面里恢复最近的会话 |

@@ -170,6 +170,7 @@ pigo 有不少提交只改文档（如 112～135 写电子书，314～329 建网
 | `signal.Notify(ch, os.Interrupt)` | `Console.CancelKeyPress`，`e.Cancel` 决定是否拦下 | 第 52 篇 |
 | 消息里带一个应答用的 `chan bool` | 事件里带一个 `TaskCompletionSource<T>`，用 `WaitAsync(ct)` 等待 | 第 53 篇 |
 | `sync.Mutex` 保护一段会等待的代码 | `SemaphoreSlim(1, 1)`，因为 `lock` 里不能 `await` | 第 53 篇 |
+| `len(s)` 是字节数 | `s.Length` 是 UTF-16 字符数；要字节数用 `Encoding.UTF8.GetByteCount` | 第 54 篇 |
 | `glamour`（内部用 `goldmark`） | `Markdig` 解析，`MarkdownView` 显示 | 第 44 篇 |
 | `spinner.Tick` 消息循环 | `IApp.NextDueMs` 加 `Spinner.Frame(…, nowMs, …)` | 第 43 篇 |
 | `bool` 加位置两个字段 | 可空元组 `(int, int)?`，`null` 表示跟随 | 第 42 篇 |
@@ -259,6 +260,7 @@ pigo 有不少提交只改文档（如 112～135 写电子书，314～329 建网
 | 51 | `4b9af6c` 命令菜单和模型选择器 | [0051](0051-menu-and-picker.md) | [ ] | [ ] | [ ] | [ ] |
 | 52 | 第 1 组：一个核心，两个界面 | [0052](0052-one-core-two-front-ends.md) | [ ] | [ ] | [ ] | [ ] |
 | 53 | 第 2 组：先问，再动手 | [0053](0053-ask-before-acting.md) | [ ] | [ ] | [ ] | [ ] |
+| 54 | 第 3 组：对话太长时，先写摘要 | [0054](0054-compaction.md) | [ ] | [ ] | [ ] | [ ] |
 
 ### 薄弱点清单
 
