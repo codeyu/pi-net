@@ -3,10 +3,9 @@
 // loop and a real child loop over FauxProvider (article 23).
 
 using System.Text.Json;
-using PiNet.Agent;
-using static PiNet.Agent.Tests.FauxProviderTests;
+using static PiNet.Runtime.Tests.Faux;
 
-namespace PiNet.Agent.Tests;
+namespace PiNet.Runtime.Tests;
 
 public sealed class OrchestrationTests : IDisposable
 {

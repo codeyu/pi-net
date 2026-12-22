@@ -7,7 +7,7 @@
 using YamlDotNet.Core;
 using YamlDotNet.Serialization;
 
-namespace PiNet.Agent;
+namespace PiNet.Runtime;
 
 /// <summary>SkillFrontmatter is the YAML block at the head of a skill file.</summary>
 public sealed class SkillFrontmatter

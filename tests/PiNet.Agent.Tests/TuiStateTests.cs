@@ -3,8 +3,8 @@
 // exercise TuiState directly, with no terminal. The rest are pi-net additions.
 
 using System.Text.Json;
-using PiNet.Agent;
 using PiNet.Cli.Tui;
+using PiNet.Runtime.Tests;
 
 namespace PiNet.Agent.Tests;
 
@@ -198,7 +198,7 @@ public class TuiStateTests
     {
         var state = new TuiState();
 
-        state.Replay(SessionTests.SampleMessages());
+        state.Replay(Faux.SampleMessages());
 
         Assert.False(state.Running);
         Assert.Equal(0, state.RunId);

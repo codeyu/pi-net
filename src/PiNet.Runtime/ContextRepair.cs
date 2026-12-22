@@ -5,7 +5,7 @@
 // shared across prompts and saved to disk (article 28), each later request would
 // carry the leftovers, and provider protocols do not allow them.
 
-namespace PiNet.Agent;
+namespace PiNet.Runtime;
 
 /// <summary>
 /// ContextRepair makes a message list valid to send. It never changes the

@@ -4,9 +4,10 @@
 
 using System.Text;
 using System.Text.Json;
-using PiNet.Agent;
 
-namespace PiNet.Agent.Tests;
+using static PiNet.Runtime.Tests.Faux;
+
+namespace PiNet.Runtime.Tests;
 
 public sealed class SessionTests : IDisposable
 {
@@ -21,19 +22,6 @@ public sealed class SessionTests : IDisposable
     private static UserMessage User(string text) => new([new TextContent(text)]);
 
     private static AssistantMessage Reply(string text) => new([new TextContent(text)]) { StopReason = StopReasons.EndTurn };
-
-    // A small multi-turn transcript: prompt, reply with a tool call, tool
-    // result, final reply.
-    internal static List<Message> SampleMessages() =>
-    [
-        User("read main.go"),
-        new AssistantMessage([new TextContent("Reading it."), new ToolCallContent("call-1", "read", Args("""{"path":"main.go"}"""))])
-        {
-            StopReason = StopReasons.ToolUse,
-        },
-        new ToolResultMessage("call-1", "read", [new TextContent("package main")]),
-        Reply("It is package main."),
-    ];
 
     private static SessionHeader Header(string id) => new() { Id = id, CreatedAt = Now, UpdatedAt = Now };
 

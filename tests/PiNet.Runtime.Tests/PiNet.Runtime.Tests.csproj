@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <Using Include="PiNet.AgentCore" />
+    <Using Include="PiNet.AgentTool" />
+    <Using Include="PiNet.Provider" />
+    <Using Include="PiNet.AgentCore.Message" Alias="AgentMessage" />
+    <!-- AssistantMessageEventStream is the provider-level stream (Go: type alias). -->
+    <Using Include="PiNet.AgentCore.EventStream&lt;PiNet.Provider.AssistantMessageEvent, PiNet.AgentCore.AssistantMessage&gt;" Alias="AssistantMessageEventStream" />
+    <Using Include="PiNet.AgentCore.EventStream&lt;PiNet.AgentCore.AgentEvent, System.Collections.Generic.IReadOnlyList&lt;PiNet.AgentCore.Message&gt;&gt;" Alias="LoopEventStream" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Shared source, not a reference to another test project. -->
+    <Compile Include="..\PiNet.Provider.Tests\SseFixtures.cs" Link="SseFixtures.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\PiNet.Runtime\PiNet.Runtime.csproj" />
+  </ItemGroup>
+
+</Project>

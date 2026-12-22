@@ -4,7 +4,6 @@
 // of the headless print path; the conversation is saved to a local JSONL session
 // after every run, so it can be listed and resumed later.
 
-using PiNet.Agent;
 using PiNet.Cli.Tui;
 using Tuinet;
 

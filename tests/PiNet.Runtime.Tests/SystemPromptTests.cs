@@ -3,9 +3,8 @@
 // PromptConfig.ReadFile, so ordering is asserted without touching disk. The
 // rest are pi-net additions, some against a real temporary directory.
 
-using PiNet.Agent;
 
-namespace PiNet.Agent.Tests;
+namespace PiNet.Runtime.Tests;
 
 public class SystemPromptTests
 {

@@ -18,7 +18,7 @@ using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
-namespace PiNet.Agent;
+namespace PiNet.Runtime;
 
 /// <summary>HeadlessMode selects how a headless run reports its progress and result.</summary>
 public enum HeadlessMode

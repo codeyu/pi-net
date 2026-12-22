@@ -9,7 +9,7 @@
 // A built-in wins over a user command of the same name, and the loser is
 // recorded so the user can be told to rename it.
 
-namespace PiNet.Agent;
+namespace PiNet.Runtime;
 
 /// <summary>SlashCommandSource says where a command came from.</summary>
 public enum SlashCommandSource

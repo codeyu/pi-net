@@ -6,10 +6,9 @@
 
 using System.Text;
 using System.Text.Json.Nodes;
-using PiNet.Agent;
-using static PiNet.Agent.Tests.FauxProviderTests;
+using static PiNet.Runtime.Tests.Faux;
 
-namespace PiNet.Agent.Tests;
+namespace PiNet.Runtime.Tests;
 
 public class HeadlessTests
 {

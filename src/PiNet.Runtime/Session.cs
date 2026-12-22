@@ -13,7 +13,7 @@ using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
-namespace PiNet.Agent;
+namespace PiNet.Runtime;
 
 /// <summary>
 /// SessionHeader is the first line of a session file: the schema version plus

@@ -13,7 +13,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
-namespace PiNet.Agent;
+namespace PiNet.Runtime;
 
 /// <summary>
 /// Config is the fully resolved configuration a run operates under. It is a

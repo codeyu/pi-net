@@ -10,7 +10,7 @@
 
 using System.Text.Json;
 
-namespace PiNet.Agent;
+namespace PiNet.Runtime;
 
 /// <summary>SubAgentSpec declares a sub-agent the parent's model can start.</summary>
 public sealed class SubAgentSpec

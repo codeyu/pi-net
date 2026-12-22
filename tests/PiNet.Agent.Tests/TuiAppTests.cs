@@ -6,12 +6,11 @@
 // the tests deterministic.
 
 using System.Collections.Concurrent;
-using PiNet.Agent;
 using PiNet.Cli;
 using PiNet.Cli.Tui;
 using Tuinet;
 using Tuinet.Testing;
-using static PiNet.Agent.Tests.FauxProviderTests;
+using static PiNet.Runtime.Tests.Faux;
 
 namespace PiNet.Agent.Tests;
 

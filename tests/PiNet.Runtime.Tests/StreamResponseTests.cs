@@ -1,6 +1,5 @@
-using PiNet.Agent;
 
-namespace PiNet.Agent.Tests;
+namespace PiNet.Runtime.Tests;
 
 public class StreamResponseTests
 {

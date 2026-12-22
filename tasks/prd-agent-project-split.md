@@ -95,9 +95,9 @@ pigo 的陷阱 1（`stream_response.go` 归属）按上表直接解决；陷阱 
 - [x] 构建 0 警告，测试全绿
 
 ### US-004: 抽出 PiNet.Runtime
-- [ ] 迁入剩下的 10 个文件和对应测试，`YamlDotNet` 随之迁移；处理问题 5
-- [ ] `PiNet.Agent` 里不再有代码
-- [ ] 构建 0 警告，测试全绿
+- [x] 迁入剩下的 10 个文件和对应测试，`YamlDotNet` 随之迁移；处理问题 5
+- [x] `PiNet.Agent` 里不再有代码
+- [x] 构建 0 警告，测试全绿
 
 ### US-005: 更新 PiNet.Cli，删除 PiNet.Agent
 - [ ] `PiNet.Cli` 改为引用新项目，CLI 和 TUI 的测试移到 `PiNet.Cli.Tests`

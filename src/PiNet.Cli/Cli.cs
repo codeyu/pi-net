@@ -3,7 +3,6 @@
 // (Go: cmd/pigo/main.go, which is not unit tested).
 
 using System.Globalization;
-using PiNet.Agent;
 
 namespace PiNet.Cli;
 

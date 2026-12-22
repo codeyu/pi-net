@@ -1,7 +1,6 @@
 using System.Text.Json;
-using PiNet.Agent;
 
-namespace PiNet.Agent.Tests;
+namespace PiNet.Runtime.Tests;
 
 public class AgentLoopTests
 {

@@ -1,32 +1,14 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
+  <!-- Empty: every file has moved to the four projects below it. It only passes
+       PiNet.Runtime on to PiNet.Cli, and goes away with article 35. -->
+
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
-    <ImplicitUsings>enable</ImplicitUsings>
-    <Nullable>enable</Nullable>
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\PiNet.AgentCore\PiNet.AgentCore.csproj" />
-    <ProjectReference Include="..\PiNet.AgentTool\PiNet.AgentTool.csproj" />
-    <ProjectReference Include="..\PiNet.Provider\PiNet.Provider.csproj" />
-  </ItemGroup>
-
-  <ItemGroup>
-    <!-- Transitional: the types that moved out keep resolving here. pigo needs a shim file of aliases. -->
-    <Using Include="PiNet.AgentCore" />
-    <Using Include="PiNet.AgentTool" />
-    <Using Include="PiNet.Provider" />
-    <!-- AgentMessage is the loop-level name for Message (Go: type AgentMessage = Message). -->
-    <Using Include="PiNet.AgentCore.Message" Alias="AgentMessage" />
-    <!-- AssistantMessageEventStream is the provider-level stream (Go: type alias). -->
-    <Using Include="PiNet.AgentCore.EventStream&lt;PiNet.Provider.AssistantMessageEvent, PiNet.AgentCore.AssistantMessage&gt;" Alias="AssistantMessageEventStream" />
-    <Using Include="PiNet.AgentCore.EventStream&lt;PiNet.AgentCore.AgentEvent, System.Collections.Generic.IReadOnlyList&lt;PiNet.AgentCore.Message&gt;&gt;" Alias="LoopEventStream" />
-    <InternalsVisibleTo Include="PiNet.Agent.Tests" />
-  </ItemGroup>
-
-  <ItemGroup>
-    <PackageReference Include="YamlDotNet" Version="18.1.2" />
+    <ProjectReference Include="..\PiNet.Runtime\PiNet.Runtime.csproj" />
   </ItemGroup>
 
 </Project>

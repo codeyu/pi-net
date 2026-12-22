@@ -2,8 +2,8 @@
 // CliApp.RunAsync in-process with their own writers and an empty environment, so
 // no test reads a real API key or leaves this machine.
 
-using PiNet.Agent;
 using PiNet.Cli;
+using PiNet.Runtime.Tests;
 
 namespace PiNet.Agent.Tests;
 
@@ -35,7 +35,7 @@ public sealed class CliTests : IDisposable
     private void SaveSession(string id, int hour, string? systemPrompt = "saved prompt") =>
         new SessionStore(Path.Combine(_home, "sessions")).Save(
             new SessionHeader { Id = id, UpdatedAt = new DateTime(2026, 7, 10, hour, 0, 0, DateTimeKind.Utc), Model = "m-" + id, SystemPrompt = systemPrompt },
-            SessionTests.SampleMessages());
+            Faux.SampleMessages());
 
     [Fact]
     public async Task ListSessionsPrintsTheMostRecentFirst()

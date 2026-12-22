@@ -8,6 +8,7 @@
     <Using Include="PiNet.AgentCore" />
     <Using Include="PiNet.AgentTool" />
     <Using Include="PiNet.Provider" />
+    <Using Include="PiNet.Runtime" />
     <Using Include="PiNet.AgentCore.Message" Alias="AgentMessage" />
     <!-- AssistantMessageEventStream is the provider-level stream (Go: type alias). -->
     <Using Include="PiNet.AgentCore.EventStream&lt;PiNet.Provider.AssistantMessageEvent, PiNet.AgentCore.AssistantMessage&gt;" Alias="AssistantMessageEventStream" />
@@ -16,7 +17,7 @@
 
   <ItemGroup>
     <!-- Shared source, not a reference to another test project. -->
-    <Compile Include="..\PiNet.Provider.Tests\SseFixtures.cs" Link="SseFixtures.cs" />
+    <Compile Include="..\PiNet.Runtime.Tests\Faux.cs" Link="Faux.cs" />
   </ItemGroup>
 
   <ItemGroup>

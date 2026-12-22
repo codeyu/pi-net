@@ -20,7 +20,7 @@
 // Continue resumes an existing context and refuses when the last message is an
 // assistant message (there is nothing to respond to).
 
-namespace PiNet.Agent;
+namespace PiNet.Runtime;
 
 /// <summary>
 /// TurnUpdate is the optional result of PrepareNextTurn: any non-null property

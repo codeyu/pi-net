@@ -1,6 +1,6 @@
 using PiNet.Provider.Tests;
 
-namespace PiNet.Agent.Tests;
+namespace PiNet.Runtime.Tests;
 
 // Crosses two layers on purpose: a decoder and the tool registry each do their
 // half, and only together do they keep a cut-short tool call from running.

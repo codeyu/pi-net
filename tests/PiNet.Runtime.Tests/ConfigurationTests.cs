@@ -3,9 +3,8 @@
 // env/CLI, per-provider credential merge, and the hard-error paths. The first
 // six are ported from pigo; the rest are pi-net additions.
 
-using PiNet.Agent;
 
-namespace PiNet.Agent.Tests;
+namespace PiNet.Runtime.Tests;
 
 public sealed class ConfigurationTests : IDisposable
 {

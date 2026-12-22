@@ -2,10 +2,9 @@
 // interrupted or failed run leaves in the context must not reach a provider.
 
 using System.Text.Json;
-using PiNet.Agent;
-using static PiNet.Agent.Tests.FauxProviderTests;
+using static PiNet.Runtime.Tests.Faux;
 
-namespace PiNet.Agent.Tests;
+namespace PiNet.Runtime.Tests;
 
 public class ContextRepairTests
 {

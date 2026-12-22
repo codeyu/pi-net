@@ -3,7 +3,7 @@
 // provider stream, and back-fills the partial assistant message into the
 // context while emitting message_start / message_update / message_end events.
 
-namespace PiNet.Agent;
+namespace PiNet.Runtime;
 
 /// <summary>
 /// LoopConfig holds the pluggable behavior of the agent loop. Every hook is

@@ -14,7 +14,7 @@
 using System.Runtime.InteropServices;
 using System.Text;
 
-namespace PiNet.Agent;
+namespace PiNet.Runtime;
 
 /// <summary>
 /// PromptConfig configures system-prompt assembly. The default instance is
