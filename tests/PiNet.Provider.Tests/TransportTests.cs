@@ -210,6 +210,74 @@ public class TransportTests
         Assert.Equal(2, attempts);
     }
 
+    private static HttpResponseMessage Busy(int status, HttpContent content)
+    {
+        var busy = new HttpResponseMessage((HttpStatusCode)status) { Content = content };
+        busy.Headers.TryAddWithoutValidation("Retry-After", "0");
+        return busy;
+    }
+
+    // Not in pigo: after the last retry the error says why, in the server's words.
+    [Theory]
+    [InlineData(429)]
+    [InlineData(503)]
+    [InlineData(529)]
+    public async Task RetryExhaustedSaysWhy(int status)
+    {
+        var attempts = 0;
+        var config = ConfigFor(_ => Busy(status, new StringContent(
+            $$"""{"error":{"message":"busy, attempt {{++attempts}}"},"user_id":"user_fake"}""")), maxConnectRetries: 1);
+
+        var e = await Assert.ThrowsAsync<TransportException>(() => Transport.StreamRequestAsync(config));
+        Assert.Equal($"transport: upstream {status}: busy, attempt 2", e.Message);
+        Assert.Equal(status, (int)e.StatusCode!);
+    }
+
+    // An error body that never ends must not hang the run.
+    [Theory]
+    [InlineData(429, "transport: upstream 429")]
+    [InlineData(400, "transport: upstream 400: ")]
+    public async Task EndlessErrorBodyIsAbandoned(int status, string expected)
+    {
+        var config = ConfigFor(_ => Busy(status, new StreamContent(new ChannelStream())),
+            maxConnectRetries: 1, idle: TimeSpan.FromMilliseconds(100));
+
+        var e = await Assert.ThrowsAsync<TransportException>(
+            () => Transport.StreamRequestAsync(config).WaitAsync(TimeSpan.FromSeconds(3)));
+        Assert.Equal(expected, e.Message);
+    }
+
+    // The caller's own cancellation is not mistaken for that time limit.
+    [Fact]
+    public async Task CancellingWhileReadingAnErrorBody()
+    {
+        var config = ConfigFor(_ => Busy(400, new StreamContent(new ChannelStream())));
+        using var cancel = new CancellationTokenSource(TimeSpan.FromMilliseconds(100));
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => Transport.StreamRequestAsync(config, cancel.Token).WaitAsync(TimeSpan.FromSeconds(3)));
+    }
+
+    [Theory]
+    [InlineData("""{"error":{"message":"Provider returned error","metadata":{"raw":"m:free is rate-limited upstream."}}}""", "m:free is rate-limited upstream.")]
+    [InlineData("""{"error":{"message":"Provider returned error","metadata":{"raw":"{\"error\":{\"message\":\"inner\"}}"}}}""", "inner")]
+    [InlineData("""{"error":{"message":"free-models-per-day","metadata":{"headers":{}}}}""", "free-models-per-day")]
+    [InlineData("""{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}""", "Overloaded")]
+    [InlineData("""[{"error":{"code":503,"message":"high demand"}}]""", "high demand")]
+    [InlineData("""{"error":"server busy"}""", "server busy")]
+    [InlineData("""{"message":"slow down"}""", "slow down")]
+    [InlineData("""{"status":429,"title":"Too Many Requests"}""", """{"status":429,"title":"Too Many Requests"}""")]
+    [InlineData("""{"error":{"message":"cut o""", """{"error":{"message":"cut o""")]
+    [InlineData("two\r\n lines \u001b[31m", "two lines [31m")]
+    [InlineData("<html>busy</html>", "")]
+    [InlineData("", "")]
+    public void ErrorReasonPicksTheSentence(string body, string expected) =>
+        Assert.Equal(expected, Transport.ErrorReason(body));
+
+    [Fact]
+    public void ErrorReasonIsCutShort() =>
+        Assert.Equal(new string('x', 500) + "…", Transport.ErrorReason(new string('x', 4096)));
+
     // The idle watchdog fires a terminal error when the server sends nothing.
     [Fact]
     public async Task IdleWatchdog()

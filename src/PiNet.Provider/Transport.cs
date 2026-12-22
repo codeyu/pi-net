@@ -11,6 +11,7 @@
 
 using System.Globalization;
 using System.Net;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 
 namespace PiNet.Provider;
@@ -81,6 +82,11 @@ public static partial class Transport
 
     private static readonly HttpClient DefaultClient = new();
 
+    // An error body may never end; the status alone is better than waiting on it.
+    private static readonly TimeSpan MaxErrorBodyWait = TimeSpan.FromSeconds(5);
+
+    private const int MaxReasonLength = 500;
+
     // Sentinel exceptions for watchdog classification.
     private static readonly TimeoutException StreamIdle = new("stream idle timeout");
     private static readonly TimeoutException StreamStall = new("stream content stall");
@@ -110,7 +116,7 @@ public static partial class Transport
 
         // Connect once up front so a "cannot even build the stream" failure
         // surfaces as an exception (the only early-error case per FR-13).
-        var response = await ConnectAsync(client, config.NewRequest, maxRetries, cancellationToken);
+        var response = await ConnectAsync(client, config.NewRequest, maxRetries, idle, cancellationToken);
 
         var stream = ProviderStream.Create();
         _ = Task.Run(() => PumpAsync(stream, response, config.Decoder, idle, cancellationToken), CancellationToken.None);
@@ -122,8 +128,10 @@ public static partial class Transport
     // the attempt timed out; it never replays a consumed stream, so retrying at
     // connect time is always safe.
     private static async Task<HttpResponseMessage> ConnectAsync(
-        HttpClient client, Func<HttpRequestMessage> newRequest, int maxRetries, CancellationToken cancellationToken)
+        HttpClient client, Func<HttpRequestMessage> newRequest, int maxRetries, TimeSpan idle,
+        CancellationToken cancellationToken)
     {
+        var bodyWait = idle < MaxErrorBodyWait ? idle : MaxErrorBodyWait;
         TransportException? lastError = null;
         for (var attempt = 0; attempt <= maxRetries; attempt++)
         {
@@ -163,19 +171,24 @@ public static partial class Transport
             var status = (int)response.StatusCode;
             if (status is 429 or 503 or 529)
             {
-                var wait = RetryAfter(response);
-                response.Dispose();
-                lastError = new TransportException($"transport: upstream {status}", statusCode: response.StatusCode);
+                // Not in pigo: the last attempt reports why. Earlier attempts do
+                // not read the body, so it cannot delay the retry.
                 if (attempt == maxRetries)
                 {
-                    throw lastError;
+                    var reason = ErrorReason(await ReadPrefixAsync(response, 4096, bodyWait, cancellationToken));
+                    response.Dispose();
+                    throw new TransportException(
+                        $"transport: upstream {status}" + (reason.Length == 0 ? "" : ": " + reason),
+                        statusCode: response.StatusCode);
                 }
+                var wait = RetryAfter(response);
+                response.Dispose();
                 await SleepBackoffAsync(attempt, wait, cancellationToken);
                 continue;
             }
             if (status >= 400)
             {
-                var body = await ReadPrefixAsync(response, 4096, cancellationToken);
+                var body = await ReadPrefixAsync(response, 4096, bodyWait, cancellationToken);
                 response.Dispose();
                 throw new TransportException($"transport: upstream {status}: {body.Trim()}", statusCode: response.StatusCode);
             }
@@ -411,17 +424,79 @@ public static partial class Transport
         _ => new($"transport: {e.Message}", e),
     };
 
-    // ReadPrefixAsync reads at most maxChars characters of an error body.
-    private static async Task<string> ReadPrefixAsync(HttpResponseMessage response, int maxChars, CancellationToken cancellationToken)
+    /// <summary>
+    /// ErrorReason picks the sentence meant for people out of an error body:
+    /// {"error":{"message":…}}, {"error":"…"} or {"message":…}. OpenRouter wraps
+    /// the model host's own error in error.metadata.raw and says only "Provider
+    /// returned error" in message, so raw wins. Other text is returned as it is,
+    /// on one line and cut short; an HTML page yields "".
+    /// </summary>
+    internal static string ErrorReason(string body)
+    {
+        var text = body.Trim();
+        if (text.StartsWith('<'))
+        {
+            return "";
+        }
+        text = string.Join(' ', (FindReason(text) ?? text).Split(
+            (char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        text = string.Concat(text.Where(c => !char.IsControl(c)));
+        return text.Length <= MaxReasonLength ? text : text[..MaxReasonLength] + "…";
+    }
+
+    // FindReason returns null when text is not JSON or has no known field.
+    private static string? FindReason(string text)
     {
         try
         {
-            using var reader = new StreamReader(await response.Content.ReadAsStreamAsync(cancellationToken));
+            using var doc = JsonDocument.Parse(text);
+            var root = doc.RootElement;
+            if (root.ValueKind == JsonValueKind.Array && root.GetArrayLength() > 0)
+            {
+                root = root[0]; // Google wraps some errors in a list
+            }
+            if (Field(root, "error") is { } error)
+            {
+                if (error.ValueKind == JsonValueKind.String)
+                {
+                    return Text(error);
+                }
+                root = error;
+            }
+            if (Field(root, "metadata") is { } metadata && Text(Field(metadata, "raw")) is { } raw)
+            {
+                return FindReason(raw) ?? raw; // raw may itself be a JSON error
+            }
+            return Text(Field(root, "message"));
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+
+        static JsonElement? Field(JsonElement e, string name) =>
+            e.ValueKind == JsonValueKind.Object && e.TryGetProperty(name, out var value) ? value : null;
+
+        static string? Text(JsonElement? e) =>
+            e is { ValueKind: JsonValueKind.String } s && s.GetString() is { } t && !string.IsNullOrWhiteSpace(t) ? t : null;
+    }
+
+    // ReadPrefixAsync reads at most maxChars characters of an error body, or ""
+    // when it cannot be read within maxWait.
+    private static async Task<string> ReadPrefixAsync(
+        HttpResponseMessage response, int maxChars, TimeSpan maxWait, CancellationToken cancellationToken)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(maxWait);
+        try
+        {
+            using var reader = new StreamReader(await response.Content.ReadAsStreamAsync(timeout.Token));
             var buffer = new char[maxChars];
-            var read = await reader.ReadBlockAsync(buffer.AsMemory(), cancellationToken);
+            var read = await reader.ReadBlockAsync(buffer.AsMemory(), timeout.Token);
             return new string(buffer, 0, read);
         }
-        catch (Exception e) when (e is IOException or HttpRequestException)
+        catch (Exception e) when (e is IOException or HttpRequestException
+            || (e is OperationCanceledException && !cancellationToken.IsCancellationRequested))
         {
             return "";
         }
