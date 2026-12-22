@@ -242,10 +242,29 @@ public sealed class CredentialStore(
                 }
             }
         }
-        // Generic fallback for providers not in the table. Invariant culture: in
-        // Turkish, "i".ToUpper() is "İ", which would name the wrong variable.
-        return getEnv(provider.ToUpperInvariant() + "_API_KEY") ?? "";
+        return getEnv(GenericEnvVar(provider)) ?? "";
     }
+
+    // Generic fallback for providers not in the table. Invariant culture: in
+    // Turkish, "i".ToUpper() is "İ", which would name the wrong variable.
+    private static string GenericEnvVar(string provider) => provider.ToUpperInvariant() + "_API_KEY";
+
+    /// <summary>
+    /// EnvironmentVariablesFor lists every environment variable that can hold the
+    /// API key of a provider, so callers can keep them from child processes.
+    /// </summary>
+    public static IReadOnlyList<string> EnvironmentVariablesFor(string provider) =>
+        [.. ProviderEnvVars.GetValueOrDefault(provider, []).Append(GenericEnvVar(provider)).Distinct()];
+
+    /// <summary>
+    /// EnvironmentSecrets returns the API keys of all known providers that are set
+    /// in the environment, by variable name. The values are secrets: they are
+    /// meant for a redactor, never for output.
+    /// </summary>
+    public IReadOnlyList<KeyValuePair<string, string>> EnvironmentSecrets() =>
+        [.. ProviderEnvVars.Values.SelectMany(names => names)
+            .Select(name => KeyValuePair.Create(name, getEnv(name) ?? ""))
+            .Where(secret => secret.Value.Length > 0)];
 
     /// <summary>
     /// RegisterOAuth registers an OAuth TokenSource for a provider. Once

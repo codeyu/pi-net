@@ -133,11 +133,7 @@ internal static class Interactive
     /// </summary>
     internal static RunFn NewRunFn(InteractiveSetup setup)
     {
-        var registry = new ToolRegistry();
-        foreach (var tool in setup.Tools)
-        {
-            registry.Register(tool);
-        }
+        var batch = CliApp.NewBatch(setup.Tools, setup.Credentials);
         return (prompt, steering) =>
         {
             var cancel = new CancellationTokenSource();
@@ -152,7 +148,7 @@ internal static class Interactive
                     Stream = setup.Provider.AsStreamFn(),
                     GetApiKey = setup.Credentials.GetApiKeyAsync,
                 },
-                Batch = new BatchConfig { Executor = new ToolExecutorConfig { Registry = registry } },
+                Batch = batch,
                 // Bridge the TUI's steering queue into the loop's per-turn hook.
                 GetSteeringMessages = _ => ValueTask.FromResult<IReadOnlyList<Message>>(
                     [.. steering().Select(text => new UserMessage([new TextContent(text)]))]),

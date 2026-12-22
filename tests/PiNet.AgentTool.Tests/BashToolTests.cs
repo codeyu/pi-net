@@ -275,4 +275,27 @@ public class BashToolTests
         // elsewhere: plain "bash"
         Assert.Equal("bash", BashTool.ResolveShell(false, [], null, _ => false));
     }
+
+    [Fact]
+    public async Task HiddenEnvironmentIsNotInherited()
+    {
+        if (!HasBash) return;
+        var id = Guid.NewGuid().ToString("N");
+        var (hidden, visible) = ("PINET_HIDDEN_" + id, "PINET_VISIBLE_" + id);
+        Environment.SetEnvironmentVariable(hidden, "fake-secret");
+        Environment.SetEnvironmentVariable(visible, "fine");
+        try
+        {
+            var result = await RunBash(new BashTool { HiddenEnvironment = [hidden, "PINET_NOT_SET"] },
+                new { command = $"echo \"[${hidden}][${visible}]\"; env | grep -c {hidden} || true" });
+
+            Assert.Equal("[][fine]\n0\n", TextOf(result));
+            Assert.Equal("fake-secret", Environment.GetEnvironmentVariable(hidden)); // still ours
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(hidden, null);
+            Environment.SetEnvironmentVariable(visible, null);
+        }
+    }
 }

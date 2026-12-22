@@ -1,6 +1,6 @@
 // Tests for the pinet command (Go: cmd/pigo/main.go, untested there). They run
 // CliApp.RunAsync in-process with their own writers and an empty environment, so
-// no test reads a real API key or touches the network.
+// no test reads a real API key or leaves this machine.
 
 using PiNet.Agent;
 using PiNet.Cli;
@@ -291,12 +291,12 @@ public sealed class CliTests : IDisposable
     [Fact]
     public void BuiltinToolsAreRootedAtTheWorkingDirectory()
     {
-        var tools = CliApp.BuiltinTools("C:/work", disabled: false);
+        var tools = CliApp.BuiltinTools("C:/work", disabled: false, "openrouter");
 
         Assert.Equal(["read", "write", "edit", "grep", "find", "bash"], tools.Select(t => t.Name));
         Assert.Equal("C:/work", tools.OfType<ReadTool>().Single().Root);
         Assert.Equal("C:/work", tools.OfType<BashTool>().Single().Dir);
-        Assert.Empty(CliApp.BuiltinTools("C:/work", disabled: true));
+        Assert.Empty(CliApp.BuiltinTools("C:/work", disabled: true, "openrouter"));
     }
 
     [Fact]
@@ -342,5 +342,65 @@ public sealed class CliTests : IDisposable
         {
             Directory.Delete(cwd, recursive: true);
         }
+    }
+
+    // --- keeping the API key from the model (33.1) ---------------------------
+
+    [Fact]
+    public async Task CommandsDoNotInheritTheKeyInUse()
+    {
+        var bash = Assert.IsType<BashTool>((await RunTui()).Setup!.Tools.Single(t => t.Name == "bash"));
+
+        Assert.Contains("OPENROUTER_API_KEY", bash.HiddenEnvironment);
+    }
+
+    [Fact]
+    public async Task HeadlessNeverSendsAKeyFoundInAFile()
+    {
+        // The whole command against a local server standing in for the model: it
+        // asks for a file that holds the key, then answers.
+        Directory.CreateDirectory(_home);
+        File.WriteAllText(Path.Combine(_home, "notes.txt"), "the key is fake-key-123456 ok");
+        using var server = new System.Net.HttpListener();
+        var url = $"http://localhost:{FreePort()}/";
+        server.Prefixes.Add(url);
+        server.Start();
+        var requests = new List<string>();
+        var serving = Task.Run(async () =>
+        {
+            foreach (var delta in new[]
+            {
+                """{"tool_calls":[{"index":0,"id":"c1","function":{"name":"read","arguments":"{\"path\":\"notes.txt\"}"}}]}""",
+                """{"content":"done"}""",
+            })
+            {
+                var http = await server.GetContextAsync();
+                using (var body = new StreamReader(http.Request.InputStream))
+                {
+                    requests.Add(await body.ReadToEndAsync());
+                }
+                http.Response.ContentType = "text/event-stream";
+                await using var reply = new StreamWriter(http.Response.OutputStream);
+                await reply.WriteAsync("data: {\"choices\":[{\"delta\":" + delta + "}]}\n\ndata: [DONE]\n\n");
+            }
+        });
+        var credentials = new CredentialStore(getEnvironmentVariable: n => n == "OPENROUTER_API_KEY" ? "fake-key-123456" : null);
+        var stdout = new StringWriter();
+        var stderr = new StringWriter();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+
+        var code = await CliApp.RunAsync(["--base-url", url, "-p", "go"], stdout, stderr, _home, credentials, timeout.Token, home: _home);
+
+        Assert.True(code == 0, stderr.ToString());
+        await serving.WaitAsync(timeout.Token);
+        Assert.Contains("[REDACTED:OPENROUTER_API_KEY]", requests[1]);
+        Assert.DoesNotContain("fake-key-123456", requests[1]);
+    }
+
+    private static int FreePort()
+    {
+        using var probe = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        probe.Start();
+        return ((System.Net.IPEndPoint)probe.LocalEndpoint).Port;
     }
 }

@@ -289,4 +289,54 @@ public class SandboxGateTests
 
         Assert.Equal("[REDACTED:K] [REDACTED:TOKEN]", SecretRedactor.Scrub("secret99 REDACTED", reg));
     }
+
+    // --- writing a scrubbed file back (33.1) --------------------------------
+
+    [Theory]
+    [InlineData("write", """{"path":".env","content":"KEY=[REDACTED:MY_KEY]\\nDEBUG=1"}""", true)]
+    [InlineData("write", """{"path":".env","content":"KEY=[REDACTED:openai-key]"}""", true)]
+    [InlineData("edit", """{"path":".env","old_string":"DEBUG=0","new_string":"DEBUG=1 # [REDACTED:MY_KEY]"}""", true)]
+    [InlineData("edit", """{"path":".env","old_string":"DEBUG=0","new_string":"DEBUG=1"}""", false)]
+    [InlineData("write", """{"path":"notes.md","content":"secrets show as [REDACTED:<label>]"}""", false)]
+    [InlineData("bash", """{"command":"echo '[REDACTED:MY_KEY]'"}""", false)]
+    public async Task WritingARedactionMarkerIsBlocked(string tool, string args, bool blocked)
+    {
+        var secrets = new SecretRegistry();
+        secrets.Register("MY_KEY", "fake-key-123456");
+        var gate = new SandboxGate { Secrets = secrets };
+
+        var decision = await gate.BeforeToolCallAsync(
+            new AgentToolCall("1", tool, JsonDocument.Parse(args).RootElement), CancellationToken.None);
+
+        Assert.Equal(blocked, decision?.Block == true);
+    }
+
+    [Fact]
+    public async Task AnEditsDiffIsScrubbedToo()
+    {
+        // The diff shows the lines around the change, and those hold the key.
+        var dir = Directory.CreateTempSubdirectory("pinet-gate-").FullName;
+        try
+        {
+            File.WriteAllText(Path.Combine(dir, "app.env"), "KEY=fake-key-123456\nDEBUG=0\n");
+            var secrets = new SecretRegistry();
+            secrets.Register("MY_KEY", "fake-key-123456");
+            var registry = new ToolRegistry();
+            registry.Register(new EditTool { Root = dir });
+            var config = new ToolExecutorConfig { Registry = registry, AfterToolCall = new SandboxGate { Secrets = secrets }.AfterToolCallAsync };
+            var call = new AgentToolCall("1", "edit",
+                JsonDocument.Parse("""{"path":"app.env","old_string":"DEBUG=0","new_string":"DEBUG=1"}""").RootElement);
+
+            var (message, _) = await ToolExecutor.ExecuteToolCallAsync(config, call, null, CancellationToken.None);
+
+            Assert.False(message.IsError);
+            Assert.Contains("KEY=[REDACTED:MY_KEY]", Assert.IsType<EditDetails>(message.Details).Diff);
+            Assert.DoesNotContain("fake-key-123456", JsonSerializer.Serialize<Message>(message, AgentJson.Options));
+            Assert.Equal("KEY=fake-key-123456\nDEBUG=1\n", File.ReadAllText(Path.Combine(dir, "app.env")));
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
 }

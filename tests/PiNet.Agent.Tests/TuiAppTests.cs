@@ -17,6 +17,8 @@ namespace PiNet.Agent.Tests;
 
 public class TuiAppTests
 {
+    private const string FakeKey = "fake-key-123456";
+
     private sealed class Harness : IDisposable
     {
         private readonly ConcurrentQueue<object> _posted = new();
@@ -32,7 +34,7 @@ public class TuiAppTests
             var session = resumeId.Length > 0
                 ? InteractiveSession.Resume(store, resumeId, "other", tools)
                 : InteractiveSession.Create(store, "faux", "faux", "system", tools);
-            var setup = new InteractiveSetup("faux", "faux", provider, tools, new CredentialStore(getEnvironmentVariable: _ => null), session, Slash, ["a startup notice"]);
+            var setup = new InteractiveSetup("faux", "faux", provider, tools, new CredentialStore(getEnvironmentVariable: n => n == "OPENROUTER_API_KEY" ? FakeKey : null), session, Slash, ["a startup notice"]);
             SessionId = session.Header.Id;
             App = Interactive.NewApp(setup, Post);
             Term = new TestTerminal(App, 60, 12, new TerminalOptions());
@@ -142,6 +144,22 @@ public class TuiAppTests
         h.Term.Press("hi\n"); // the UI is not stuck
         await h.Settle();
         Assert.Equal(["hi"], Texts(provider.RequestAt(0).Context.Messages));
+    }
+
+    [Fact]
+    public async Task AKeyInAToolResultReachesNeitherTheModelNorTheSessionFile()
+    {
+        var provider = new FauxProvider(ToolCallTurn("c1", "leak", "{}"), TextTurn("ok"));
+        using var h = new Harness(provider, new ExecTool("leak",
+            _ => Task.FromResult(new AgentToolResult([new TextContent("found " + FakeKey)]))));
+
+        h.Term.Press("go\n");
+        await h.Settle();
+
+        var sent = Assert.Single(provider.RequestAt(1).Context.Messages.OfType<ToolResultMessage>());
+        Assert.Equal("found [REDACTED:OPENROUTER_API_KEY]", sent.Content.ContentToText());
+        Assert.DoesNotContain(FakeKey, File.ReadAllText(Assert.Single(Directory.GetFiles(h.Store.Directory))));
+        Assert.DoesNotContain(FakeKey, h.Term.Text);
     }
 
     [Fact]

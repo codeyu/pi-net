@@ -50,3 +50,4 @@
 | 31 | `5541593` | 抽出最底层 AgentCore | [0031-agentcore.md](0031-agentcore.md) |
 | 32 | `4798241` | 抽出 Provider 层 | [0032-provider-project.md](0032-provider-project.md) |
 | 33 | `95556ee` | 抽出工具层 AgentTool | [0033-agenttool-project.md](0033-agenttool-project.md) |
+| 33.1 | .NET 专属 | 不让模型拿到你的 API key | [0033-1-keep-the-key.md](0033-1-keep-the-key.md) |

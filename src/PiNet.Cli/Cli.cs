@@ -83,7 +83,7 @@ internal static class CliApp
                 return ExitFailure;
             }
             var (tuiProvider, tuiProviderName) = ResolveProvider(options.Model, options.BaseUrl);
-            var tuiTools = BuiltinTools(cwd, options.NoTools);
+            var tuiTools = BuiltinTools(cwd, options.NoTools, tuiProviderName);
             InteractiveSession session;
             try
             {
@@ -134,18 +134,13 @@ internal static class CliApp
         }
 
         var (provider, providerName) = ResolveProvider(options.Model, options.BaseUrl);
-        var tools = BuiltinTools(cwd, options.NoTools);
+        var tools = BuiltinTools(cwd, options.NoTools, providerName);
         var agentContext = new AgentContext
         {
             SystemPrompt = systemPrompt,
             Messages = [new UserMessage([new TextContent(options.Prompt)])],
             Tools = [.. tools],
         };
-        var registry = new ToolRegistry();
-        foreach (var tool in tools)
-        {
-            registry.Register(tool);
-        }
         var config = new HeadlessConfig
         {
             Mode = mode,
@@ -159,7 +154,7 @@ internal static class CliApp
                     Stream = provider.AsStreamFn(),
                     GetApiKey = credentials.GetApiKeyAsync,
                 },
-                Batch = new BatchConfig { Executor = new ToolExecutorConfig { Registry = registry } },
+                Batch = NewBatch(tools, credentials),
             },
         };
 
@@ -302,10 +297,41 @@ internal static class CliApp
     }
 
     /// <summary>
-    /// BuiltinTools returns the default file/shell tool set rooted at cwd, or
-    /// none when tools are disabled.
+    /// NewBatch is the tool setup both modes share: the registry, and a gate that
+    /// scrubs secrets from every result, so that a key a tool comes across is
+    /// neither sent to the model nor saved in the session (33.1; pigo has the
+    /// gate but never connects it). There is no permission policy yet.
     /// </summary>
-    internal static IReadOnlyList<IAgentTool> BuiltinTools(string cwd, bool disabled) =>
+    internal static BatchConfig NewBatch(IReadOnlyList<IAgentTool> tools, CredentialStore credentials)
+    {
+        var registry = new ToolRegistry();
+        foreach (var tool in tools)
+        {
+            registry.Register(tool);
+        }
+        var secrets = new SecretRegistry();
+        foreach (var (name, value) in credentials.EnvironmentSecrets())
+        {
+            secrets.Register(name, value);
+        }
+        var gate = new SandboxGate { Secrets = secrets };
+        return new BatchConfig
+        {
+            Executor = new ToolExecutorConfig
+            {
+                Registry = registry,
+                BeforeToolCall = gate.BeforeToolCallAsync,
+                AfterToolCall = gate.AfterToolCallAsync,
+            },
+        };
+    }
+
+    /// <summary>
+    /// BuiltinTools returns the default file/shell tool set rooted at cwd, or
+    /// none when tools are disabled. Commands do not inherit the API key of
+    /// providerName, the provider in use.
+    /// </summary>
+    internal static IReadOnlyList<IAgentTool> BuiltinTools(string cwd, bool disabled, string providerName) =>
         disabled
             ? []
             :
@@ -315,6 +341,6 @@ internal static class CliApp
                 new EditTool { Root = cwd },
                 new GrepTool { Root = cwd },
                 new FindTool { Root = cwd },
-                new BashTool { Dir = cwd },
+                new BashTool { Dir = cwd, HiddenEnvironment = CredentialStore.EnvironmentVariablesFor(providerName) },
             ];
 }

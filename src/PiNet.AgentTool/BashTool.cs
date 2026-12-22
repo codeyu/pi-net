@@ -67,6 +67,14 @@ public sealed class BashTool : IAgentTool
     /// </summary>
     public TimeSpan WaitDelay { get; init; } = TimeSpan.FromSeconds(2);
 
+    /// <summary>
+    /// HiddenEnvironment names variables that commands must not inherit, such as
+    /// the API key this process uses to reach the model: commands are written by
+    /// the model, and it has no business reading it (33.1). Everything else is
+    /// inherited, because the user's own tools rely on it.
+    /// </summary>
+    public IReadOnlyCollection<string> HiddenEnvironment { get; init; } = [];
+
     // ShellResolver finds the default shell; tests replace it.
     internal Func<string?> ShellResolver { get; init; } = ResolveShell;
 
@@ -193,6 +201,10 @@ public sealed class BashTool : IAgentTool
         // ArgumentList quotes each argument correctly; no hand-built command line.
         startInfo.ArgumentList.Add("-c");
         startInfo.ArgumentList.Add(a.Command);
+        foreach (var name in HiddenEnvironment)
+        {
+            startInfo.Environment.Remove(name);
+        }
 
         using var process = new Process { StartInfo = startInfo };
         try

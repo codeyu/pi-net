@@ -230,4 +230,22 @@ public class AuthTests
         Assert.Equal("OAuthToken { AccessToken = (empty), RefreshToken = (empty), Expiry = never }",
             new OAuthToken("").ToString());
     }
+
+    [Fact]
+    public void EnvironmentVariablesForListsEveryNameThatIsRead()
+    {
+        Assert.Equal(["OPENROUTER_API_KEY"], CredentialStore.EnvironmentVariablesFor("openrouter"));
+        Assert.Equal(["ANTHROPIC_API_KEY", "CLAUDE_API_KEY"], CredentialStore.EnvironmentVariablesFor("anthropic"));
+        // The generic fallback is read as well, for known and unknown providers.
+        Assert.Equal(["GOOGLE_API_KEY", "GEMINI_API_KEY"], CredentialStore.EnvironmentVariablesFor("google"));
+        Assert.Equal(["OLLAMA_API_KEY"], CredentialStore.EnvironmentVariablesFor("ollama"));
+    }
+
+    [Fact]
+    public void EnvironmentSecretsAreTheKeysThatAreSet()
+    {
+        var env = new FakeEnv { ["GEMINI_API_KEY"] = "fake-gemini", ["OPENAI_API_KEY"] = "", ["HOME"] = "/home/x" };
+
+        Assert.Equal([KeyValuePair.Create("GEMINI_API_KEY", "fake-gemini")], new CredentialStore(null, env.Get).EnvironmentSecrets());
+    }
 }

@@ -9,6 +9,7 @@
 
 using System.Collections.Concurrent;
 using System.Text;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 
 namespace PiNet.AgentTool;
@@ -60,6 +61,15 @@ internal static class SecretRedactor
         ("bearer-token", new Regex(@"(?i)bearer\s+[A-Za-z0-9._~+/=-]{20,}", RegexOptions.CultureInvariant)),
         ("private-key-block", new Regex(@"-----BEGIN (?:RSA |EC |OPENSSH |DSA |PGP )?PRIVATE KEY-----", RegexOptions.CultureInvariant)),
     ];
+
+    /// <summary>
+    /// ContainsMarker reports whether text holds a marker Scrub can produce with
+    /// this registry. Only real labels count, so prose about "[REDACTED:…]" does not.
+    /// </summary>
+    public static bool ContainsMarker(string text, SecretRegistry? registry) =>
+        text.Contains("[REDACTED:", StringComparison.Ordinal)
+        && Patterns.Select(p => p.Label).Concat(registry?.Entries.Select(e => e.Key) ?? [])
+            .Any(label => text.Contains($"[REDACTED:{label}]", StringComparison.Ordinal));
 
     /// <summary>
     /// Scrub returns text with every registered or recognized secret replaced by
@@ -167,9 +177,19 @@ public sealed class SandboxGate
     /// </summary>
     public Func<AgentToolCall, SandboxRequest, CancellationToken, ValueTask<bool>>? PromptApprover { get; init; }
 
-    /// <summary>BeforeToolCallAsync is a BeforeToolCallFunc that enforces the policy.</summary>
+    /// <summary>
+    /// BeforeToolCallAsync is a BeforeToolCallFunc that enforces the policy. With
+    /// or without one, it blocks a write or edit whose text holds a redaction
+    /// marker: the model read a scrubbed file, and writing it back would replace
+    /// the user's real secret with the marker (33.1).
+    /// </summary>
     public async ValueTask<BeforeToolCallDecision?> BeforeToolCallAsync(AgentToolCall call, CancellationToken cancellationToken)
     {
+        if (call.Name is "write" or "edit" && HoldsMarker(call.Arguments))
+        {
+            return Block("the text contains a [REDACTED:...] marker, which stands for a secret you were not shown; " +
+                "writing it would destroy the real value. Edit only the lines around it, or ask the user to make this change");
+        }
         if (Policy is null || Classify?.Invoke(call) is not { } request)
         {
             return null;
@@ -189,6 +209,11 @@ public sealed class SandboxGate
         }
     }
 
+    private bool HoldsMarker(JsonElement args) =>
+        args.ValueKind == JsonValueKind.Object
+        && args.EnumerateObject().Any(p =>
+            p.Value.ValueKind == JsonValueKind.String && SecretRedactor.ContainsMarker(p.Value.GetString()!, Secrets));
+
     // AskAsync treats a failing approver (an exception, a cancelled wait) as "no":
     // the executor does not catch hook exceptions, and a crash is not an answer.
     private async ValueTask<bool> AskAsync(AgentToolCall call, SandboxRequest request, CancellationToken cancellationToken)
@@ -205,13 +230,18 @@ public sealed class SandboxGate
 
     /// <summary>
     /// AfterToolCallAsync is an AfterToolCallFunc that scrubs secrets from the
-    /// result content. Details, Terminate and IsError are left as they are.
+    /// result content, and from the diff an edit keeps in its Details: the model
+    /// never sees Details, but the session file stores them (33.1). Terminate and
+    /// IsError are left as they are.
     /// </summary>
     public ValueTask<AfterToolCallResult?> AfterToolCallAsync(
         AgentToolCall call, AgentToolResult result, bool isError, CancellationToken cancellationToken) =>
         ValueTask.FromResult<AfterToolCallResult?>(new AfterToolCallResult
         {
             Content = SecretRedactor.ScrubContent(result.Content, Secrets),
+            Details = result.Details is EditDetails edit
+                ? edit with { Diff = SecretRedactor.Scrub(edit.Diff, Secrets) }
+                : default(Optional<object?>),
         });
 
     private static BeforeToolCallDecision Block(string message) =>
