@@ -159,6 +159,8 @@ pigo 有不少提交只改文档（如 112～135 写电子书，314～329 建网
 | 测试"真的并行" | `Barrier(2)`：不同时到达就等不到 | 第 29 篇 |
 | package（命名空间 + 编译边界） | 项目 / 程序集；命名空间不是边界 | 第 30 篇 |
 | 别名文件 `type X = agentcore.X` | 项目级 `<Using Include="..." />` | 第 31 篇 |
+| `go list -deps` 检查分层 | 测试读取 `.csproj` 的 `ProjectReference` | 第 36 篇 |
+| `go test ./...` 找到所有包 | `dotnet test` 只跑解决方案里列出的项目 | 第 36 篇 |
 | 每个文件必须 import 用到的包 | 项目引用默认传递；`DisableTransitiveProjectReferences` 可关闭 | 第 35 篇 |
 | 改包名后用 AST 重写限定名 | 只改 `namespace`，调用处靠 `using` | 第 34 篇 |
 | `cmd.Env = 过滤后的 os.Environ()` | `ProcessStartInfo.Environment.Remove(name)` | 第 33.1 篇 |
@@ -219,6 +221,7 @@ pigo 有不少提交只改文档（如 112～135 写电子书，314～329 建网
 | 33.1 | .NET 专属：不让模型拿到 API key | [0033-1](0033-1-keep-the-key.md) | [ ] | [ ] | [ ] | [ ] |
 | 34 | `ad12e0f` 抽出 PiNet.Runtime | [0034](0034-runtime-project.md) | [ ] | [ ] | [ ] | [ ] |
 | 35 | `db5b978` 删除 PiNet.Agent | [0035](0035-delete-agent-project.md) | [ ] | [ ] | [ ] | [ ] |
+| 36 | `6f5e549` 验证分层 | [0036](0036-layering-tests.md) | [ ] | [ ] | [ ] | [ ] |
 
 ### 薄弱点清单
 
