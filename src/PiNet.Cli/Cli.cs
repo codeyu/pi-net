@@ -2,6 +2,7 @@
 // in-process with their own writers, working directory and credential store
 // (Go: cmd/pigo/main.go, which is not unit tested).
 
+using System.Globalization;
 using PiNet.Agent;
 
 namespace PiNet.Cli;
@@ -14,6 +15,9 @@ internal sealed record CliOptions
     public string BaseUrl { get; init; } = "";
     public string OutputFormat { get; init; } = "text";
     public bool NoTools { get; init; }
+    public bool ListSessions { get; init; }
+    public string Resume { get; init; } = "";
+    public bool Continue { get; init; }
 }
 
 /// <summary>CliApp runs the pinet command.</summary>
@@ -29,11 +33,32 @@ internal static class CliApp
     /// </summary>
     internal static async Task<int> RunAsync(
         string[] args, TextWriter stdout, TextWriter stderr, string cwd, CredentialStore credentials,
-        CancellationToken cancellationToken = default, Func<InteractiveSetup, int>? interactive = null)
+        CancellationToken cancellationToken = default, Func<InteractiveSetup, int>? interactive = null, string? sessionDir = null)
     {
         if (!TryParse(args, out var options, out var usageError))
         {
             await stderr.WriteLineAsync("pinet: " + usageError);
+            return ExitUsage;
+        }
+        sessionDir ??= SessionDirectory(Environment.GetEnvironmentVariable);
+        if (options.ListSessions)
+        {
+            // A standalone action: print and exit.
+            try
+            {
+                await PrintSessionsAsync(new SessionStore(sessionDir), stdout);
+                return ExitOk;
+            }
+            catch (SessionException e)
+            {
+                await stderr.WriteLineAsync("pinet: " + e.Message);
+                return ExitFailure;
+            }
+        }
+        if (options.Prompt.Length > 0 && (options.Continue || options.Resume.Length > 0))
+        {
+            // pigo ignores the flag here and answers without the history.
+            await stderr.WriteLineAsync("pinet: --resume and --continue open the interactive UI and cannot be combined with a prompt");
             return ExitUsage;
         }
         if (options.Prompt.Length == 0)
@@ -57,8 +82,27 @@ internal static class CliApp
                 return ExitFailure;
             }
             var (tuiProvider, tuiProviderName) = ResolveProvider(options.Model, options.BaseUrl);
-            return interactive(new InteractiveSetup(
-                options.Model, tuiProviderName, tuiProvider, BuiltinTools(cwd, options.NoTools), interactivePrompt, credentials));
+            var tuiTools = BuiltinTools(cwd, options.NoTools);
+            InteractiveSession session;
+            try
+            {
+                var store = new SessionStore(sessionDir);
+                var resumeId = options.Resume;
+                if (resumeId.Length == 0 && options.Continue)
+                {
+                    // --continue is --resume with the most recently updated id.
+                    resumeId = store.List() is [var latest, ..] ? latest.Id : throw new SessionException("no sessions to continue");
+                }
+                session = resumeId.Length > 0
+                    ? InteractiveSession.Resume(store, resumeId, interactivePrompt, tuiTools)
+                    : InteractiveSession.Create(store, options.Model, tuiProviderName, interactivePrompt, tuiTools);
+            }
+            catch (SessionException e)
+            {
+                await stderr.WriteLineAsync("pinet: " + e.Message);
+                return ExitFailure;
+            }
+            return interactive(new InteractiveSetup(options.Model, tuiProviderName, tuiProvider, tuiTools, credentials, session));
         }
 
         HeadlessMode mode;
@@ -129,6 +173,32 @@ internal static class CliApp
     }
 
     /// <summary>
+    /// SessionDirectory is where interactive sessions are stored:
+    /// $PINET_HOME/sessions, or ~/.pinet/sessions when PINET_HOME is not set.
+    /// </summary>
+    internal static string SessionDirectory(Func<string, string?> getEnv) =>
+        Path.Combine(
+            getEnv("PINET_HOME") is { Length: > 0 } home
+                ? home
+                : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".pinet"),
+            "sessions");
+
+    // PrintSessionsAsync lists the stored sessions, most recent first.
+    private static async Task PrintSessionsAsync(SessionStore store, TextWriter stdout)
+    {
+        var headers = store.List();
+        if (headers.Count == 0)
+        {
+            await stdout.WriteLineAsync("no sessions");
+        }
+        foreach (var h in headers)
+        {
+            var updated = h.UpdatedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
+            await stdout.WriteLineAsync($"{h.Id}\t{updated}\t{h.Model}");
+        }
+    }
+
+    /// <summary>
     /// BuildSystemPrompt is the CLI's prompt: Root = WorkingDir = cwd, as pigo
     /// does, so only the working directory's own AGENTS.md is read, never one in
     /// a parent such as the home folder.
@@ -167,17 +237,23 @@ internal static class CliApp
                 value = name[(eq + 1)..];
                 name = name[..eq];
             }
-            if (name == "no-tools")
+            if (name is "no-tools" or "list-sessions" or "continue")
             {
-                if (value is not null && !bool.TryParse(value, out var b))
+                var on = true;
+                if (value is not null && !bool.TryParse(value, out on))
                 {
-                    error = $"invalid boolean value \"{value}\" for -no-tools";
+                    error = $"invalid boolean value \"{value}\" for -{name}";
                     return false;
                 }
-                options = options with { NoTools = value is null || bool.Parse(value) };
+                options = name switch
+                {
+                    "no-tools" => options with { NoTools = on },
+                    "list-sessions" => options with { ListSessions = on },
+                    _ => options with { Continue = on },
+                };
                 continue;
             }
-            if (name is not ("p" or "print" or "model" or "base-url" or "output-format"))
+            if (name is not ("p" or "print" or "model" or "base-url" or "output-format" or "resume"))
             {
                 error = $"flag provided but not defined: -{name}";
                 return false;
@@ -196,6 +272,7 @@ internal static class CliApp
                 "p" or "print" => options with { Prompt = value },
                 "model" => options with { Model = value },
                 "base-url" => options with { BaseUrl = value },
+                "resume" => options with { Resume = value },
                 _ => options with { OutputFormat = value },
             };
         }

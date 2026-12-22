@@ -22,10 +22,36 @@ public class TuiAppTests
         private readonly ConcurrentQueue<object> _posted = new();
 
         public Harness(IProvider provider, params IAgentTool[] tools)
+            : this(provider, new SessionStore(Path.Combine(Path.GetTempPath(), "pinet-tui-" + Guid.NewGuid().ToString("N"))), "", tools)
         {
-            var setup = new InteractiveSetup("faux", "faux", provider, tools, "system", new CredentialStore(getEnvironmentVariable: _ => null));
-            App = new TuiApp(Interactive.NewRunFn(setup), _posted.Enqueue);
+        }
+
+        public Harness(IProvider provider, SessionStore store, string resumeId, params IAgentTool[] tools)
+        {
+            Store = store;
+            var session = resumeId.Length > 0
+                ? InteractiveSession.Resume(store, resumeId, "other", tools)
+                : InteractiveSession.Create(store, "faux", "faux", "system", tools);
+            var setup = new InteractiveSetup("faux", "faux", provider, tools, new CredentialStore(getEnvironmentVariable: _ => null), session);
+            SessionId = session.Header.Id;
+            App = new TuiApp(Interactive.NewRunFn(setup), Post).WithHistory(session.Context.Messages);
             Term = new TestTerminal(App, 60, 12, new TerminalOptions());
+        }
+
+        public SessionStore Store { get; }
+
+        public string SessionId { get; }
+
+        // The session's messages on disk at the moment RunDoneMessage was posted.
+        public string[]? SavedWhenDone { get; private set; }
+
+        private void Post(object message)
+        {
+            if (message is RunDoneMessage)
+            {
+                SavedWhenDone = Store.List() is [var header, ..] ? Texts(Store.Load(header.Id).Messages) : [];
+            }
+            _posted.Enqueue(message);
         }
 
         public TuiApp App { get; }
@@ -42,7 +68,14 @@ public class TuiAppTests
             }
         }
 
-        public void Dispose() => Term.Dispose();
+        public void Dispose()
+        {
+            Term.Dispose();
+            if (Directory.Exists(Store.Directory))
+            {
+                Directory.Delete(Store.Directory, recursive: true);
+            }
+        }
     }
 
     [Fact]
@@ -156,9 +189,8 @@ public class TuiAppTests
     }
 
     [Fact]
-    public async Task EveryPromptStartsAFreshContext()
+    public async Task PromptsShareOneConversation()
     {
-        // Like pigo at this commit: the second prompt does not see the first.
         var provider = new FauxProvider(TextTurn("one"), TextTurn("two"));
         using var h = new Harness(provider);
 
@@ -167,10 +199,69 @@ public class TuiAppTests
         h.Term.Press("second\n");
         await h.Settle();
 
-        var second = provider.RequestAt(1).Context.Messages;
-        var only = Assert.Single(second);
-        Assert.Equal("second", Assert.IsType<TextContent>(Assert.IsType<UserMessage>(only).Content[0]).Text);
+        Assert.Equal(["first", "one", "second"], Texts(provider.RequestAt(1).Context.Messages));
     }
+
+    [Fact]
+    public async Task EveryRunIsSavedBeforeTheUiHearsItIsDone()
+    {
+        using var h = new Harness(new FauxProvider(TextTurn("one"), TextTurn("two")));
+        Assert.Empty(h.Store.List()); // opening the TUI alone writes nothing
+
+        h.Term.Press("first\n");
+        await h.Settle();
+        Assert.Equal(["first", "one"], h.SavedWhenDone);
+        h.Term.Press("second\n");
+        await h.Settle();
+        var header = Assert.Single(h.Store.List()); // same file, not a second session
+        Assert.Equal(["first", "one", "second", "two"], Texts(h.Store.Load(header.Id).Messages));
+        Assert.True(header.UpdatedAt > header.CreatedAt);
+    }
+
+    [Fact]
+    public async Task AResumedSessionShowsAndContinuesTheConversation()
+    {
+        using var first = new Harness(new FauxProvider(TextTurn("the answer is 42")));
+        first.Term.Press("question\n");
+        await first.Settle();
+        var id = Assert.Single(first.Store.List()).Id;
+
+        var provider = new FauxProvider(TextTurn("still 42"));
+        using var second = new Harness(provider, first.Store, id);
+        Assert.Contains("you> question", second.Term.Text);
+        Assert.Contains("the answer is 42", second.Term.Text);
+        Assert.False(second.App.State.Running);
+
+        second.Term.Press("sure?\n");
+        await second.Settle();
+
+        Assert.Equal(["question", "the answer is 42", "sure?"], Texts(provider.RequestAt(0).Context.Messages));
+        Assert.Equal("system", provider.RequestAt(0).Context.SystemPrompt);
+        Assert.Equal(4, second.Store.Load(Assert.Single(second.Store.List()).Id).Messages.Count);
+    }
+
+    [Fact]
+    public async Task AFailedSaveIsShownAndDoesNotEndTheConversation()
+    {
+        using var h = new Harness(new FauxProvider(TextTurn("answer")));
+        // A directory where the temporary file goes makes the save fail.
+        Directory.CreateDirectory(Path.Combine(h.Store.Directory, h.SessionId + ".jsonl.tmp"));
+
+        h.Term.Press("hello\n");
+        await h.Settle();
+
+        Assert.Contains("answer", h.Term.Text);
+        Assert.Contains("· error: session: save", h.Term.Text);
+        Assert.False(h.App.State.Running);
+    }
+
+    private static string[] Texts(IEnumerable<Message> messages) => [.. messages.Select(m => string.Concat((m switch
+    {
+        UserMessage user => user.Content,
+        AssistantMessage assistant => assistant.Content,
+        ToolResultMessage result => result.Content,
+        _ => [],
+    }).OfType<TextContent>().Select(t => t.Text)))];
 
     [Fact]
     public async Task ALongTranscriptShowsItsNewestLines()

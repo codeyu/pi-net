@@ -69,6 +69,34 @@ internal sealed class TuiState
     public bool CtrlCArmed { get; private set; }
 
     /// <summary>
+    /// Replay seeds the transcript from a resumed session's messages, in the
+    /// shapes ApplyEvent produces for a live run. It does not touch RunId or
+    /// Running: a resumed session starts idle.
+    /// </summary>
+    public void Replay(IEnumerable<Message> history)
+    {
+        foreach (var message in history)
+        {
+            switch (message)
+            {
+                case UserMessage user when ContentText(user.Content) is { Length: > 0 } text:
+                    _transcript.Add(new TranscriptEntry(EntryKind.User, text));
+                    break;
+                case AssistantMessage assistant:
+                    if (AssistantText(assistant) is { Length: > 0 } reply)
+                    {
+                        _transcript.Add(new TranscriptEntry(EntryKind.Assistant, reply));
+                    }
+                    AddOutcome(assistant);
+                    break;
+                case ToolResultMessage result:
+                    AddResult(result);
+                    break;
+            }
+        }
+    }
+
+    /// <summary>
     /// Submit handles Enter. Idle: starts a run (returns the prompt and true;
     /// the caller launches the loop under the new RunId). Running: queues the
     /// text as steering, echoes it, and returns false. Blank input is ignored.
@@ -160,23 +188,10 @@ internal sealed class TuiState
                 // and tool activity.
                 UpsertStreamingAssistant(AssistantText(turnEnd.Message));
                 FinalizeStreaming();
-                if (turnEnd.Message.StopReason is StopReasons.Error or StopReasons.Aborted)
-                {
-                    // Provider and transport failures ride turn_end as a terminal
-                    // message rather than failing the stream (FR-13), so surface
-                    // ErrorMessage here instead of silently returning to idle.
-                    var reason = turnEnd.Message.ErrorMessage is { Length: > 0 } error
-                        ? error
-                        : turnEnd.Message.StopReason;
-                    _transcript.Add(new TranscriptEntry(EntryKind.System, "error: " + reason));
-                }
-                foreach (var call in turnEnd.Message.ToolCalls())
-                {
-                    _transcript.Add(new TranscriptEntry(EntryKind.ToolCall, call.Name));
-                }
+                AddOutcome(turnEnd.Message);
                 foreach (var result in turnEnd.ToolResults)
                 {
-                    _transcript.Add(new TranscriptEntry(EntryKind.ToolResult, ContentText(result.Content)));
+                    AddResult(result);
                 }
                 break;
         }
@@ -201,6 +216,27 @@ internal sealed class TuiState
         }
         return true;
     }
+
+    // AddOutcome adds what follows a finished reply's text: its error, if it
+    // failed, then its tool calls. Shared by live runs and Replay.
+    private void AddOutcome(AssistantMessage message)
+    {
+        if (message.StopReason is StopReasons.Error or StopReasons.Aborted)
+        {
+            // Provider and transport failures ride turn_end as a terminal
+            // message rather than failing the stream (FR-13), so surface
+            // ErrorMessage here instead of silently returning to idle.
+            var reason = message.ErrorMessage is { Length: > 0 } error ? error : message.StopReason;
+            _transcript.Add(new TranscriptEntry(EntryKind.System, "error: " + reason));
+        }
+        foreach (var call in message.ToolCalls())
+        {
+            _transcript.Add(new TranscriptEntry(EntryKind.ToolCall, call.Name));
+        }
+    }
+
+    private void AddResult(ToolResultMessage result) =>
+        _transcript.Add(new TranscriptEntry(EntryKind.ToolResult, ContentText(result.Content)));
 
     private void UpsertStreamingAssistant(string text)
     {

@@ -151,6 +151,9 @@ pigo 有不少提交只改文档（如 112～135 写电子书，314～329 建网
 | bubbletea `Program.Send(msg)` | `Terminal.Post(object)`（线程安全，作为 Message 事件到达） | 第 27 篇 |
 | `teatest` | `Tuinet.Testing.TestTerminal` | 第 27 篇 |
 | 无锁共享 slice（数据竞争） | `Lock` + `lock (...) { }`（C# 13） | 第 27 篇 |
+| `os.Rename`（覆盖目标） | `File.Move(tmp, path, overwrite: true)` | 第 28 篇 |
+| `json.NewEncoder(w).Encode(m)`（按实际类型） | `JsonSerializer.Serialize<Message>(m)`（按基类，才有 `role`） | 第 28 篇 |
+| `bufio.Scanner`（有单行上限） | `StreamReader.ReadLine()`（无上限） | 第 28 篇 |
 
 ## 四、进度与薄弱点
 
@@ -196,6 +199,7 @@ pigo 有不少提交只改文档（如 112～135 写电子书，314～329 建网
 | 25 | `b9548ff` 系统提示组装与 AGENTS.md 注入 | [0025](0025-system-prompt.md) | [ ] | [ ] | [ ] | [ ] |
 | 26 | `2e50015` 分层配置系统 | [0026](0026-layered-config.md) | [ ] | [ ] | [ ] | [ ] |
 | 27 | `a2f2573` 交互式 TUI | [0027](0027-interactive-tui.md) | [ ] | [ ] | [ ] | [ ] |
+| 28 | `858c18f` 会话持久化与恢复 | [0028](0028-session-persistence.md) | [ ] | [ ] | [ ] | [ ] |
 
 ### 薄弱点清单
 

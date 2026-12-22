@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Implementation Notes — pi-net 第 28 篇（对应 pigo #43）</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: #FAF9F6;
+      color: #1a1a1a;
+      padding: 2.5rem 2rem;
+      line-height: 1.7;
+    }
+    .container { max-width: 800px; margin: 0 auto; }
+    h1 { font-size: 1.375rem; font-weight: 700; margin-bottom: 0.25rem; }
+    .meta { color: #8B8680; font-size: 0.8125rem; margin-bottom: 2rem; }
+    h2 {
+      font-size: 1rem;
+      font-weight: 600;
+      margin-top: 2rem;
+      margin-bottom: 0.75rem;
+      padding-bottom: 0.375rem;
+      border-bottom: 1px solid #E8E4DE;
+      display: flex; align-items: center; gap: 0.5rem;
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+    .dot.design { background: #5B8A72; }
+    .dot.deviation { background: #D97757; }
+    .dot.tradeoff { background: #4A6FA5; }
+    .dot.question { background: #D4A843; }
+    .item {
+      background: #FFFFFF;
+      border: 1px solid #E8E4DE;
+      border-radius: 8px;
+      padding: 1rem 1.25rem;
+      margin-bottom: 0.75rem;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.03);
+    }
+    .item h3 { font-size: 0.875rem; font-weight: 600; margin-bottom: 0.375rem; }
+    .item p { font-size: 0.8125rem; color: #4A4540; margin-bottom: 0.375rem; }
+    .label {
+      display: inline-block; font-size: 0.6875rem; font-weight: 500;
+      padding: 0.125rem 0.5rem; border-radius: 4px; margin-right: 0.375rem;
+    }
+    .label-design { background: #F5F8F6; color: #5B8A72; border: 1px solid #5B8A72; }
+    .label-deviation { background: #FFF5F0; color: #D97757; border: 1px solid #D97757; }
+    .label-tradeoff { background: #F0F4F8; color: #4A6FA5; border: 1px solid #4A6FA5; }
+    .label-question { background: #FDF8F0; color: #D4A843; border: 1px solid #D4A843; }
+    .none { color: #B0AAA4; font-style: italic; font-size: 0.8125rem; }
+    code { background: #F0EEE9; padding: 0.05rem 0.3rem; border-radius: 3px; font-size: 0.78rem; }
+    .footer { text-align: center; margin-top: 2.5rem; color: #B0AAA4; font-size: 0.6875rem; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Implementation Notes</h1>
+    <p class="meta">pi-net 第 28 篇 &mdash; 对应 pigo <code>858c18f</code> / Issue <a href="https://github.com/smallnest/pigo/issues/43">#43</a> 会话持久化（US-024） &mdash; 2026-12-22</p>
+    <p class="meta">结构仿照 pigo 的 <code>docs/issue#0043.html</code>（MIT, &copy; smallnest），内容是 C# 实现中的决策。</p>
+
+    <h2><span class="dot design"></span> Design Decisions</h2>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> JSONL：一行头 + 每条消息一行（沿用 pigo）</h3>
+      <p><strong>Choice:</strong> 列出会话只读第 1 行；消息复用已有的 <code>role</code> 多态编码。必须用 <code>Serialize&lt;Message&gt;</code>，按具体类型序列化不会写出 <code>role</code>。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> 版本检查与原子写入（沿用 pigo）</h3>
+      <p><strong>Choice:</strong> 缺少版本或版本更新的文件都拒绝。先写 <code>.tmp</code>，再用 <code>File.Move(overwrite: true)</code> 换上。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> 统一的 SessionException</h3>
+      <p><strong>Choice:</strong> 文件、JSON 和业务错误都包成一种异常，CLI 和界面只需要捕获它。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> 界面恢复用 Load，不用 Resume（沿用 pigo）</h3>
+      <p><strong>Choice:</strong> 正常结束的会话以 assistant 结尾，<code>Resume</code> 会拒绝；界面里用户总会先输入新的 prompt。</p>
+    </div>
+
+    <h2><span class="dot deviation"></span> Deviations</h2>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 先保存，再通知界面</h3>
+      <p><strong>Implemented:</strong> pigo 在单独的 goroutine 里保存，和下一个 prompt 的 <code>append</code> 竞争，立刻退出还会丢掉最后一轮。pi-net 在 <code>RunDoneMessage</code> 之前调用 <code>Settled</code>。保存失败显示在界面里，不写 stderr。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 会话 ID 不能离开会话目录</h3>
+      <p><strong>Implemented:</strong> <code>--resume</code> 的值直接来自命令行，含路径分隔符或非法字符时拒绝。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 恢复与 prompt 不能同时用</h3>
+      <p><strong>Implemented:</strong> pigo 悄悄忽略 <code>--continue -p</code> 里的 <code>--continue</code>（第 90 个提交才支持）。pi-net 报用法错误，退出码 2。输出被重定向时的 <code>--resume</code> 同样处理。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 单行没有 16 MB 上限</h3>
+      <p><strong>Implemented:</strong> pigo 能写出超过上限的行，却读不回来。<code>StreamReader.ReadLine</code> 没有这个限制。</p>
+    </div>
+
+    <h2><span class="dot question"></span> Open Questions</h2>
+    <div class="item">
+      <h3><span class="label label-question">Question</span> 打断流式输出的工具调用，会留下没有结果的 tool call</h3>
+      <p>Ctrl+C 落在模型还在输出工具调用时，会话里会留下残缺的消息，并保存到文件。Gemini 实测能接受；OpenAI 和 Anthropic 的协议不允许，未实测。pigo 的写法相同。留给 28.1。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-question">Question</span> 恢复时不恢复模型和工作目录（沿用 pigo）</h3>
+      <p>头里的 <code>model</code> 只用于显示；保存的系统提示里是当时的日期和目录。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-question">Question</span> 会话不会清理，且是明文（沿用 pigo）</h3>
+      <p>没有保留策略。文件包含 agent 读过的内容。</p>
+    </div>
+
+    <p class="footer">pi-net implementation notes</p>
+  </div>
+</body>
+</html>

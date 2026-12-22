@@ -20,8 +20,15 @@ namespace PiNet.Cli.Tui;
 /// turns and returns (and clears) the queued steering text. Injected so the app
 /// is testable without a real provider.
 /// </summary>
-internal delegate (EventStream<AgentEvent, IReadOnlyList<Message>> Stream, CancellationTokenSource Cancel) RunFn(
-    string prompt, Func<IReadOnlyList<string>> steering);
+internal delegate StartedRun RunFn(string prompt, Func<IReadOnlyList<string>> steering);
+
+/// <summary>
+/// StartedRun is one run in flight. Settled is called once the stream has ended
+/// and before the UI is told the run is done, so whatever it does (saving the
+/// session) finishes before the user can submit again or quit.
+/// </summary>
+internal sealed record StartedRun(
+    EventStream<AgentEvent, IReadOnlyList<Message>> Stream, CancellationTokenSource Cancel, Action Settled);
 
 /// <summary>AgentEventMessage carries one loop event to the UI thread, tagged with its run.</summary>
 internal sealed record AgentEventMessage(int RunId, AgentEvent Event);
@@ -46,6 +53,16 @@ internal sealed class TuiApp(RunFn run, Action<object> post) : IApp
 
     /// <summary>The background drain of the current run, exposed so tests can await it.</summary>
     public Task Drain { get; private set; } = Task.CompletedTask;
+
+    /// <summary>
+    /// WithHistory pre-seeds the transcript from a resumed session, so the prior
+    /// conversation shows before any new input (Go: NewModelWithHistory).
+    /// </summary>
+    public TuiApp WithHistory(IEnumerable<Message> history)
+    {
+        State.Replay(history);
+        return this;
+    }
 
     /// <summary>Handle applies one event; returning false quits.</summary>
     public bool Handle(Event ev, long nowMs)
@@ -112,7 +129,7 @@ internal sealed class TuiApp(RunFn run, Action<object> post) : IApp
     private void StartRun(string prompt)
     {
         var runId = State.RunId;
-        var (stream, cancel) = run(prompt, State.DrainSteering);
+        var (stream, cancel, settled) = run(prompt, State.DrainSteering);
         _cancel = cancel;
         Drain = Task.Run(async () =>
         {
@@ -128,6 +145,14 @@ internal sealed class TuiApp(RunFn run, Action<object> post) : IApp
             catch (Exception e)
             {
                 error = e;
+            }
+            try
+            {
+                settled();
+            }
+            catch (Exception e)
+            {
+                error ??= e;
             }
             post(new RunDoneMessage(runId, error));
         });

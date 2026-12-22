@@ -4,6 +4,8 @@
 //	pinet -p "read README and summarize"          # print mode: final text
 //	pinet -p "..." --output-format stream-json     # line-delimited JSON events
 //	pinet                                          # interactive TUI (stdout is a terminal)
+//	pinet --continue                               # resume the most recent interactive session
+//	pinet --resume <id>                            # resume a session shown by --list-sessions
 //
 // The provider is resolved from --model against the built-in OpenAI-compatible
 // gateways (OpenRouter by default, Ollama for local models), with the API key

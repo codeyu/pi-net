@@ -179,6 +179,43 @@ public class TuiStateTests
     }
 
     [Fact]
+    public void ReplaySeedsTranscript()
+    {
+        var state = new TuiState();
+
+        state.Replay(SessionTests.SampleMessages());
+
+        Assert.False(state.Running);
+        Assert.Equal(0, state.RunId);
+        Assert.Equal(
+            [
+                new TranscriptEntry(EntryKind.User, "read main.go"),
+                new TranscriptEntry(EntryKind.Assistant, "Reading it."),
+                new TranscriptEntry(EntryKind.ToolCall, "read"),
+                new TranscriptEntry(EntryKind.ToolResult, "package main"),
+                new TranscriptEntry(EntryKind.Assistant, "It is package main."),
+            ],
+            state.Transcript);
+        // A submit after replay starts a fresh run at runId 1.
+        Assert.True(state.Submit("and now?", out _));
+        Assert.Equal(1, state.RunId);
+    }
+
+    [Fact]
+    public void ReplayShowsErrorsLikeALiveRun()
+    {
+        var failed = new AssistantMessage([]) { StopReason = StopReasons.Error, ErrorMessage = "boom" };
+        var live = Started();
+        live.ApplyEvent(1, new TurnEndEvent(failed, []));
+        var replayed = new TuiState();
+
+        replayed.Replay([failed]);
+
+        Assert.Equal(new TranscriptEntry(EntryKind.System, "error: boom"), Assert.Single(replayed.Transcript));
+        Assert.Equal(live.Transcript[^1], replayed.Transcript[^1]);
+    }
+
+    [Fact]
     public void ToolResultsShowAfterTheirCalls()
     {
         var state = Started();

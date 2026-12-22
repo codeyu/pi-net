@@ -69,7 +69,23 @@ dotnet tool uninstall --global PiNet.Cli
 
 输入框支持中文等多字节字符。
 
-> 注意：目前每次提交都是一个独立的新对话，agent 不记得上一个问题。
+同一个界面里的问题共用一段对话，可以直接追问。对话会自动保存，下次可以接着聊：
+
+```powershell
+pinet --continue
+```
+
+```powershell
+pinet --list-sessions
+```
+
+```powershell
+pinet --resume <会话 ID>
+```
+
+会话保存在 `~/.pinet/sessions/`（设置了 `PINET_HOME` 时是 `$PINET_HOME/sessions/`）。文件是**明文**，包含 agent 读过的文件内容，不会自动清理；不需要时直接删除对应的 `.jsonl` 文件。
+
+> 注意：恢复会话时不会恢复当时的模型。之前用了 `--model` 或 `--base-url`，恢复时要再写一次。
 
 ### 单次执行（headless）
 
@@ -95,6 +111,9 @@ pinet -p "跑一下测试" --output-format stream-json
 | `--base-url <url>` | 见下表 | OpenAI 兼容接口的地址 |
 | `--output-format <fmt>` | `text` | `text` 或 `stream-json`（仅单次执行） |
 | `--no-tools` | 关 | 不提供任何工具，只聊天 |
+| `--list-sessions` | — | 列出保存的会话，然后退出 |
+| `--resume <id>` | — | 在交互界面里恢复指定的会话 |
+| `--continue` | — | 在交互界面里恢复最近的会话 |
 
 参数写法与 Go 的 `flag` 包一致：`-model` 和 `--model` 等价，值可以写成 `--model x` 或 `--model=x`。
 
@@ -117,7 +136,7 @@ pinet --base-url https://generativelanguage.googleapis.com/v1beta/openai --model
 
 > 目前除 Ollama 外的地址都按 OpenRouter 处理，所以 key 统一从 `OPENROUTER_API_KEY` 读取。
 
-API key 只从环境变量读取，不会写入任何文件或日志。
+API key 只从环境变量读取，pinet 不会把它写入会话文件或日志。
 
 ## 内置工具
 

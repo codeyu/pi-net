@@ -42,3 +42,4 @@
 | 25 | `b9548ff` | 系统提示组装与 AGENTS.md 注入 | [0025-system-prompt.md](0025-system-prompt.md) |
 | 26 | `2e50015` | 分层配置系统 | [0026-layered-config.md](0026-layered-config.md) |
 | 27 | `a2f2573` | 交互式 TUI | [0027-interactive-tui.md](0027-interactive-tui.md) |
+| 28 | `858c18f` | 会话持久化与恢复 | [0028-session-persistence.md](0028-session-persistence.md) |

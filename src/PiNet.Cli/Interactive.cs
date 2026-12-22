@@ -1,6 +1,8 @@
 // This file wires the interactive TUI (US-022; Go: cmd/pigo/interactive.go)
-// into the pinet command. When pinet runs without a prompt and stdout is a
-// terminal, it starts the Tuinet loop instead of the headless print path.
+// and session persistence (US-024) into the pinet command. When pinet runs
+// without a prompt and stdout is a terminal, it starts the Tuinet loop instead
+// of the headless print path; the conversation is saved to a local JSONL session
+// after every run, so it can be listed and resumed later.
 
 using PiNet.Agent;
 using PiNet.Cli.Tui;
@@ -10,8 +12,69 @@ namespace PiNet.Cli;
 
 /// <summary>InteractiveSetup is everything the TUI needs, resolved by the CLI.</summary>
 internal sealed record InteractiveSetup(
-    string Model, string ProviderName, IProvider Provider, IReadOnlyList<IAgentTool> Tools, string SystemPrompt,
-    CredentialStore Credentials);
+    string Model, string ProviderName, IProvider Provider, IReadOnlyList<IAgentTool> Tools,
+    CredentialStore Credentials, InteractiveSession Session);
+
+/// <summary>
+/// InteractiveSession is the conversation the TUI is having: one AgentContext
+/// that grows across prompts, and the session file it is saved to.
+/// </summary>
+internal sealed class InteractiveSession
+{
+    private readonly SessionStore _store;
+
+    private InteractiveSession(SessionStore store, SessionHeader header, AgentContext context)
+    {
+        _store = store;
+        Header = header;
+        Context = context;
+    }
+
+    public SessionHeader Header { get; private set; }
+
+    public AgentContext Context { get; }
+
+    /// <summary>Create starts a new session. Nothing is written until the first Save.</summary>
+    public static InteractiveSession Create(
+        SessionStore store, string model, string provider, string systemPrompt, IReadOnlyList<IAgentTool> tools)
+    {
+        var now = DateTime.UtcNow;
+        var header = new SessionHeader
+        {
+            Id = SessionStore.NewId(now),
+            CreatedAt = now,
+            UpdatedAt = now,
+            Model = model,
+            Provider = provider,
+            SystemPrompt = systemPrompt,
+        };
+        return new(store, header, new AgentContext { SystemPrompt = systemPrompt, Tools = [.. tools] });
+    }
+
+    /// <summary>
+    /// Resume loads an existing session. It uses Load, not SessionStore.Resume:
+    /// the user types a new prompt before the loop runs, so a session that ended
+    /// normally, with an assistant reply, is the usual case here. The system
+    /// prompt is the one the session was created with.
+    /// </summary>
+    public static InteractiveSession Resume(SessionStore store, string id, string systemPrompt, IReadOnlyList<IAgentTool> tools)
+    {
+        var (header, messages) = store.Load(id);
+        return new(store, header, new AgentContext
+        {
+            SystemPrompt = header.SystemPrompt is { Length: > 0 } saved ? saved : systemPrompt,
+            Messages = messages,
+            Tools = [.. tools],
+        });
+    }
+
+    /// <summary>Save writes the whole conversation. Call it only while no run is using Context.</summary>
+    public void Save()
+    {
+        Header = Header with { UpdatedAt = DateTime.UtcNow };
+        _store.Save(Header, Context.Messages);
+    }
+}
 
 internal static class Interactive
 {
@@ -22,15 +85,17 @@ internal static class Interactive
     public static int Run(InteractiveSetup setup)
     {
         using var terminal = Terminal.Open(new TerminalOptions { BracketedPaste = true });
-        terminal.Run(new TuiApp(NewRunFn(setup), terminal.Post), Terminal.DefaultFrameMs);
+        var app = new TuiApp(NewRunFn(setup), terminal.Post).WithHistory(setup.Session.Context.Messages);
+        terminal.Run(app, Terminal.DefaultFrameMs);
         return CliApp.ExitOk;
     }
 
     /// <summary>
     /// NewRunFn builds the function that starts one run per submitted prompt.
-    /// Like pigo at this commit, every prompt starts a fresh context holding
-    /// only that prompt: earlier prompts are not remembered. Queued steering is
-    /// injected between turns through the loop's GetSteeringMessages hook.
+    /// Every run appends its prompt to the session's one context and the loop
+    /// appends the replies to it, so the next prompt continues the conversation.
+    /// Queued steering is injected between turns through the loop's
+    /// GetSteeringMessages hook.
     /// </summary>
     internal static RunFn NewRunFn(InteractiveSetup setup)
     {
@@ -42,12 +107,8 @@ internal static class Interactive
         return (prompt, steering) =>
         {
             var cancel = new CancellationTokenSource();
-            var agentContext = new AgentContext
-            {
-                SystemPrompt = setup.SystemPrompt,
-                Messages = [new UserMessage([new TextContent(prompt)])],
-                Tools = [.. setup.Tools],
-            };
+            var agentContext = setup.Session.Context;
+            agentContext.Messages.Add(new UserMessage([new TextContent(prompt)]));
             var config = new RunConfig
             {
                 Loop = new LoopConfig
@@ -62,7 +123,7 @@ internal static class Interactive
                 GetSteeringMessages = _ => ValueTask.FromResult<IReadOnlyList<Message>>(
                     [.. steering().Select(text => new UserMessage([new TextContent(text)]))]),
             };
-            return (AgentRunner.StartRun(agentContext, config, cancel.Token), cancel);
+            return new StartedRun(AgentRunner.StartRun(agentContext, config, cancel.Token), cancel, setup.Session.Save);
         };
     }
 }
