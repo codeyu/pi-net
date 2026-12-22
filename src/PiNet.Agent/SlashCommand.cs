@@ -1,0 +1,173 @@
+// This file implements slash commands (US-029; Go: internal/agent/slashcommand.go):
+// "/name" shortcuts typed in the interactive UI. They come from two sources:
+//
+//   - built-in commands, registered in code at startup with RegisterBuiltin;
+//   - user commands, markdown templates loaded from a directory: the file name is
+//     the command and the body is the prompt, where $ARGUMENTS stands for what
+//     was typed after the name.
+//
+// A built-in wins over a user command of the same name, and the loser is
+// recorded so the user can be told to rename it.
+
+namespace PiNet.Agent;
+
+/// <summary>SlashCommandSource says where a command came from.</summary>
+public enum SlashCommandSource
+{
+    /// <summary>Registered in code; wins over a user command.</summary>
+    Builtin,
+
+    /// <summary>Loaded from a markdown file.</summary>
+    User,
+}
+
+/// <summary>
+/// SlashCommand is one command. Name has no leading "/". Expand turns the typed
+/// arguments into the prompt sent to the agent.
+/// </summary>
+public sealed record SlashCommand(string Name, string Description, SlashCommandSource Source, Func<string, string> Expand)
+{
+    private const string Placeholder = "$ARGUMENTS";
+
+    private sealed class Meta
+    {
+        [YamlDotNet.Serialization.YamlMember(Alias = "name")]
+        public string? Name { get; set; }
+
+        [YamlDotNet.Serialization.YamlMember(Alias = "description")]
+        public string? Description { get; set; }
+    }
+
+    /// <summary>
+    /// ParseUser reads a command template. Optional frontmatter gives a
+    /// description and may override the name. A template without $ARGUMENTS gets
+    /// the arguments appended, so what the user typed is never lost.
+    /// </summary>
+    /// <exception cref="FormatException">The frontmatter is malformed.</exception>
+    public static SlashCommand ParseUser(string name, string content)
+    {
+        var meta = new Meta();
+        var body = content.TrimStart('\uFEFF');
+        if (Frontmatter<Meta>.IsPresent(content))
+        {
+            try
+            {
+                (meta, body) = Frontmatter<Meta>.Parse(content);
+            }
+            catch (FormatException e)
+            {
+                throw new FormatException($"command {name}: {e.Message}", e);
+            }
+        }
+        var template = body.Trim();
+        return new SlashCommand(
+            meta.Name is { Length: > 0 } given ? given : name,
+            meta.Description ?? "",
+            SlashCommandSource.User,
+            args => template.Contains(Placeholder, StringComparison.Ordinal) ? template.Replace(Placeholder, args, StringComparison.Ordinal)
+                : args.Length == 0 ? template
+                : template + "\n\n" + args);
+    }
+
+    /// <summary>
+    /// LoadUserDirectory loads every "*.md" file in directory as a command named
+    /// after the file, sorted by name. A missing directory gives none.
+    /// </summary>
+    /// <exception cref="FormatException">A file's frontmatter is malformed.</exception>
+    /// <exception cref="IOException">The directory or a file cannot be read.</exception>
+    public static IReadOnlyList<SlashCommand> LoadUserDirectory(string directory) =>
+        MarkdownFiles.Read("commands", directory)
+            .Select(file => ParseUser(Path.GetFileNameWithoutExtension(file.Path), file.Content))
+            .OrderBy(c => c.Name, StringComparer.Ordinal)
+            .ToList();
+}
+
+/// <summary>
+/// SlashResolution is what an input line turned out to be. Exactly one holds: a
+/// plain prompt (IsCommand false), an expanded command (IsCommand true), or an
+/// error to show instead of running anything.
+/// </summary>
+public sealed record SlashResolution(string Prompt, bool IsCommand = false, string? Error = null);
+
+/// <summary>SlashRegistry resolves "/name" input against built-in and user commands.</summary>
+public sealed class SlashRegistry
+{
+    // Go fills a package-level map from init(), before main, without a lock. C#
+    // has no such phase (a module initializer runs whenever its assembly is first
+    // used), so this one is locked.
+    private static readonly Lock BuiltinsLock = new();
+    private static readonly Dictionary<string, SlashCommand> Builtins = new(StringComparer.Ordinal);
+
+    private readonly Dictionary<string, SlashCommand> _commands;
+    private readonly List<string> _shadowed = [];
+
+    /// <summary>Creates a registry holding every built-in registered so far.</summary>
+    public SlashRegistry()
+    {
+        lock (BuiltinsLock)
+        {
+            _commands = new(Builtins, StringComparer.Ordinal);
+        }
+    }
+
+    /// <summary>User commands that were not installed because a built-in has their name.</summary>
+    public IReadOnlyList<string> Shadowed => _shadowed;
+
+    /// <summary>All commands, sorted by name.</summary>
+    public IReadOnlyList<SlashCommand> List() => [.. _commands.Values.OrderBy(c => c.Name, StringComparer.Ordinal)];
+
+    /// <summary>RegisterBuiltin adds a built-in command. A duplicate name is a programming error.</summary>
+    public static void RegisterBuiltin(string name, string description, Func<string, string> expand)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(name);
+        lock (BuiltinsLock)
+        {
+            if (!Builtins.TryAdd(name, new SlashCommand(name, description, SlashCommandSource.Builtin, expand)))
+            {
+                throw new InvalidOperationException($"duplicate built-in slash command \"{name}\"");
+            }
+        }
+    }
+
+    /// <summary>
+    /// AddUser installs a user command, unless a built-in has the name. A later
+    /// user command replaces an earlier one, as on a reload.
+    /// </summary>
+    public void AddUser(SlashCommand command)
+    {
+        if (TryGet(command.Name, out var existing) && existing.Source == SlashCommandSource.Builtin)
+        {
+            _shadowed.Add(command.Name);
+            return;
+        }
+        _commands[command.Name] = command with { Source = SlashCommandSource.User };
+    }
+
+    /// <summary>TryGet looks a command up by name, without the "/".</summary>
+    public bool TryGet(string name, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out SlashCommand? command) =>
+        _commands.TryGetValue(name, out command);
+
+    /// <summary>
+    /// Resolve expands a "/name arguments" line. Other input comes back unchanged;
+    /// an unknown name is an error, so a typo is not sent to the model.
+    /// </summary>
+    public SlashResolution Resolve(string input)
+    {
+        var line = input.TrimStart(' ', '\t');
+        if (!line.StartsWith('/'))
+        {
+            return new SlashResolution(input);
+        }
+        var space = line.IndexOfAny([' ', '\t']);
+        var name = space < 0 ? line[1..] : line[1..space];
+        var args = space < 0 ? "" : line[(space + 1)..].Trim();
+        if (!TryGet(name, out var command))
+        {
+            return new SlashResolution("", Error: $"unknown command \"/{name}\"");
+        }
+        var prompt = command.Expand(args);
+        return string.IsNullOrWhiteSpace(prompt)
+            ? new SlashResolution("", Error: $"command \"/{name}\" is empty")
+            : new SlashResolution(prompt, IsCommand: true);
+    }
+}

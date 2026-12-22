@@ -101,8 +101,14 @@ internal sealed class TuiState
     /// the caller launches the loop under the new RunId). Running: queues the
     /// text as steering, echoes it, and returns false. Blank input is ignored.
     /// Any submit disarms Ctrl+C.
+    ///
+    /// slash, when given, expands a "/name" line first: the transcript shows what
+    /// was typed, and the expanded text is what runs or is queued. An unknown
+    /// command shows its error and nothing runs. pigo starts the run and then
+    /// aborts it (abortStartedRun), and sends "/name" typed during a run to the
+    /// model unexpanded.
     /// </summary>
-    public bool Submit(string input, out string prompt)
+    public bool Submit(string input, out string prompt, SlashRegistry? slash = null)
     {
         CtrlCArmed = false;
         prompt = input.Trim();
@@ -111,6 +117,16 @@ internal sealed class TuiState
             return false;
         }
         _transcript.Add(new TranscriptEntry(EntryKind.User, prompt));
+        if (slash?.Resolve(prompt) is { } resolved)
+        {
+            if (resolved.Error is { } error)
+            {
+                AddNotice(error);
+                prompt = "";
+                return false;
+            }
+            prompt = resolved.Prompt;
+        }
         if (Running)
         {
             lock (_steeringLock)
@@ -124,6 +140,9 @@ internal sealed class TuiState
         Running = true;
         return true;
     }
+
+    /// <summary>AddNotice shows a local message; it is never sent to the model.</summary>
+    public void AddNotice(string text) => _transcript.Add(new TranscriptEntry(EntryKind.System, text));
 
     /// <summary>
     /// DrainSteering returns and clears the queued steering messages. The loop

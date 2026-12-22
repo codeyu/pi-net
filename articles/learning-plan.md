@@ -154,6 +154,9 @@ pigo 有不少提交只改文档（如 112～135 写电子书，314～329 建网
 | `os.Rename`（覆盖目标） | `File.Move(tmp, path, overwrite: true)` | 第 28 篇 |
 | `json.NewEncoder(w).Encode(m)`（按实际类型） | `JsonSerializer.Serialize<Message>(m)`（按基类，才有 `role`） | 第 28 篇 |
 | `bufio.Scanner`（有单行上限） | `StreamReader.ReadLine()`（无上限） | 第 28 篇 |
+| `yaml.v3` + `yaml:"allowed-tools"` | YamlDotNet + `[YamlMember(Alias = "allowed-tools")]` | 第 29 篇 |
+| `init()`（`main` 之前，单线程） | 没有对应；全局注册表要加锁 | 第 29 篇 |
+| 测试"真的并行" | `Barrier(2)`：不同时到达就等不到 | 第 29 篇 |
 
 ## 四、进度与薄弱点
 
@@ -201,6 +204,7 @@ pigo 有不少提交只改文档（如 112～135 写电子书，314～329 建网
 | 27 | `a2f2573` 交互式 TUI | [0027](0027-interactive-tui.md) | [ ] | [ ] | [ ] | [ ] |
 | 28 | `858c18f` 会话持久化与恢复 | [0028](0028-session-persistence.md) | [ ] | [ ] | [ ] | [ ] |
 | 28.1 | .NET 专属：修复打断后残缺的上下文 | [0028-1](0028-1-context-repair.md) | [ ] | [ ] | [ ] | [ ] |
+| 29 | `1644cc6` 子 agent、skills 和斜杠命令 | [0029](0029-subagents-skills-slash.md) | [ ] | [ ] | [ ] | [ ] |
 
 ### 薄弱点清单
 

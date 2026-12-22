@@ -10,13 +10,13 @@ namespace PiNet.Agent.Tests;
 public sealed class CliTests : IDisposable
 {
     // Never the real ~/.pinet.
-    private readonly string _sessions = Path.Combine(Path.GetTempPath(), "pinet-cli-sessions-" + Guid.NewGuid().ToString("N"));
+    private readonly string _home = Path.Combine(Path.GetTempPath(), "pinet-cli-sessions-" + Guid.NewGuid().ToString("N"));
 
     public void Dispose()
     {
-        if (Directory.Exists(_sessions))
+        if (Directory.Exists(_home))
         {
-            Directory.Delete(_sessions, recursive: true);
+            Directory.Delete(_home, recursive: true);
         }
     }
 
@@ -28,12 +28,12 @@ public sealed class CliTests : IDisposable
         var stderr = new StringWriter();
         InteractiveSetup? setup = null;
         var code = await CliApp.RunAsync(args, stdout, stderr, Path.GetTempPath(), NoKeys(),
-            interactive: s => { setup = s; return 0; }, sessionDir: _sessions);
+            interactive: s => { setup = s; return 0; }, home: _home);
         return (code, stdout.ToString(), stderr.ToString(), setup);
     }
 
     private void SaveSession(string id, int hour, string? systemPrompt = "saved prompt") =>
-        new SessionStore(_sessions).Save(
+        new SessionStore(Path.Combine(_home, "sessions")).Save(
             new SessionHeader { Id = id, UpdatedAt = new DateTime(2026, 7, 10, hour, 0, 0, DateTimeKind.Utc), Model = "m-" + id, SystemPrompt = systemPrompt },
             SessionTests.SampleMessages());
 
@@ -107,10 +107,42 @@ public sealed class CliTests : IDisposable
     }
 
     [Fact]
-    public void SessionDirectoryHonorsPinetHome()
+    public void HomeDirectoryHonorsPinetHome()
     {
-        Assert.Equal(Path.Combine("x", "sessions"), CliApp.SessionDirectory(name => name == "PINET_HOME" ? "x" : null));
-        Assert.EndsWith(Path.Combine(".pinet", "sessions"), CliApp.SessionDirectory(_ => null));
+        Assert.Equal("x", CliApp.HomeDirectory(name => name == "PINET_HOME" ? "x" : null));
+        Assert.Equal(".pinet", Path.GetFileName(CliApp.HomeDirectory(_ => null)));
+    }
+
+    [Fact]
+    public async Task UserSlashCommandsAreLoadedFromHome()
+    {
+        var commands = Path.Combine(_home, "commands");
+        Directory.CreateDirectory(commands);
+        File.WriteAllText(Path.Combine(commands, "review.md"), "Review $ARGUMENTS");
+
+        var (_, _, _, setup) = await RunTui();
+
+        Assert.Equal("Review a.cs", setup!.Slash.Resolve("/review a.cs").Prompt);
+        Assert.Empty(setup.Notices);
+    }
+
+    [Fact]
+    public async Task SlashCommandProblemsAreNoticesNotFailures()
+    {
+        var commands = Path.Combine(_home, "commands");
+        Directory.CreateDirectory(commands);
+        var builtin = "cli-test-" + Guid.NewGuid().ToString("N");
+        SlashRegistry.RegisterBuiltin(builtin, "", _ => "built-in");
+        File.WriteAllText(Path.Combine(commands, builtin + ".md"), "mine");
+
+        var shadowed = await RunTui();
+        File.WriteAllText(Path.Combine(commands, "bad.md"), "---\nnever closed");
+        var bad = await RunTui();
+
+        Assert.Contains(builtin, Assert.Single(shadowed.Setup!.Notices));
+        Assert.Equal(0, bad.Code);
+        Assert.Contains("bad", Assert.Single(bad.Setup!.Notices));
+        Assert.Equal("built-in", bad.Setup.Slash.Resolve("/" + builtin).Prompt);
     }
 
     // An empty environment: no API key is ever found.
@@ -179,7 +211,7 @@ public sealed class CliTests : IDisposable
         InteractiveSetup? seen = null;
 
         var code = await CliApp.RunAsync(["--model", "ollama/llama3"], new StringWriter(), new StringWriter(), cwd, NoKeys(),
-            interactive: setup => { seen = setup; return 7; }, sessionDir: _sessions);
+            interactive: setup => { seen = setup; return 7; }, home: _home);
 
         Assert.Equal(7, code);
         Assert.NotNull(seen);
@@ -194,7 +226,7 @@ public sealed class CliTests : IDisposable
         var started = false;
 
         var code = await CliApp.RunAsync(["-p", "hi"], new StringWriter(), new StringWriter(), Path.GetTempPath(), NoKeys(),
-            interactive: _ => { started = true; return 0; }, sessionDir: _sessions);
+            interactive: _ => { started = true; return 0; }, home: _home);
 
         Assert.False(started);
         Assert.Equal(CliApp.ExitFailure, code); // headless, missing key
@@ -210,7 +242,7 @@ public sealed class CliTests : IDisposable
             var started = false;
             var stderr = new StringWriter();
 
-            var code = await CliApp.RunAsync([], new StringWriter(), stderr, cwd, NoKeys(), interactive: _ => { started = true; return 0; }, sessionDir: _sessions);
+            var code = await CliApp.RunAsync([], new StringWriter(), stderr, cwd, NoKeys(), interactive: _ => { started = true; return 0; }, home: _home);
 
             Assert.False(started);
             Assert.Equal(CliApp.ExitFailure, code);

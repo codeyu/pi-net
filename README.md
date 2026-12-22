@@ -87,6 +87,19 @@ pinet --resume <会话 ID>
 
 > 注意：恢复会话时不会恢复当时的模型。之前用了 `--model` 或 `--base-url`，恢复时要再写一次。
 
+#### 斜杠命令
+
+把常用的 prompt 存成 `~/.pinet/commands/<名字>.md`，在界面里用 `/<名字> 参数` 调用。例如 `~/.pinet/commands/review.md`：
+
+```markdown
+---
+description: 审查一个文件
+---
+审查 $ARGUMENTS，只指出会导致错误的问题。
+```
+
+输入 `/review src/a.cs`，`$ARGUMENTS` 会换成 `src/a.cs`。以 `/` 开头但不认识的命令会报错，不会发给模型。斜杠命令只在交互界面里有效。
+
 ### 单次执行（headless）
 
 用 `-p`，或直接把 prompt 写在参数后面：

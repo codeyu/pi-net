@@ -179,6 +179,21 @@ public class TuiStateTests
     }
 
     [Fact]
+    public void SlashCommandsAreExpandedWhenTypedDuringARunToo()
+    {
+        var slash = new SlashRegistry();
+        slash.AddUser(SlashCommand.ParseUser("tests", "Run the tests: $ARGUMENTS"));
+        var state = Started();
+
+        Assert.False(state.Submit("/tests fast", out _, slash));
+        Assert.False(state.Submit("/nope", out _, slash));
+
+        Assert.True(state.Running); // an unknown command does not disturb the run
+        Assert.Equal(["Run the tests: fast"], state.DrainSteering());
+        Assert.Equal(new TranscriptEntry(EntryKind.System, "unknown command \"/nope\""), state.Transcript[^1]);
+    }
+
+    [Fact]
     public void ReplaySeedsTranscript()
     {
         var state = new TuiState();

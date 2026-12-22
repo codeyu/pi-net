@@ -37,7 +37,7 @@ internal sealed record AgentEventMessage(int RunId, AgentEvent Event);
 internal sealed record RunDoneMessage(int RunId, Exception? Error);
 
 /// <summary>TuiApp is the interactive UI: a transcript above, an input line and a hint below.</summary>
-internal sealed class TuiApp(RunFn run, Action<object> post) : IApp
+internal sealed class TuiApp(RunFn run, Action<object> post, SlashRegistry? slash = null) : IApp
 {
     private static readonly Style UserStyle = new(Color.Cyan, default, Attr.Bold);
     private static readonly Style DimStyle = new(Color.BrightBlack, default, default);
@@ -109,7 +109,7 @@ internal sealed class TuiApp(RunFn run, Action<object> post) : IApp
         {
             var text = _input.Text;
             _input.Clear();
-            if (State.Submit(text, out var prompt))
+            if (State.Submit(text, out var prompt, slash))
             {
                 StartRun(prompt);
             }

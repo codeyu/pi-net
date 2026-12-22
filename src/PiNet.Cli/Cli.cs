@@ -33,14 +33,15 @@ internal static class CliApp
     /// </summary>
     internal static async Task<int> RunAsync(
         string[] args, TextWriter stdout, TextWriter stderr, string cwd, CredentialStore credentials,
-        CancellationToken cancellationToken = default, Func<InteractiveSetup, int>? interactive = null, string? sessionDir = null)
+        CancellationToken cancellationToken = default, Func<InteractiveSetup, int>? interactive = null, string? home = null)
     {
         if (!TryParse(args, out var options, out var usageError))
         {
             await stderr.WriteLineAsync("pinet: " + usageError);
             return ExitUsage;
         }
-        sessionDir ??= SessionDirectory(Environment.GetEnvironmentVariable);
+        home ??= HomeDirectory(Environment.GetEnvironmentVariable);
+        var sessionDir = Path.Combine(home, "sessions");
         if (options.ListSessions)
         {
             // A standalone action: print and exit.
@@ -102,7 +103,9 @@ internal static class CliApp
                 await stderr.WriteLineAsync("pinet: " + e.Message);
                 return ExitFailure;
             }
-            return interactive(new InteractiveSetup(options.Model, tuiProviderName, tuiProvider, tuiTools, credentials, session));
+            var (slash, notices) = Interactive.LoadSlashCommands(Path.Combine(home, "commands"));
+            return interactive(new InteractiveSetup(
+                options.Model, tuiProviderName, tuiProvider, tuiTools, credentials, session, slash, notices));
         }
 
         HeadlessMode mode;
@@ -173,15 +176,13 @@ internal static class CliApp
     }
 
     /// <summary>
-    /// SessionDirectory is where interactive sessions are stored:
-    /// $PINET_HOME/sessions, or ~/.pinet/sessions when PINET_HOME is not set.
+    /// HomeDirectory holds pinet's own files (sessions/, commands/): $PINET_HOME,
+    /// or ~/.pinet when it is not set.
     /// </summary>
-    internal static string SessionDirectory(Func<string, string?> getEnv) =>
-        Path.Combine(
-            getEnv("PINET_HOME") is { Length: > 0 } home
-                ? home
-                : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".pinet"),
-            "sessions");
+    internal static string HomeDirectory(Func<string, string?> getEnv) =>
+        getEnv("PINET_HOME") is { Length: > 0 } home
+            ? home
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".pinet");
 
     // PrintSessionsAsync lists the stored sessions, most recent first.
     private static async Task PrintSessionsAsync(SessionStore store, TextWriter stdout)

@@ -13,7 +13,7 @@ namespace PiNet.Cli;
 /// <summary>InteractiveSetup is everything the TUI needs, resolved by the CLI.</summary>
 internal sealed record InteractiveSetup(
     string Model, string ProviderName, IProvider Provider, IReadOnlyList<IAgentTool> Tools,
-    CredentialStore Credentials, InteractiveSession Session);
+    CredentialStore Credentials, InteractiveSession Session, SlashRegistry Slash, IReadOnlyList<string> Notices);
 
 /// <summary>
 /// InteractiveSession is the conversation the TUI is having: one AgentContext
@@ -85,9 +85,43 @@ internal static class Interactive
     public static int Run(InteractiveSetup setup)
     {
         using var terminal = Terminal.Open(new TerminalOptions { BracketedPaste = true });
-        var app = new TuiApp(NewRunFn(setup), terminal.Post).WithHistory(setup.Session.Context.Messages);
-        terminal.Run(app, Terminal.DefaultFrameMs);
+        terminal.Run(NewApp(setup, terminal.Post), Terminal.DefaultFrameMs);
         return CliApp.ExitOk;
+    }
+
+    /// <summary>NewApp builds the UI: the resumed conversation, then any startup notices.</summary>
+    internal static TuiApp NewApp(InteractiveSetup setup, Action<object> post)
+    {
+        var app = new TuiApp(NewRunFn(setup), post, setup.Slash).WithHistory(setup.Session.Context.Messages);
+        foreach (var notice in setup.Notices)
+        {
+            app.State.AddNotice(notice);
+        }
+        return app;
+    }
+
+    /// <summary>
+    /// LoadSlashCommands builds the slash registry: built-ins plus the user's
+    /// templates in directory. A problem is not fatal, it becomes a notice shown in
+    /// the UI (pigo writes to stderr, where the full-screen UI covers it).
+    /// </summary>
+    internal static (SlashRegistry Registry, IReadOnlyList<string> Notices) LoadSlashCommands(string directory)
+    {
+        var registry = new SlashRegistry();
+        try
+        {
+            foreach (var command in SlashCommand.LoadUserDirectory(directory))
+            {
+                registry.AddUser(command);
+            }
+        }
+        catch (Exception e) when (e is IOException or FormatException)
+        {
+            return (registry, [$"slash commands not loaded: {e.Message}"]);
+        }
+        return (registry, registry.Shadowed is { Count: > 0 } shadowed
+            ? [$"user commands hidden by built-ins (rename to use): {string.Join(", ", shadowed)}"]
+            : []);
     }
 
     /// <summary>

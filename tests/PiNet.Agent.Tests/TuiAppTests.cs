@@ -32,15 +32,17 @@ public class TuiAppTests
             var session = resumeId.Length > 0
                 ? InteractiveSession.Resume(store, resumeId, "other", tools)
                 : InteractiveSession.Create(store, "faux", "faux", "system", tools);
-            var setup = new InteractiveSetup("faux", "faux", provider, tools, new CredentialStore(getEnvironmentVariable: _ => null), session);
+            var setup = new InteractiveSetup("faux", "faux", provider, tools, new CredentialStore(getEnvironmentVariable: _ => null), session, Slash, ["a startup notice"]);
             SessionId = session.Header.Id;
-            App = new TuiApp(Interactive.NewRunFn(setup), Post).WithHistory(session.Context.Messages);
+            App = Interactive.NewApp(setup, Post);
             Term = new TestTerminal(App, 60, 12, new TerminalOptions());
         }
 
         public SessionStore Store { get; }
 
         public string SessionId { get; }
+
+        public SlashRegistry Slash { get; } = new();
 
         // The session's messages on disk at the moment RunDoneMessage was posted.
         public string[]? SavedWhenDone { get; private set; }
@@ -107,6 +109,39 @@ public class TuiAppTests
         Assert.Contains("⚙ echo", text);
         Assert.Contains("↳ echo", text); // EchoTool returns its own name
         Assert.True(text.IndexOf("⚙ echo") < text.IndexOf("all done"));
+    }
+
+    [Fact]
+    public async Task ASlashCommandShowsWhatWasTypedAndSendsTheTemplate()
+    {
+        var provider = new FauxProvider(TextTurn("ok"));
+        using var h = new Harness(provider);
+        h.Slash.AddUser(SlashCommand.ParseUser("review", "Review this file: $ARGUMENTS"));
+        Assert.Contains("· a startup notice", h.Term.Text);
+
+        h.Term.Press("/review a.cs\n");
+        await h.Settle();
+
+        Assert.Contains("you> /review a.cs", h.Term.Text);
+        Assert.Equal(["Review this file: a.cs"], Texts(provider.RequestAt(0).Context.Messages));
+    }
+
+    [Fact]
+    public async Task AnUnknownSlashCommandRunsNothing()
+    {
+        var provider = new FauxProvider(TextTurn("ok"));
+        using var h = new Harness(provider);
+
+        h.Term.Press("/nope\n");
+        await h.Settle();
+
+        Assert.Contains("· unknown command \"/nope\"", h.Term.Text);
+        Assert.False(h.App.State.Running);
+        Assert.Equal(0, provider.CallCount);
+
+        h.Term.Press("hi\n"); // the UI is not stuck
+        await h.Settle();
+        Assert.Equal(["hi"], Texts(provider.RequestAt(0).Context.Messages));
     }
 
     [Fact]
