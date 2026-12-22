@@ -205,20 +205,30 @@ internal sealed class TuiApp(RunFn run, Action<object> post, SlashRegistry? slas
             frame.SetString(x, area.Y + y, text, style, area.X + area.Width - x, default);
         }
 
-        frame.SetString(area.X, hintRow, (_scroll.Following ? "" : ScrolledHint) + Hint(State), _theme.Accent, area.Width, default);
+        frame.SetString(area.X, hintRow, (_scroll.Following ? "" : ScrolledHint) + Hint(State, nowMs), _theme.Accent, area.Width, default);
         frame.SetString(area.X, inputRow, "> ", _theme.User, area.Width, default);
         new TextInput { Focused = true }.Render(new Rect(area.X + 2, inputRow, Math.Max(0, area.Width - 2), 1), frame, ref _input);
     }
 
+    // How long one spinner frame stays (pigo's MiniDot: 12 frames a second).
+    internal const int SpinnerMs = 80;
+
+    // False even while the spinner turns: true would draw at the full frame rate,
+    // several times for each spinner frame. NextDueMs asks for exactly those.
     public bool IsAnimating(long nowMs) => false;
 
-    public long NextDueMs(long nowMs) => long.MaxValue;
+    /// <summary>
+    /// NextDueMs is when the spinner changes next, or never while idle, so an
+    /// idle TUI sleeps. The frame depends on the clock alone: there is no tick to
+    /// start with a run or to stop after it, as pigo's spinner has.
+    /// </summary>
+    public long NextDueMs(long nowMs) => State.Running ? (nowMs / SpinnerMs + 1) * SpinnerMs : long.MaxValue;
 
     // Shown while scrolled up, since new output then arrives out of sight.
     internal const string ScrolledHint = "↑ history, PgDn for newest · ";
 
-    internal static string Hint(TuiState state) =>
-        state.Running ? "… running — type to steer, Ctrl+C to interrupt"
+    internal static string Hint(TuiState state, long nowMs) =>
+        state.Running ? $"{Spinner.Frame(Spinner.Dots, nowMs, SpinnerMs)} running — type to steer, Ctrl+C to interrupt"
         : state.CtrlCArmed ? "press Ctrl+C again to quit"
         : "Enter to send · Ctrl+C twice to quit";
 

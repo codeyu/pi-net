@@ -60,3 +60,4 @@
 | 40 | `313a710` | 中文输入和行内编辑 | [0040-text-input.md](0040-text-input.md) |
 | 41 | `ee52264` | 按宽度排版 | [0041-text-layout.md](0041-text-layout.md) |
 | 42 | `efc2dad` | 滚动查看历史 | [0042-transcript-scroll.md](0042-transcript-scroll.md) |
+| 43 | `3e917b5` | 运行动画和工具卡片 | [0043-spinner.md](0043-spinner.md) |

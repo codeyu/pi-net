@@ -159,6 +159,7 @@ pigo 有不少提交只改文档（如 112～135 写电子书，314～329 建网
 | 测试"真的并行" | `Barrier(2)`：不同时到达就等不到 | 第 29 篇 |
 | package（命名空间 + 编译边界） | 项目 / 程序集；命名空间不是边界 | 第 30 篇 |
 | 别名文件 `type X = agentcore.X` | 项目级 `<Using Include="..." />` | 第 31 篇 |
+| `spinner.Tick` 消息循环 | `IApp.NextDueMs` 加 `Spinner.Frame(…, nowMs, …)` | 第 43 篇 |
 | `bool` 加位置两个字段 | 可空元组 `(int, int)?`，`null` 表示跟随 | 第 42 篇 |
 | `runewidth.StringWidth` | `Tuinet.TextWidth.Of`，按字形簇计算 | 第 41 篇 |
 | `rune`（码点）、`len` 数字节 | `char` 是 UTF-16 单元；`StringInfo` 按字形簇 | 第 40 篇 |
@@ -233,6 +234,7 @@ pigo 有不少提交只改文档（如 112～135 写电子书，314～329 建网
 | 40 | `313a710` 中文输入和行内编辑 | [0040](0040-text-input.md) | [ ] | [ ] | [ ] | [ ] |
 | 41 | `ee52264` 按宽度排版 | [0041](0041-text-layout.md) | [ ] | [ ] | [ ] | [ ] |
 | 42 | `efc2dad` 滚动查看历史 | [0042](0042-transcript-scroll.md) | [ ] | [ ] | [ ] | [ ] |
+| 43 | `3e917b5` 运行动画和工具卡片 | [0043](0043-spinner.md) | [ ] | [ ] | [ ] | [ ] |
 
 ### 薄弱点清单
 
