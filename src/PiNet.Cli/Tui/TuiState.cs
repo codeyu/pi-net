@@ -105,7 +105,8 @@ internal sealed class TuiState
     ///
     /// slash, when given, expands a "/name" line first: the transcript shows what
     /// was typed, and the expanded text is what runs or is queued. An unknown
-    /// command shows its error and nothing runs. pigo starts the run and then
+    /// command shows its error and nothing runs. An action such as /model has been
+    /// carried out by then, also during a run, and shows its status. pigo starts the run and then
     /// aborts it (abortStartedRun), and sends "/name" typed during a run to the
     /// model unexpanded.
     /// </summary>
@@ -120,9 +121,9 @@ internal sealed class TuiState
         _transcript.Add(new TranscriptEntry(EntryKind.User, prompt));
         if (slash?.Resolve(prompt) is { } resolved)
         {
-            if (resolved.Error is { } error)
+            if ((resolved.Error ?? resolved.Status) is { } notice)
             {
-                AddNotice(error);
+                AddNotice(notice);
                 prompt = "";
                 return false;
             }

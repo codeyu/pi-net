@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Implementation Notes — pi-net 第 47 篇（对应 pigo 6c9cde9）</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: #FAF9F6;
+      color: #1a1a1a;
+      padding: 2.5rem 2rem;
+      line-height: 1.7;
+    }
+    .container { max-width: 800px; margin: 0 auto; }
+    h1 { font-size: 1.375rem; font-weight: 700; margin-bottom: 0.25rem; }
+    .meta { color: #8B8680; font-size: 0.8125rem; margin-bottom: 2rem; }
+    h2 {
+      font-size: 1rem;
+      font-weight: 600;
+      margin-top: 2rem;
+      margin-bottom: 0.75rem;
+      padding-bottom: 0.375rem;
+      border-bottom: 1px solid #E8E4DE;
+      display: flex; align-items: center; gap: 0.5rem;
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+    .dot.design { background: #5B8A72; }
+    .dot.deviation { background: #D97757; }
+    .dot.tradeoff { background: #4A6FA5; }
+    .dot.question { background: #D4A843; }
+    .item {
+      background: #FFFFFF;
+      border: 1px solid #E8E4DE;
+      border-radius: 8px;
+      padding: 1rem 1.25rem;
+      margin-bottom: 0.75rem;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.03);
+    }
+    .item h3 { font-size: 0.875rem; font-weight: 600; margin-bottom: 0.375rem; }
+    .item p { font-size: 0.8125rem; color: #4A4540; margin-bottom: 0.375rem; }
+    .label {
+      display: inline-block; font-size: 0.6875rem; font-weight: 500;
+      padding: 0.125rem 0.5rem; border-radius: 4px; margin-right: 0.375rem;
+    }
+    .label-design { background: #F5F8F6; color: #5B8A72; border: 1px solid #5B8A72; }
+    .label-deviation { background: #FFF5F0; color: #D97757; border: 1px solid #D97757; }
+    .label-tradeoff { background: #F0F4F8; color: #4A6FA5; border: 1px solid #4A6FA5; }
+    .label-question { background: #FDF8F0; color: #D4A843; border: 1px solid #D4A843; }
+    .none { color: #B0AAA4; font-style: italic; font-size: 0.8125rem; }
+    code { background: #F0EEE9; padding: 0.05rem 0.3rem; border-radius: 3px; font-size: 0.78rem; }
+    .footer { text-align: center; margin-top: 2.5rem; color: #B0AAA4; font-size: 0.6875rem; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Implementation Notes</h1>
+    <p class="meta">pi-net 第 47 篇 &mdash; 对应 pigo <code>6c9cde9</code> / PR <a href="https://github.com/smallnest/pigo/pull/103">#103</a> 换一个模型继续聊：动作命令 &mdash; 2026-12-22</p>
+    <p class="meta">结构仿照 pigo 的 <code>docs/issue#slash-action-commands.html</code>（MIT, &copy; smallnest），内容是 C# 实现中的决策。</p>
+
+    <h2><span class="dot design"></span> Design Decisions</h2>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> 一个函数加 <code>IsAction</code></h3>
+      <p><strong>Choice:</strong> 两种命令的函数形状相同，只是返回的文字交给模型或用户。不会出现两个都设置的情况。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> <code>ActiveModel</code> 不加锁</h3>
+      <p><strong>Choice:</strong> 只在界面线程上读写。运行启动时取出模型和 provider，之后的切换不影响它，会话文件也记录这个值。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> bash 工具隐藏所有可选 provider 的密钥</h3>
+      <p><strong>Choice:</strong> provider 会在会话中改变，只隐藏启动时那一个不够。</p>
+    </div>
+
+    <h2><span class="dot deviation"></span> Deviations</h2>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> <code>--base-url</code> 只属于启动时的 provider</h3>
+      <p><strong>Implemented:</strong> pigo 切换 provider 后沿用这个地址，会把新 provider 的密钥发给旧服务器（已用假密钥验证）。pi-net 改用新 provider 的默认地址。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 运行中也执行动作命令</h3>
+      <p><strong>Implemented:</strong> pigo 把 <code>/model x</code> 作为插话发给模型。pi-net 立即切换，下一条消息生效。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 没有第二个解析入口</h3>
+      <p><strong>Implemented:</strong> <code>SlashResolution</code> 增加 <code>Status</code>，不需要 pigo 的 <code>ResolveOutcome</code>。</p>
+    </div>
+
+    <h2><span class="dot question"></span> Open Questions</h2>
+    <div class="item">
+      <h3><span class="label label-question">Question</span> 是否检查模型存在</h3>
+      <p>和 pigo 一样，不存在的模型要到下一条消息才报错。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-question">Question</span> 恢复会话时是否使用保存的模型</h3>
+      <p>会话文件现在记录最后回答的模型，但 <code>--resume</code> 仍使用 <code>--model</code> 或默认值。</p>
+    </div>
+
+    <p class="footer">pi-net implementation notes</p>
+  </div>
+</body>
+</html>

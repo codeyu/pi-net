@@ -12,9 +12,59 @@ using Tuinet;
 
 namespace PiNet.Cli;
 
+/// <summary>
+/// ActiveModel is the model the next run uses, which /model can change (Go:
+/// liveRunConfig). It has no lock: it is used on the UI thread only, where a run
+/// takes its values as it starts and keeps them.
+/// </summary>
+internal sealed class ActiveModel
+{
+    private readonly string _baseUrl;
+    private readonly string _baseUrlProvider;
+
+    /// <summary>Starts with the model and base URL of the command line.</summary>
+    public ActiveModel(string model, string baseUrl)
+    {
+        _baseUrl = BaseUrl = baseUrl;
+        Model = model;
+        (Provider, ProviderName) = CliApp.ResolveProvider(model, baseUrl);
+        _baseUrlProvider = ProviderName;
+    }
+
+    /// <summary>For tests: starts with a given provider. Its credentials are looked up under providerName.</summary>
+    internal ActiveModel(string model, string providerName, IProvider provider)
+    {
+        _baseUrl = BaseUrl = "";
+        Model = model;
+        (Provider, ProviderName) = (provider, providerName);
+        _baseUrlProvider = ProviderName;
+    }
+
+    public string Model { get; private set; }
+
+    public string ProviderName { get; private set; }
+
+    public IProvider Provider { get; private set; }
+
+    /// <summary>The server in use; empty for the provider's default.</summary>
+    public string BaseUrl { get; private set; }
+
+    /// <summary>
+    /// Switch changes the model. --base-url names a server of the provider pinet
+    /// was started with; another provider gets its own default address. Otherwise
+    /// its API key would be sent to that server, as pigo does.
+    /// </summary>
+    public void Switch(string model)
+    {
+        BaseUrl = CliApp.ResolveProvider(model, _baseUrl).Name == _baseUrlProvider ? _baseUrl : "";
+        Model = model;
+        (Provider, ProviderName) = CliApp.ResolveProvider(model, BaseUrl);
+    }
+}
+
 /// <summary>InteractiveSetup is everything the TUI needs, resolved by the CLI.</summary>
 internal sealed record InteractiveSetup(
-    string Model, string ProviderName, IProvider Provider, IReadOnlyList<IAgentTool> Tools,
+    ActiveModel Active, IReadOnlyList<IAgentTool> Tools,
     CredentialStore Credentials, InteractiveSession Session, SlashRegistry Slash, IReadOnlyList<string> Notices);
 
 /// <summary>
@@ -70,10 +120,13 @@ internal sealed class InteractiveSession
         });
     }
 
-    /// <summary>Save writes the whole conversation. Call it only while no run is using Context.</summary>
-    public void Save()
+    /// <summary>
+    /// Save writes the whole conversation and the model that answered last. Call
+    /// it only while no run is using Context.
+    /// </summary>
+    public void Save(string model, string provider)
     {
-        Header = Header with { UpdatedAt = DateTime.UtcNow };
+        Header = Header with { UpdatedAt = DateTime.UtcNow, Model = model, Provider = provider };
         _store.Save(Header, Context.Messages);
     }
 }
@@ -109,13 +162,15 @@ internal static class Interactive
     }
 
     /// <summary>
-    /// LoadSlashCommands builds the slash registry: built-ins plus the user's
-    /// templates in directory. A problem is not fatal, it becomes a notice shown in
-    /// the UI (pigo writes to stderr, where the full-screen UI covers it).
+    /// LoadSlashCommands builds the slash registry: built-ins, including those that
+    /// work on active, plus the user's templates in directory. A problem is not
+    /// fatal, it becomes a notice shown in the UI (pigo writes to stderr, where
+    /// the full-screen UI covers it).
     /// </summary>
-    internal static (SlashRegistry Registry, IReadOnlyList<string> Notices) LoadSlashCommands(string directory)
+    internal static (SlashRegistry Registry, IReadOnlyList<string> Notices) LoadSlashCommands(string directory, ActiveModel active)
     {
         var registry = new SlashRegistry();
+        AddSessionCommands(registry, active);
         try
         {
             foreach (var command in SlashCommand.LoadUserDirectory(directory))
@@ -132,6 +187,28 @@ internal static class Interactive
             : []);
     }
 
+    /// <summary>AddSessionCommands adds /model and /help (Go: registerLiveCommands).</summary>
+    internal static void AddSessionCommands(SlashRegistry registry, ActiveModel active)
+    {
+        registry.AddBuiltin(new SlashCommand("model", "show the model, or switch: /model <model-id>", SlashCommandSource.Builtin, args =>
+        {
+            if (args.Length == 0)
+            {
+                return $"model: {active.Model} (provider: {active.ProviderName})";
+            }
+            if (args.Any(char.IsWhiteSpace))
+            {
+                return $"model not switched: \"{args}\" is not a model id";
+            }
+            active.Switch(args);
+            // Whether the id exists shows only when it is used.
+            return $"model: {active.Model} (provider: {active.ProviderName}) from your next message";
+        }, IsAction: true));
+        registry.AddBuiltin(new SlashCommand("help", "list the commands", SlashCommandSource.Builtin, _ =>
+            "commands:" + string.Concat(registry.List().Select(c => $"\n/{c.Name}" + (c.Description.Length > 0 ? " — " + c.Description : ""))),
+            IsAction: true));
+    }
+
     /// <summary>
     /// NewRunFn builds the function that starts one run per submitted prompt.
     /// Every run appends its prompt to the session's one context and the loop
@@ -144,6 +221,8 @@ internal static class Interactive
         var batch = CliApp.NewBatch(setup.Tools, setup.Credentials);
         return (prompt, steering) =>
         {
+            // Taken now: /model during this run is for the next one.
+            var (model, providerName) = (setup.Active.Model, setup.Active.ProviderName);
             var cancel = new CancellationTokenSource();
             var agentContext = setup.Session.Context;
             agentContext.Messages.Add(new UserMessage([new TextContent(prompt)]));
@@ -151,9 +230,9 @@ internal static class Interactive
             {
                 Loop = new LoopConfig
                 {
-                    Model = setup.Model,
-                    Provider = setup.ProviderName,
-                    Stream = setup.Provider.AsStreamFn(),
+                    Model = model,
+                    Provider = providerName,
+                    Stream = setup.Active.Provider.AsStreamFn(),
                     GetApiKey = setup.Credentials.GetApiKeyAsync,
                 },
                 Batch = batch,
@@ -161,7 +240,8 @@ internal static class Interactive
                 GetSteeringMessages = _ => ValueTask.FromResult<IReadOnlyList<Message>>(
                     [.. steering().Select(text => new UserMessage([new TextContent(text)]))]),
             };
-            return new StartedRun(AgentRunner.StartRun(agentContext, config, cancel.Token), cancel, setup.Session.Save);
+            return new StartedRun(AgentRunner.StartRun(agentContext, config, cancel.Token), cancel,
+                () => setup.Session.Save(model, providerName));
         };
     }
 }

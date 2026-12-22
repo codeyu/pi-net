@@ -64,3 +64,4 @@
 | 44 | `246fd94` | 显示 Markdown | [0044-markdown.md](0044-markdown.md) |
 | 45 | `5bef487` | 谁在说话：角色标记 | [0045-role-prefix.md](0045-role-prefix.md) |
 | 46 | `c2960ff` | 验收：TUI 需求文档 | [0046-tui-acceptance.md](0046-tui-acceptance.md) |
+| 47 | `6c9cde9` | 换一个模型继续聊：动作命令 | [0047-action-commands.md](0047-action-commands.md) |

@@ -282,9 +282,48 @@ public sealed class OrchestrationTests : IDisposable
         registry.AddUser(SlashCommand.ParseUser(name, "USER"));
 
         Assert.True(registry.TryGet(name, out var command));
-        Assert.Equal((SlashCommandSource.Builtin, "BUILTIN"), (command.Source, command.Expand("")));
+        Assert.Equal((SlashCommandSource.Builtin, "BUILTIN"), (command.Source, command.Run("")));
         Assert.Equal([name], registry.Shadowed);
         Assert.Throws<InvalidOperationException>(() => SlashRegistry.RegisterBuiltin(name, "", _ => ""));
+    }
+
+    [Fact]
+    public void AnActionIsCarriedOutAndGivesAStatusInsteadOfAPrompt()
+    {
+        var registry = new SlashRegistry();
+        var ran = new List<string>();
+        registry.AddBuiltin(new SlashCommand("act", "", SlashCommandSource.Builtin, args =>
+        {
+            ran.Add(args);
+            return "did " + args;
+        }, IsAction: true));
+
+        Assert.Equal(new SlashResolution("", IsCommand: true, Status: "did a b"), registry.Resolve("/act  a b "));
+        Assert.Equal(["a b"], ran);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ASessionBuiltinWinsWhicheverIsAddedFirst(bool userFirst)
+    {
+        var registry = new SlashRegistry();
+        var builtin = new SlashCommand("x", "", SlashCommandSource.Builtin, _ => "builtin");
+        var user = new SlashCommand("x", "", SlashCommandSource.User, _ => "user");
+        if (userFirst)
+        {
+            registry.AddUser(user);
+        }
+        registry.AddBuiltin(builtin);
+        if (!userFirst)
+        {
+            registry.AddUser(user);
+        }
+
+        Assert.Equal("builtin", registry.Resolve("/x").Prompt);
+        Assert.Equal(["x"], registry.Shadowed);
+        Assert.Throws<InvalidOperationException>(() => registry.AddBuiltin(builtin));
+        Assert.False(new SlashRegistry().TryGet("x", out _)); // this registry only
     }
 
     [Theory]
@@ -311,11 +350,11 @@ public sealed class OrchestrationTests : IDisposable
     {
         var review = SlashCommand.ParseUser("review", "---\ndescription: review code\n---\nReview this: $ARGUMENTS please");
         Assert.Equal(("review", "review code"), (review.Name, review.Description));
-        Assert.Equal("Review this: main.go please", review.Expand("main.go"));
+        Assert.Equal("Review this: main.go please", review.Run("main.go"));
 
         var bare = SlashCommand.ParseUser("note", "Take a note");
-        Assert.Equal("Take a note\n\nbuy milk", bare.Expand("buy milk"));
-        Assert.Equal("Take a note", bare.Expand(""));
+        Assert.Equal("Take a note\n\nbuy milk", bare.Run("buy milk"));
+        Assert.Equal("Take a note", bare.Run(""));
 
         Assert.Equal("other", SlashCommand.ParseUser("file", "---\nname: other\n---\nx").Name);
         Assert.StartsWith("command bad: ", Assert.Throws<FormatException>(() => SlashCommand.ParseUser("bad", "---\nx")).Message);
@@ -331,7 +370,7 @@ public sealed class OrchestrationTests : IDisposable
         var commands = SlashCommand.LoadUserDirectory(_dir);
 
         Assert.Equal(["deploy", "test"], commands.Select(c => c.Name));
-        Assert.Equal("Deploy prod now", commands[0].Expand("prod"));
+        Assert.Equal("Deploy prod now", commands[0].Run("prod"));
         Assert.Empty(SlashCommand.LoadUserDirectory(Path.Combine(_dir, "missing")));
     }
 

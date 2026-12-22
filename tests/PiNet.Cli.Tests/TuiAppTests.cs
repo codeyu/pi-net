@@ -32,7 +32,9 @@ public class TuiAppTests
             var session = resumeId.Length > 0
                 ? InteractiveSession.Resume(store, resumeId, "other", tools)
                 : InteractiveSession.Create(store, "faux", "faux", "system", tools);
-            var setup = new InteractiveSetup("faux", "faux", provider, tools, new CredentialStore(getEnvironmentVariable: n => n == "OPENROUTER_API_KEY" ? FakeKey : null), session, Slash, ["a startup notice"]);
+            Active = new ActiveModel("faux", "faux", provider);
+            Interactive.AddSessionCommands(Slash, Active);
+            var setup = new InteractiveSetup(Active, tools, new CredentialStore(getEnvironmentVariable: n => n == "OPENROUTER_API_KEY" ? FakeKey : null), session, Slash, ["a startup notice"]);
             SessionId = session.Header.Id;
             App = Interactive.NewApp(setup, Post);
             Term = new TestTerminal(App, 60, 12, new TerminalOptions());
@@ -43,6 +45,8 @@ public class TuiAppTests
         public string SessionId { get; }
 
         public SlashRegistry Slash { get; } = new();
+
+        public ActiveModel Active { get; }
 
         // The session's messages on disk at the moment RunDoneMessage was posted.
         public string[]? SavedWhenDone { get; private set; }
@@ -142,6 +146,80 @@ public class TuiAppTests
         h.Term.Press("hi\n"); // the UI is not stuck
         await h.Settle();
         Assert.Equal(["hi"], Texts(provider.RequestAt(0).Context.Messages));
+    }
+
+    [Fact]
+    public async Task ModelShowsAndSwitchesWithoutStartingARun()
+    {
+        var provider = new FauxProvider(TextTurn("ok"));
+        using var h = new Harness(provider);
+
+        h.Term.Press("/model\n");
+        Assert.Contains("· model: faux (provider: faux)", h.Term.Text);
+        h.Term.Press("/model two words\n");
+        Assert.Contains("· model not switched", h.Term.Text);
+        Assert.Equal("faux", h.Active.Model);
+        h.Term.Press("/model ollama/llama3\n");
+        Assert.Contains("· model: ollama/llama3 (provider: ollama) from your next", h.Term.Text);
+        await h.Settle();
+
+        Assert.Equal(("ollama/llama3", "ollama"), (h.Active.Model, h.Active.ProviderName));
+        Assert.False(h.App.State.Running);
+        Assert.Equal(0, provider.CallCount);
+        Assert.Empty(h.Store.List()); // the model never hears of it
+    }
+
+    [Fact]
+    public async Task ModelTypedDuringARunIsForTheNextOne()
+    {
+        var release = new TaskCompletionSource();
+        var provider = new FauxProvider(ToolCallTurn("c1", "wait", "{}"), TextTurn("done"));
+        using var h = new Harness(provider, new ExecTool("wait", async _ =>
+        {
+            await release.Task;
+            return new AgentToolResult([new TextContent("waited")]);
+        }));
+        h.Term.Press("go\n");
+
+        h.Term.Press("/model ollama/llama3\n");
+        Assert.True(h.App.State.Running);
+        Assert.Contains("provider: ollama", h.Term.Text);
+        release.SetResult();
+        await h.Settle();
+
+        Assert.Equal(2, provider.CallCount);
+        Assert.Equal("faux", provider.RequestAt(1).Model); // the run kept its model
+        Assert.DoesNotContain("/model", string.Concat(Texts(provider.RequestAt(1).Context.Messages))); // not steering text
+        Assert.Equal(("faux", "faux"), (h.Store.List()[0].Model, h.Store.List()[0].Provider)); // who answered
+    }
+
+    [Fact]
+    public void HelpListsEveryCommandWithItsDescription()
+    {
+        using var h = new Harness(new FauxProvider());
+        h.Slash.AddUser(SlashCommand.ParseUser("review", "---\ndescription: check a file\n---\nReview $ARGUMENTS"));
+
+        h.Term.Press("/help\n");
+
+        Assert.Contains("  /help — list the commands", h.Term.Text);
+        Assert.Contains("  /model — show the model, or switch: /model <model-id>", h.Term.Text);
+        Assert.Contains("  /review — check a file", h.Term.Text);
+    }
+
+    [Theory]
+    [InlineData("ollama/llama3", "http://box:8080/v1", "openrouter/free", "openrouter", "")] // the key must not go to box
+    [InlineData("openrouter/free", "https://gateway/v1", "ollama/llama3", "ollama", "")]
+    [InlineData("openrouter/free", "https://gateway/v1", "other/model", "openrouter", "https://gateway/v1")]
+    [InlineData("llama3", "http://box:11434/v1", "qwen", "ollama", "http://box:11434/v1")]
+    public void TheBaseUrlStaysWithItsProvider(string model, string baseUrl, string next, string provider, string expected)
+    {
+        var active = new ActiveModel(model, baseUrl);
+
+        active.Switch(next);
+        Assert.Equal((next, provider, expected), (active.Model, active.ProviderName, active.BaseUrl));
+
+        active.Switch(model); // and is used again on the way back
+        Assert.Equal(baseUrl, active.BaseUrl);
     }
 
     [Fact]

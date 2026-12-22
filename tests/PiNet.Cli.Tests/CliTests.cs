@@ -126,6 +126,18 @@ public sealed class CliTests : IDisposable
     }
 
     [Fact]
+    public async Task CommandsNeverSeeTheKeyOfAModelSwitchedToLater()
+    {
+        var (_, _, _, setup) = await RunTui("--model", "ollama/llama3"); // needs no key itself
+
+        var bash = Assert.Single(setup!.Tools.OfType<BashTool>());
+        Assert.Contains("OPENROUTER_API_KEY", bash.HiddenEnvironment);
+        Assert.False(setup.Slash.Resolve("/model openrouter/free").Status is null);
+        Assert.Equal("openrouter", setup.Active.ProviderName);
+        Assert.All(CliApp.ProviderNames, name => Assert.Contains(name, new[] { "x", "ollama/x" }.Select(m => CliApp.ResolveProvider(m, "").Name)));
+    }
+
+    [Fact]
     public async Task SlashCommandProblemsAreNoticesNotFailures()
     {
         var commands = Path.Combine(_home, "commands");
@@ -251,7 +263,7 @@ public sealed class CliTests : IDisposable
 
         Assert.Equal(7, code);
         Assert.NotNull(seen);
-        Assert.Equal(("ollama/llama3", "ollama"), (seen.Model, seen.ProviderName)); // same model id the headless path uses
+        Assert.Equal(("ollama/llama3", "ollama"), (seen.Active.Model, seen.Active.ProviderName)); // same model id the headless path uses
         Assert.Equal(6, seen.Tools.Count);
         Assert.Contains("- Working directory: " + cwd, seen.Session.Context.SystemPrompt);
     }

@@ -159,6 +159,7 @@ pigo 有不少提交只改文档（如 112～135 写电子书，314～329 建网
 | 测试"真的并行" | `Barrier(2)`：不同时到达就等不到 | 第 29 篇 |
 | package（命名空间 + 编译边界） | 项目 / 程序集；命名空间不是边界 | 第 30 篇 |
 | 别名文件 `type X = agentcore.X` | 项目级 `<Using Include="..." />` | 第 31 篇 |
+| 结构体里两个可选的 `func` 字段 | 一个 `Func` 加 `bool`，无效组合写不出来 | 第 47 篇 |
 | `glamour`（内部用 `goldmark`） | `Markdig` 解析，`MarkdownView` 显示 | 第 44 篇 |
 | `spinner.Tick` 消息循环 | `IApp.NextDueMs` 加 `Spinner.Frame(…, nowMs, …)` | 第 43 篇 |
 | `bool` 加位置两个字段 | 可空元组 `(int, int)?`，`null` 表示跟随 | 第 42 篇 |
@@ -239,6 +240,7 @@ pigo 有不少提交只改文档（如 112～135 写电子书，314～329 建网
 | 44 | `246fd94` 显示 Markdown | [0044](0044-markdown.md) | [ ] | [ ] | [ ] | [ ] |
 | 45 | `5bef487` 谁在说话：角色标记 | [0045](0045-role-prefix.md) | [ ] | [ ] | [ ] | [ ] |
 | 46 | `c2960ff` 验收：TUI 需求文档 | [0046](0046-tui-acceptance.md) | [ ] | [ ] | [ ] | [ ] |
+| 47 | `6c9cde9` 换一个模型继续聊：动作命令 | [0047](0047-action-commands.md) | [ ] | [ ] | [ ] | [ ] |
 
 ### 薄弱点清单
 

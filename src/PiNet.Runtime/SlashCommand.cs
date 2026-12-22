@@ -1,4 +1,4 @@
-// This file implements slash commands (US-029; Go: internal/agent/slashcommand.go):
+// This file implements slash commands (US-029; Go: internal/runtime/slashcommand.go):
 // "/name" shortcuts typed in the interactive UI. They come from two sources:
 //
 //   - built-in commands, registered in code at startup with RegisterBuiltin;
@@ -22,10 +22,14 @@ public enum SlashCommandSource
 }
 
 /// <summary>
-/// SlashCommand is one command. Name has no leading "/". Expand turns the typed
-/// arguments into the prompt sent to the agent.
+/// SlashCommand is one command. Name has no leading "/". Run is given the typed
+/// arguments. What it returns is the prompt sent to the agent or, for an action
+/// (IsAction) such as /model, which does its work itself, the status to show the
+/// user. pigo has a function for each kind and a rule for when both are set; with
+/// one function and a flag that cannot happen.
 /// </summary>
-public sealed record SlashCommand(string Name, string Description, SlashCommandSource Source, Func<string, string> Expand)
+public sealed record SlashCommand(
+    string Name, string Description, SlashCommandSource Source, Func<string, string> Run, bool IsAction = false)
 {
     private const string Placeholder = "$ARGUMENTS";
 
@@ -84,10 +88,11 @@ public sealed record SlashCommand(string Name, string Description, SlashCommandS
 
 /// <summary>
 /// SlashResolution is what an input line turned out to be. Exactly one holds: a
-/// plain prompt (IsCommand false), an expanded command (IsCommand true), or an
-/// error to show instead of running anything.
+/// plain prompt (IsCommand false), an expanded command (IsCommand true), the
+/// status of an action that has been carried out, or an error. With a status or
+/// an error there is nothing to run.
 /// </summary>
-public sealed record SlashResolution(string Prompt, bool IsCommand = false, string? Error = null);
+public sealed record SlashResolution(string Prompt, bool IsCommand = false, string? Error = null, string? Status = null);
 
 /// <summary>SlashRegistry resolves "/name" input against built-in and user commands.</summary>
 public sealed class SlashRegistry
@@ -130,6 +135,25 @@ public sealed class SlashRegistry
     }
 
     /// <summary>
+    /// AddBuiltin adds a built-in command to this registry only, for commands that
+    /// work on the state of one session, which does not exist yet when
+    /// RegisterBuiltin is called. It takes the name from a user command.
+    /// </summary>
+    public void AddBuiltin(SlashCommand command)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(command.Name);
+        if (TryGet(command.Name, out var existing))
+        {
+            if (existing.Source == SlashCommandSource.Builtin)
+            {
+                throw new InvalidOperationException($"duplicate built-in slash command \"{command.Name}\"");
+            }
+            _shadowed.Add(command.Name);
+        }
+        _commands[command.Name] = command with { Source = SlashCommandSource.Builtin };
+    }
+
+    /// <summary>
     /// AddUser installs a user command, unless a built-in has the name. A later
     /// user command replaces an earlier one, as on a reload.
     /// </summary>
@@ -148,7 +172,8 @@ public sealed class SlashRegistry
         _commands.TryGetValue(name, out command);
 
     /// <summary>
-    /// Resolve expands a "/name arguments" line. Other input comes back unchanged;
+    /// Resolve expands a "/name arguments" line, or carries it out if the command is
+    /// an action. Other input comes back unchanged;
     /// an unknown name is an error, so a typo is not sent to the model.
     /// </summary>
     public SlashResolution Resolve(string input)
@@ -165,7 +190,11 @@ public sealed class SlashRegistry
         {
             return new SlashResolution("", Error: $"unknown command \"/{name}\"");
         }
-        var prompt = command.Expand(args);
+        var prompt = command.Run(args);
+        if (command.IsAction)
+        {
+            return new SlashResolution("", IsCommand: true, Status: prompt);
+        }
         return string.IsNullOrWhiteSpace(prompt)
             ? new SlashResolution("", Error: $"command \"/{name}\" is empty")
             : new SlashResolution(prompt, IsCommand: true);

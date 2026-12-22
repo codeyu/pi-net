@@ -109,8 +109,10 @@ internal static class CliApp
                 await stderr.WriteLineAsync("pinet: " + e.Message);
                 return ExitFailure;
             }
-            var (tuiProvider, tuiProviderName) = ResolveProvider(options.Model, options.BaseUrl);
-            var tuiTools = BuiltinTools(cwd, options.NoTools, tuiProviderName);
+            var active = new ActiveModel(options.Model, options.BaseUrl);
+            // /model can change the provider later, so the keys of all of them are
+            // kept from commands, not only the one in use now.
+            var tuiTools = BuiltinTools(cwd, options.NoTools, ProviderNames);
             InteractiveSession session;
             try
             {
@@ -123,16 +125,15 @@ internal static class CliApp
                 }
                 session = resumeId.Length > 0
                     ? InteractiveSession.Resume(store, resumeId, interactivePrompt, tuiTools)
-                    : InteractiveSession.Create(store, options.Model, tuiProviderName, interactivePrompt, tuiTools);
+                    : InteractiveSession.Create(store, options.Model, active.ProviderName, interactivePrompt, tuiTools);
             }
             catch (SessionException e)
             {
                 await stderr.WriteLineAsync("pinet: " + e.Message);
                 return ExitFailure;
             }
-            var (slash, notices) = Interactive.LoadSlashCommands(Path.Combine(home, "commands"));
-            return interactive(new InteractiveSetup(
-                options.Model, tuiProviderName, tuiProvider, tuiTools, credentials, session, slash, notices));
+            var (slash, notices) = Interactive.LoadSlashCommands(Path.Combine(home, "commands"), active);
+            return interactive(new InteractiveSetup(active, tuiTools, credentials, session, slash, notices));
         }
 
         HeadlessMode mode;
@@ -351,6 +352,9 @@ internal static class CliApp
         _ => null,
     };
 
+    /// <summary>ProviderNames are the providers ResolveProvider can choose.</summary>
+    internal static readonly string[] ProviderNames = ["openrouter", "ollama"];
+
     /// <summary>
     /// ResolveProvider maps a model id to a built-in provider. A model id
     /// prefixed with "ollama/" (or a base URL on Ollama's port) uses the local
@@ -402,7 +406,7 @@ internal static class CliApp
     /// none when tools are disabled. Commands do not inherit the API key of
     /// providerName, the provider in use.
     /// </summary>
-    internal static IReadOnlyList<IAgentTool> BuiltinTools(string cwd, bool disabled, string providerName) =>
+    internal static IReadOnlyList<IAgentTool> BuiltinTools(string cwd, bool disabled, params string[] providerNames) =>
         disabled
             ? []
             :
@@ -412,6 +416,6 @@ internal static class CliApp
                 new EditTool { Root = cwd },
                 new GrepTool { Root = cwd },
                 new FindTool { Root = cwd },
-                new BashTool { Dir = cwd, HiddenEnvironment = CredentialStore.EnvironmentVariablesFor(providerName) },
+                new BashTool { Dir = cwd, HiddenEnvironment = [.. providerNames.SelectMany(CredentialStore.EnvironmentVariablesFor)] },
             ];
 }
