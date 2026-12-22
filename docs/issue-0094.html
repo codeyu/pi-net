@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Implementation Notes — pi-net 第 44 篇（对应 pigo #94）</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: #FAF9F6;
+      color: #1a1a1a;
+      padding: 2.5rem 2rem;
+      line-height: 1.7;
+    }
+    .container { max-width: 800px; margin: 0 auto; }
+    h1 { font-size: 1.375rem; font-weight: 700; margin-bottom: 0.25rem; }
+    .meta { color: #8B8680; font-size: 0.8125rem; margin-bottom: 2rem; }
+    h2 {
+      font-size: 1rem;
+      font-weight: 600;
+      margin-top: 2rem;
+      margin-bottom: 0.75rem;
+      padding-bottom: 0.375rem;
+      border-bottom: 1px solid #E8E4DE;
+      display: flex; align-items: center; gap: 0.5rem;
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+    .dot.design { background: #5B8A72; }
+    .dot.deviation { background: #D97757; }
+    .dot.tradeoff { background: #4A6FA5; }
+    .dot.question { background: #D4A843; }
+    .item {
+      background: #FFFFFF;
+      border: 1px solid #E8E4DE;
+      border-radius: 8px;
+      padding: 1rem 1.25rem;
+      margin-bottom: 0.75rem;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.03);
+    }
+    .item h3 { font-size: 0.875rem; font-weight: 600; margin-bottom: 0.375rem; }
+    .item p { font-size: 0.8125rem; color: #4A4540; margin-bottom: 0.375rem; }
+    .label {
+      display: inline-block; font-size: 0.6875rem; font-weight: 500;
+      padding: 0.125rem 0.5rem; border-radius: 4px; margin-right: 0.375rem;
+    }
+    .label-design { background: #F5F8F6; color: #5B8A72; border: 1px solid #5B8A72; }
+    .label-deviation { background: #FFF5F0; color: #D97757; border: 1px solid #D97757; }
+    .label-tradeoff { background: #F0F4F8; color: #4A6FA5; border: 1px solid #4A6FA5; }
+    .label-question { background: #FDF8F0; color: #D4A843; border: 1px solid #D4A843; }
+    .none { color: #B0AAA4; font-style: italic; font-size: 0.8125rem; }
+    code { background: #F0EEE9; padding: 0.05rem 0.3rem; border-radius: 3px; font-size: 0.78rem; }
+    .footer { text-align: center; margin-top: 2.5rem; color: #B0AAA4; font-size: 0.6875rem; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Implementation Notes</h1>
+    <p class="meta">pi-net 第 44 篇 &mdash; 对应 pigo <code>246fd94</code> / Issue <a href="https://github.com/smallnest/pigo/issues/94">#94</a> 显示 Markdown &mdash; 2026-12-22</p>
+    <p class="meta">结构仿照 pigo 的 <code>docs/issue#0094.html</code>（MIT, &copy; smallnest），内容是 C# 实现中的决策。</p>
+
+    <h2><span class="dot design"></span> Design Decisions</h2>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> Markdig 解析，自己显示</h3>
+      <p><strong>Choice:</strong> 新增依赖 Markdig 1.8.0（BSD-2-Clause，无其他依赖）。显示部分使用已有的主题和中文换行。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> 关闭下划线式标题</h3>
+      <p><strong>Choice:</strong> 流式输出时，<code>文字⏎-</code> 会短暂变成标题，画面闪烁。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> 不丢内容优先</h3>
+      <p><strong>Choice:</strong> 嵌套过深、表格丢行时显示原文；HTML 和不像语言名的代码块说明也照样显示。</p>
+    </div>
+
+    <h2><span class="dot deviation"></span> Deviations</h2>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 中文粗体和换行</h3>
+      <p><strong>Implemented:</strong> 打开 <code>UseCjkFriendlyEmphasis</code>；单个换行保留，不变成空格。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 没有代码高亮</h3>
+      <p><strong>Implemented:</strong> 代码统一用一种颜色。常用的 .NET 库不支持 Go 和 bash，或需要原生组件。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 删除 <code>FenceBuffer</code></h3>
+      <p><strong>Implemented:</strong> 标准规定没有结尾的代码块延续到文末，不需要补标记；数标记的做法在四个反引号时还会出错。</p>
+    </div>
+
+    <h2><span class="dot question"></span> Open Questions</h2>
+    <div class="item">
+      <h3><span class="label label-question">Question</span> 极端的乱码表格仍可能丢字</h3>
+      <p>用另一个随机种子跑 24 万段，仍能找到丢字的输入：Markdig 对写坏的表格会丢行，而它报告的范围也不准确。真实的表格没有遇到，没有继续处理。</p>
+    </div>
+
+    <p class="footer">pi-net implementation notes</p>
+  </div>
+</body>
+</html>

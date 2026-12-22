@@ -196,13 +196,11 @@ internal sealed class TuiApp(RunFn run, Action<object> post, SlashRegistry? slas
         var rows = _scroll.Visible(State.Transcript.Count, _view.Height, i => Layout(State.Transcript[i], _view.Width));
         for (var y = 0; y < rows.Count; y++)
         {
-            var (text, style, prefix) = rows[y];
             var x = area.X;
-            if (prefix.Length > 0)
+            foreach (var span in rows[y])
             {
-                x = frame.SetString(x, area.Y + y, prefix, _theme.User, area.Width, default);
+                x = frame.SetString(x, area.Y + y, span.Text, span.Style, area.X + area.Width - x, default);
             }
-            frame.SetString(x, area.Y + y, text, style, area.X + area.Width - x, default);
         }
 
         frame.SetString(area.X, hintRow, (_scroll.Following ? "" : ScrolledHint) + Hint(State, nowMs), _theme.Accent, area.Width, default);
@@ -232,26 +230,27 @@ internal sealed class TuiApp(RunFn run, Action<object> post, SlashRegistry? slas
         : state.CtrlCArmed ? "press Ctrl+C again to quit"
         : "Enter to send · Ctrl+C twice to quit";
 
-    // A Row is one line on screen. Prefix, when there is one, is drawn before Text
-    // in the user's style.
-    private readonly record struct Row(string Text, Style Style, string Prefix = "");
-
     // Layout turns one entry into rows. The style comes from the entry's kind,
     // not from what a line looks like, so a reply that lists its points with "·"
-    // is not mistaken for a status line, and wrapped lines keep their color.
-    private List<Row> Layout(TranscriptEntry entry, int width)
+    // is not mistaken for a status line, and wrapped lines keep their color. Only
+    // replies are Markdown: "# " typed by the user is no heading.
+    private List<Span[]> Layout(TranscriptEntry entry, int width)
     {
+        if (entry.Kind == EntryKind.Assistant)
+        {
+            return MarkdownView.Render(entry.Text, width, _theme);
+        }
         var style = entry.Kind switch
         {
             EntryKind.ToolCall => _theme.ToolCall,
             EntryKind.ToolResult => _theme.ToolResult,
             EntryKind.System => entry.Text.StartsWith("error: ", StringComparison.Ordinal) ? _theme.Error : _theme.System,
-            _ => _theme.Assistant,
+            _ => Style.Default,
         };
-        var lines = TextLayout.Wrap(TextLayout.ExpandTabs(RenderEntry(entry, width)), width);
-        return [.. lines.Select((line, i) => i == 0 && entry.Kind == EntryKind.User && line.StartsWith(UserPrefix, StringComparison.Ordinal)
-            ? new Row(line[UserPrefix.Length..], style, UserPrefix)
-            : new Row(line, style))];
+        var text = RenderEntry(entry, width);
+        return MarkdownView.Wrap(entry.Kind == EntryKind.User
+            ? [new Span(UserPrefix, _theme.User), new Span(text[UserPrefix.Length..], style)]
+            : [new Span(text, style)], width);
     }
 
     private const string UserPrefix = "you>";
@@ -264,39 +263,11 @@ internal sealed class TuiApp(RunFn run, Action<object> post, SlashRegistry? slas
     internal static string RenderEntry(TranscriptEntry entry, int width = 0) => entry.Kind switch
     {
         EntryKind.User => UserPrefix + " " + entry.Text,
-        EntryKind.Assistant => FenceBuffer(entry.Text),
         EntryKind.ToolCall => "⚙ " + entry.Text,
         EntryKind.ToolResult => ResultPrefix + Gist(entry.Text, width),
         EntryKind.System => "· " + entry.Text,
         _ => entry.Text,
     };
-
-    /// <summary>
-    /// FenceBuffer closes a dangling code fence: while a code block is still
-    /// streaming, an odd number of ``` fences would leave it half open.
-    /// </summary>
-    internal static string FenceBuffer(string text)
-    {
-        if (CountFences(text) % 2 == 1)
-        {
-            if (!text.EndsWith('\n'))
-            {
-                text += "\n";
-            }
-            text += "```";
-        }
-        return text;
-    }
-
-    private static int CountFences(string text)
-    {
-        var count = 0;
-        for (var i = text.IndexOf("```", StringComparison.Ordinal); i >= 0; i = text.IndexOf("```", i + 3, StringComparison.Ordinal))
-        {
-            count++;
-        }
-        return count;
-    }
 
     /// <summary>FirstLine returns a tool result's first line: results can be long, the transcript shows a gist.</summary>
     internal static string FirstLine(string text) => text.IndexOf('\n') is var i and >= 0 ? text[..i] : text;

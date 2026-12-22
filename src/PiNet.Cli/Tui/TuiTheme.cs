@@ -28,8 +28,9 @@ internal enum ThemeMode
 /// <param name="System">Local status lines, such as an interrupt.</param>
 /// <param name="Accent">Hints and the running status.</param>
 /// <param name="Error">Error lines.</param>
+/// <param name="Code">Code in a reply.</param>
 internal sealed record TuiTheme(
-    Style User, Style Assistant, Style ToolCall, Style ToolResult, Style System, Style Accent, Style Error)
+    Style User, Style Assistant, Style ToolCall, Style ToolResult, Style System, Style Accent, Style Error, Style Code)
 {
     /// <summary>
     /// Build returns the theme for mode. Both leave the reply in the terminal's
@@ -40,11 +41,11 @@ internal sealed record TuiTheme(
         ? new(
             User: Fg(Color.Blue, Attr.Bold), Assistant: Style.Default,
             ToolCall: Fg(Color.Magenta), ToolResult: Fg(Color.BrightBlack),
-            System: Fg(Color.Yellow), Accent: Fg(Color.Cyan), Error: Fg(Color.Red, Attr.Bold))
+            System: Fg(Color.Yellow), Accent: Fg(Color.Cyan), Error: Fg(Color.Red, Attr.Bold), Code: Fg(Color.Green))
         : new(
             User: Fg(Color.BrightBlue, Attr.Bold), Assistant: Style.Default,
             ToolCall: Fg(Color.BrightMagenta), ToolResult: Fg(Color.BrightBlack),
-            System: Fg(Color.BrightYellow), Accent: Fg(Color.BrightCyan), Error: Fg(Color.BrightRed, Attr.Bold));
+            System: Fg(Color.BrightYellow), Accent: Fg(Color.BrightCyan), Error: Fg(Color.BrightRed, Attr.Bold), Code: Fg(Color.BrightGreen));
 
     private static Style Fg(Color color, Attr attributes = Attr.None) => new(color, default, attributes);
 }

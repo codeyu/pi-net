@@ -98,9 +98,9 @@ public class TextLayoutTests
     [Fact]
     public void IndentedCodeKeepsItsIndentation()
     {
-        using var term = Screen(40, Reply("if x {\n\treturn\n}"));
+        using var term = Screen(40, Reply("```\nif x {\n\treturn\n}\n```"));
 
-        Assert.Equal(["if x {", "    return", "}"], Rows(term)[..3]);
+        Assert.Equal(["  if x {", "      return", "  }"], Rows(term)[..3]);
     }
 
     [Fact]

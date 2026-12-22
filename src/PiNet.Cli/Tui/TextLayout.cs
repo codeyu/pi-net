@@ -53,14 +53,20 @@ internal static class TextLayout
     /// the edge, through English words too). A word longer than a line is cut. A
     /// width of zero or less only splits at line breaks.
     /// </summary>
-    public static List<string> Wrap(string text, int width)
+    public static List<string> Wrap(string text, int width) =>
+        [.. WrapRanges(text, width).Select(range => text.Substring(range.Start, range.Length))];
+
+    /// <summary>WrapRanges is Wrap, giving where each line is in text.</summary>
+    public static List<(int Start, int Length)> WrapRanges(string text, int width)
     {
-        var lines = new List<string>();
+        var ranges = new List<(int, int)>();
+        var offset = 0;
         foreach (var line in text.Split('\n'))
         {
-            WrapLine(line.TrimEnd('\r'), width, lines);
+            WrapLine(line.TrimEnd('\r'), offset, width, ranges);
+            offset += line.Length + 1;
         }
-        return lines;
+        return ranges;
     }
 
     /// <summary>
@@ -69,11 +75,11 @@ internal static class TextLayout
     /// </summary>
     public static string ExpandTabs(string text) => text.Replace("\t", "    ");
 
-    private static void WrapLine(string line, int width, List<string> lines)
+    private static void WrapLine(string line, int offset, int width, List<(int Start, int Length)> lines)
     {
         if (width <= 0 || Width(line) <= width)
         {
-            lines.Add(line);
+            lines.Add((offset, line.Length));
             return;
         }
         var start = 0;        // where the current line begins
@@ -95,7 +101,7 @@ internal static class TextLayout
             if (column + columns > width && !space && i > start)
             {
                 var end = breakAt > start ? breakAt : i;
-                lines.Add(line[start..end].TrimEnd(' '));
+                lines.Add((offset + start, line.AsSpan(start, end - start).TrimEnd(' ').Length));
                 start = breakAt = end;
                 column = Width(line.AsSpan(start, i - start));
                 sawWord = i > start;
@@ -109,7 +115,7 @@ internal static class TextLayout
             previous = cluster;
             i += length;
         }
-        lines.Add(line[start..].TrimEnd(' '));
+        lines.Add((offset + start, line.AsSpan(start).TrimEnd(' ').Length));
     }
 
     private static bool MayBreak(ReadOnlySpan<char> before, ReadOnlySpan<char> after) =>

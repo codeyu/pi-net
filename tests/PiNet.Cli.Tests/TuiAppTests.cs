@@ -429,7 +429,6 @@ public class TuiAppTests
         Assert.Equal("⚙ read", TuiApp.RenderEntry(new TranscriptEntry(EntryKind.ToolCall, "read")));
         Assert.Equal("  ↳ first", TuiApp.RenderEntry(new TranscriptEntry(EntryKind.ToolResult, "first\nsecond")));
         Assert.Equal("· note", TuiApp.RenderEntry(new TranscriptEntry(EntryKind.System, "note")));
-        Assert.Equal("text\n```", TuiApp.RenderEntry(new TranscriptEntry(EntryKind.Assistant, "```\ntext")).Split("\n", 2)[1]);
     }
 
     [Fact]

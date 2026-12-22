@@ -139,16 +139,6 @@ public class TuiStateTests
         Assert.False(state.Running);
     }
 
-    [Fact]
-    public void FenceBufferClosesDanglingFence()
-    {
-        const string open = "here:\n```go\nfmt.Println(1)";
-        const string balanced = "```go\nx\n```";
-
-        Assert.Equal(open + "\n```", TuiApp.FenceBuffer(open));
-        Assert.Equal(balanced, TuiApp.FenceBuffer(balanced));
-    }
-
     // --- pi-net additions ----------------------------------------------------------------
 
     [Fact]
