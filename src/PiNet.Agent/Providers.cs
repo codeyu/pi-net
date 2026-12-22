@@ -23,7 +23,6 @@
 // error; secret values are never logged or embedded in error text.
 
 using System.Net.Http.Headers;
-using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
@@ -110,23 +109,6 @@ public static class Providers
         request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("text/event-stream"));
         return request;
-    }
-
-    // ContentToText flattens the text blocks of a content list into a single
-    // string, the lowest-common-denominator representation accepted by every
-    // OpenAI-compatible gateway. Non-text blocks (thinking, tool calls) are
-    // surfaced through their own fields, so they are skipped here.
-    internal static string ContentToText(IReadOnlyList<Content> list)
-    {
-        var sb = new StringBuilder();
-        foreach (var c in list)
-        {
-            if (c is TextContent text)
-            {
-                sb.Append(text.Text);
-            }
-        }
-        return sb.ToString();
     }
 
     // SchemaNode returns a tool's JSON Schema as a node, {} when it has none.
@@ -234,9 +216,9 @@ internal sealed class OpenAICompatDriver(
         switch (m)
         {
             case UserMessage user:
-                return new JsonObject { ["role"] = "user", ["content"] = Providers.ContentToText(user.Content) };
+                return new JsonObject { ["role"] = "user", ["content"] = user.Content.ContentToText() };
             case AssistantMessage assistant:
-                var entry = new JsonObject { ["role"] = "assistant", ["content"] = Providers.ContentToText(assistant.Content) };
+                var entry = new JsonObject { ["role"] = "assistant", ["content"] = assistant.Content.ContentToText() };
                 var toolCalls = new JsonArray();
                 foreach (var call in assistant.Content.OfType<ToolCallContent>())
                 {
@@ -273,7 +255,7 @@ internal sealed class OpenAICompatDriver(
                 {
                     ["role"] = "tool",
                     ["tool_call_id"] = result.ToolCallId,
-                    ["content"] = Providers.ContentToText(result.Content),
+                    ["content"] = result.Content.ContentToText(),
                 };
             default:
                 return null;
@@ -416,7 +398,7 @@ internal sealed class AnthropicCompatDriver(
         switch (m)
         {
             case UserMessage user:
-                return new JsonObject { ["role"] = "user", ["content"] = Providers.ContentToText(user.Content) };
+                return new JsonObject { ["role"] = "user", ["content"] = user.Content.ContentToText() };
             case AssistantMessage assistant:
                 var blocks = new JsonArray();
                 foreach (var c in assistant.Content)
@@ -450,7 +432,7 @@ internal sealed class AnthropicCompatDriver(
                     {
                         ["type"] = "tool_result",
                         ["tool_use_id"] = result.ToolCallId,
-                        ["content"] = Providers.ContentToText(result.Content),
+                        ["content"] = result.Content.ContentToText(),
                     }),
                 };
                 if (result.IsError)

@@ -1,6 +1,6 @@
 using System.Text.Json.Serialization;
 
-namespace PiNet.Agent;
+namespace PiNet.AgentCore;
 
 /// <summary>Message roles, matching pi's wire format.</summary>
 public static class Roles

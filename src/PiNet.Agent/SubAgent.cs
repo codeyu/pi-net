@@ -131,5 +131,5 @@ public sealed class SubAgentTool(SubAgentSpec spec) : IAgentTool
         return new AgentToolResult([new TextContent(final.Length > 0 ? final : $"(sub-agent \"{Name}\" produced no text output)")]);
     }
 
-    private static string TextOf(AssistantMessage message) => Providers.ContentToText(message.Content);
+    private static string TextOf(AssistantMessage message) => message.Content.ContentToText();
 }

@@ -11,7 +11,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
-namespace PiNet.Agent;
+namespace PiNet.AgentCore;
 
 /// <summary>
 /// Content is the sealed base implemented by every content block kind.
@@ -91,4 +91,17 @@ public sealed record ImageContent(
 {
     [JsonIgnore]
     public override string Type => ContentTypes.Image;
+}
+
+/// <summary>Helpers over content lists that more than one layer needs.</summary>
+public static class ContentExtensions
+{
+    /// <summary>
+    /// ContentToText flattens the text blocks of a content list into a single
+    /// string, the lowest-common-denominator representation accepted by every
+    /// OpenAI-compatible gateway. Non-text blocks (thinking, tool calls) are
+    /// surfaced through their own fields, so they are skipped here.
+    /// </summary>
+    public static string ContentToText(this IReadOnlyList<Content> list) =>
+        string.Concat(list.OfType<TextContent>().Select(text => text.Text));
 }

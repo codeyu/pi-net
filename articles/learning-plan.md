@@ -157,6 +157,8 @@ pigo 有不少提交只改文档（如 112～135 写电子书，314～329 建网
 | `yaml.v3` + `yaml:"allowed-tools"` | YamlDotNet + `[YamlMember(Alias = "allowed-tools")]` | 第 29 篇 |
 | `init()`（`main` 之前，单线程） | 没有对应；全局注册表要加锁 | 第 29 篇 |
 | 测试"真的并行" | `Barrier(2)`：不同时到达就等不到 | 第 29 篇 |
+| package（命名空间 + 编译边界） | 项目 / 程序集；命名空间不是边界 | 第 30 篇 |
+| 别名文件 `type X = agentcore.X` | 项目级 `<Using Include="..." />` | 第 31 篇 |
 
 ## 四、进度与薄弱点
 
@@ -207,6 +209,7 @@ pigo 有不少提交只改文档（如 112～135 写电子书，314～329 建网
 | 29 | `1644cc6` 子 agent、skills 和斜杠命令 | [0029](0029-subagents-skills-slash.md) | [ ] | [ ] | [ ] | [ ] |
 | 29.1 | .NET 专属：没有 index 的并行工具调用 | [0029-1](0029-1-parallel-calls-without-index.md) | [ ] | [ ] | [ ] | [ ] |
 | 30 | `5c285b2` 拆分 PiNet.Agent 的计划 | [0030](0030-split-plan.md) | [ ] | [ ] | [ ] | [ ] |
+| 31 | `5541593` 抽出 PiNet.AgentCore | [0031](0031-agentcore.md) | [ ] | [ ] | [ ] | [ ] |
 
 ### 薄弱点清单
 

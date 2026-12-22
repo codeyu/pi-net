@@ -1,7 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
-namespace PiNet.Agent;
+namespace PiNet.AgentCore;
 
 /// <summary>
 /// AgentContext is the input state for a loop run: system prompt, conversation

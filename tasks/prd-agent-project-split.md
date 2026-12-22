@@ -77,11 +77,11 @@ pigo 的陷阱 1（`stream_response.go` 归属）按上表直接解决；陷阱 
 自底向上，每一步都能编译通过。
 
 ### US-001: 建立 PiNet.AgentCore
-- [ ] 新建项目，迁入上表的 7 个文件和对应测试（`TypesTests`、`EventStreamTests`）
-- [ ] `EmitFunc`、`ContentToText` 移入并改为 public
-- [ ] 没有任何项目引用和 NuGet 依赖
-- [ ] `PiNet.Agent` 引用它；过渡期用项目级 `<Using Include="PiNet.AgentCore" />`，避免一次改动所有文件
-- [ ] 构建 0 警告，测试全绿
+- [x] 新建项目，迁入上表的 7 个文件和对应测试（`TypesTests`、`EventStreamTests`）
+- [x] `EmitFunc`、`ContentToText` 移入并改为 public
+- [x] 没有任何项目引用和 NuGet 依赖
+- [x] `PiNet.Agent` 引用它；过渡期用项目级 `<Using Include="PiNet.AgentCore" />`，避免一次改动所有文件
+- [x] 构建 0 警告，测试全绿
 
 ### US-002: 抽出 PiNet.Provider
 - [ ] 迁入 12 个文件、对应测试、`SseFixtures` 和 `Fixtures/gemini-live`

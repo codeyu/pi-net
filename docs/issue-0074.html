@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Implementation Notes — pi-net 第 31 篇（对应 pigo #74）</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: #FAF9F6;
+      color: #1a1a1a;
+      padding: 2.5rem 2rem;
+      line-height: 1.7;
+    }
+    .container { max-width: 800px; margin: 0 auto; }
+    h1 { font-size: 1.375rem; font-weight: 700; margin-bottom: 0.25rem; }
+    .meta { color: #8B8680; font-size: 0.8125rem; margin-bottom: 2rem; }
+    h2 {
+      font-size: 1rem;
+      font-weight: 600;
+      margin-top: 2rem;
+      margin-bottom: 0.75rem;
+      padding-bottom: 0.375rem;
+      border-bottom: 1px solid #E8E4DE;
+      display: flex; align-items: center; gap: 0.5rem;
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+    .dot.design { background: #5B8A72; }
+    .dot.deviation { background: #D97757; }
+    .dot.tradeoff { background: #4A6FA5; }
+    .dot.question { background: #D4A843; }
+    .item {
+      background: #FFFFFF;
+      border: 1px solid #E8E4DE;
+      border-radius: 8px;
+      padding: 1rem 1.25rem;
+      margin-bottom: 0.75rem;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.03);
+    }
+    .item h3 { font-size: 0.875rem; font-weight: 600; margin-bottom: 0.375rem; }
+    .item p { font-size: 0.8125rem; color: #4A4540; margin-bottom: 0.375rem; }
+    .label {
+      display: inline-block; font-size: 0.6875rem; font-weight: 500;
+      padding: 0.125rem 0.5rem; border-radius: 4px; margin-right: 0.375rem;
+    }
+    .label-design { background: #F5F8F6; color: #5B8A72; border: 1px solid #5B8A72; }
+    .label-deviation { background: #FFF5F0; color: #D97757; border: 1px solid #D97757; }
+    .label-tradeoff { background: #F0F4F8; color: #4A6FA5; border: 1px solid #4A6FA5; }
+    .label-question { background: #FDF8F0; color: #D4A843; border: 1px solid #D4A843; }
+    .none { color: #B0AAA4; font-style: italic; font-size: 0.8125rem; }
+    code { background: #F0EEE9; padding: 0.05rem 0.3rem; border-radius: 3px; font-size: 0.78rem; }
+    .footer { text-align: center; margin-top: 2.5rem; color: #B0AAA4; font-size: 0.6875rem; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Implementation Notes</h1>
+    <p class="meta">pi-net 第 31 篇 &mdash; 对应 pigo <code>5541593</code> / Issue <a href="https://github.com/smallnest/pigo/issues/74">#74</a> 建立 AgentCore（拆分 1/6） &mdash; 2026-12-22</p>
+    <p class="meta">结构仿照 pigo 的 <code>docs/issue#0074.html</code>（MIT, &copy; smallnest），内容是 C# 实现中的决策。</p>
+
+    <h2><span class="dot design"></span> Design Decisions</h2>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> 命名空间跟随项目名</h3>
+      <p><strong>Choice:</strong> 搬走的类型改为 <code>PiNet.AgentCore</code>。沿用旧命名空间改动更少，但会指向一个将被删除的项目。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> 测试项目随源项目拆分</h3>
+      <p><strong>Choice:</strong> <code>PiNet.AgentCore.Tests</code> 只引用 AgentCore。公共设置和包版本放进 <code>tests/Directory.Build.props</code>。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> 用重命名的方式搬文件（沿用 pigo）</h3>
+      <p><strong>Choice:</strong> git 能识别为重命名，历史和 blame 不断。</p>
+    </div>
+
+    <h2><span class="dot deviation"></span> Deviations</h2>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 用全局 <code>using</code> 过渡，不写别名文件</h3>
+      <p><strong>Implemented:</strong> 三个项目各加一行 <code>&lt;Using Include="PiNet.AgentCore" /&gt;</code>。pigo 需要 147 行的 <code>agentcore_shim.go</code>。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 没有 helpers 文件</h3>
+      <p><strong>Implemented:</strong> <code>EmitFunc</code> 放进 <code>Event.cs</code>，<code>ContentToText</code> 作为扩展方法放进 <code>Content.cs</code>。pigo 的 <code>helpers.go</code> 混了三种不相关的东西，它自己的记录里也提到了这一点。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 工具钩子的函数类型不搬</h3>
+      <p><strong>Implemented:</strong> <code>BeforeToolCallFunc</code> 等留在工具层，pi-net 里只有工具层定义它们，上层引用下层没有问题。pigo 搬到了 agentcore。</p>
+    </div>
+
+    <h2><span class="dot question"></span> Open Questions</h2>
+    <div class="item">
+      <h3><span class="label label-question">Question</span> 过渡用的全局 <code>using</code> 何时删</h3>
+      <p><code>PiNet.Agent</code> 里的随项目一起在第 35 篇删除。<code>PiNet.Cli</code> 里的到时再决定保留还是改成逐文件写明。</p>
+    </div>
+
+    <p class="footer">pi-net implementation notes</p>
+  </div>
+</body>
+</html>

@@ -1,34 +1,15 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
-    <ImplicitUsings>enable</ImplicitUsings>
-    <Nullable>enable</Nullable>
-
-    <IsPackable>false</IsPackable>
-    <IsTestProject>true</IsTestProject>
-  </PropertyGroup>
-
   <ItemGroup>
-    <PackageReference Include="coverlet.collector" Version="10.1.0">
-      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
-      <PrivateAssets>all</PrivateAssets>
-    </PackageReference>
-    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.11.0" />
     <PackageReference Include="Tuinet.Testing" Version="0.1.0" />
-    <PackageReference Include="xunit" Version="2.9.3" />
-    <PackageReference Include="xunit.runner.visualstudio" Version="4.0.1">
-      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
-      <PrivateAssets>all</PrivateAssets>
-    </PackageReference>
   </ItemGroup>
 
   <ItemGroup>
-    <Using Include="Xunit" />
-    <Using Include="PiNet.Agent.Message" Alias="AgentMessage" />
+    <Using Include="PiNet.AgentCore" />
+    <Using Include="PiNet.AgentCore.Message" Alias="AgentMessage" />
     <!-- AssistantMessageEventStream is the provider-level stream (Go: type alias). -->
-    <Using Include="PiNet.Agent.EventStream&lt;PiNet.Agent.AssistantMessageEvent, PiNet.Agent.AssistantMessage&gt;" Alias="AssistantMessageEventStream" />
-    <Using Include="PiNet.Agent.EventStream&lt;PiNet.Agent.AgentEvent, System.Collections.Generic.IReadOnlyList&lt;PiNet.Agent.Message&gt;&gt;" Alias="LoopEventStream" />
+    <Using Include="PiNet.AgentCore.EventStream&lt;PiNet.Agent.AssistantMessageEvent, PiNet.AgentCore.AssistantMessage&gt;" Alias="AssistantMessageEventStream" />
+    <Using Include="PiNet.AgentCore.EventStream&lt;PiNet.AgentCore.AgentEvent, System.Collections.Generic.IReadOnlyList&lt;PiNet.AgentCore.Message&gt;&gt;" Alias="LoopEventStream" />
   </ItemGroup>
 
   <ItemGroup>

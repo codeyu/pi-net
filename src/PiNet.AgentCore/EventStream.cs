@@ -1,6 +1,6 @@
 using System.Threading.Channels;
 
-namespace PiNet.Agent;
+namespace PiNet.AgentCore;
 
 /// <summary>
 /// EventStream is the C# equivalent of pi's EventStream&lt;T,R&gt;: a producer

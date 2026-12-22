@@ -1,4 +1,4 @@
-namespace PiNet.Agent;
+namespace PiNet.AgentCore;
 
 /// <summary>
 /// ThinkingLevel is the unified reasoning-effort enum (agent layer). It keeps

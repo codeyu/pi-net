@@ -119,7 +119,7 @@ public static class Headless
 
         if (config.Mode == HeadlessMode.Print)
         {
-            var text = lastAssistant is null ? "" : Providers.ContentToText(lastAssistant.Content);
+            var text = lastAssistant is null ? "" : lastAssistant.Content.ContentToText();
             await output.WriteAsync(text);
             if (text.Length > 0 && !text.EndsWith('\n'))
             {
@@ -162,7 +162,7 @@ public static class Headless
                 break;
             case TurnEndEvent e:
                 envelope["stopReason"] = e.Message.StopReason;
-                if (Providers.ContentToText(e.Message.Content) is { Length: > 0 } turnText)
+                if (e.Message.Content.ContentToText() is { Length: > 0 } turnText)
                 {
                     envelope["text"] = turnText;
                 }
@@ -172,7 +172,7 @@ public static class Headless
                 }
                 break;
             case MessageUpdateEvent { Message: AssistantMessage assistant }:
-                if (Providers.ContentToText(assistant.Content) is { Length: > 0 } updateText)
+                if (assistant.Content.ContentToText() is { Length: > 0 } updateText)
                 {
                     envelope["text"] = updateText;
                 }

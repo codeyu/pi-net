@@ -9,11 +9,17 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\PiNet.AgentCore\PiNet.AgentCore.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Transitional: the types that moved to AgentCore keep resolving here. pigo needs a shim file of aliases. -->
+    <Using Include="PiNet.AgentCore" />
     <!-- AgentMessage is the loop-level name for Message (Go: type AgentMessage = Message). -->
-    <Using Include="PiNet.Agent.Message" Alias="AgentMessage" />
+    <Using Include="PiNet.AgentCore.Message" Alias="AgentMessage" />
     <!-- AssistantMessageEventStream is the provider-level stream (Go: type alias). -->
-    <Using Include="PiNet.Agent.EventStream&lt;PiNet.Agent.AssistantMessageEvent, PiNet.Agent.AssistantMessage&gt;" Alias="AssistantMessageEventStream" />
-    <Using Include="PiNet.Agent.EventStream&lt;PiNet.Agent.AgentEvent, System.Collections.Generic.IReadOnlyList&lt;PiNet.Agent.Message&gt;&gt;" Alias="LoopEventStream" />
+    <Using Include="PiNet.AgentCore.EventStream&lt;PiNet.Agent.AssistantMessageEvent, PiNet.AgentCore.AssistantMessage&gt;" Alias="AssistantMessageEventStream" />
+    <Using Include="PiNet.AgentCore.EventStream&lt;PiNet.AgentCore.AgentEvent, System.Collections.Generic.IReadOnlyList&lt;PiNet.AgentCore.Message&gt;&gt;" Alias="LoopEventStream" />
     <InternalsVisibleTo Include="PiNet.Agent.Tests" />
   </ItemGroup>
 

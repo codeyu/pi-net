@@ -1,6 +1,6 @@
 using System.Text.Json;
 
-namespace PiNet.Agent;
+namespace PiNet.AgentCore;
 
 /// <summary>
 /// AgentJson holds the serializer options every pi-net component must use when

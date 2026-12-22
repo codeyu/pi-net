@@ -58,12 +58,6 @@ public sealed class LoopConfig
     internal LoopConfig Clone() => (LoopConfig)MemberwiseClone();
 }
 
-/// <summary>
-/// EmitFunc emits a loop-level AgentEvent honoring cancellation. A failure
-/// (e.g. OperationCanceledException) aborts the caller.
-/// </summary>
-internal delegate ValueTask EmitFunc(AgentEvent @event, CancellationToken cancellationToken);
-
 internal static class StreamResponse
 {
     /// <summary>

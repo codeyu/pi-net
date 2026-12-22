@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The leaf layer (Go: internal/agentcore): what every other project shares.
+       It references no pi-net project and no package. -->
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- AgentMessage is the loop-level name for Message (Go: type AgentMessage = Message). -->
+    <Using Include="PiNet.AgentCore.Message" Alias="AgentMessage" />
+  </ItemGroup>
+
+</Project>

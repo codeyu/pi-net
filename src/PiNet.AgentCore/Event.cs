@@ -1,4 +1,4 @@
-namespace PiNet.Agent;
+namespace PiNet.AgentCore;
 
 /// <summary>
 /// AgentEvent is the sealed base implemented by every event the loop emits.
@@ -99,3 +99,9 @@ public sealed record ToolExecutionEndEvent(string ToolCallId, string ToolName, A
 {
     public override string EventType => EventTypes.ToolExecutionEnd;
 }
+
+/// <summary>
+/// EmitFunc emits a loop-level AgentEvent honoring cancellation. A failure
+/// (e.g. OperationCanceledException) aborts the caller.
+/// </summary>
+public delegate ValueTask EmitFunc(AgentEvent @event, CancellationToken cancellationToken);
