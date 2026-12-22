@@ -233,6 +233,57 @@ public class TransportTests
         Assert.Equal(status, (int)e.StatusCode!);
     }
 
+    // Not in pigo: a long Retry-After is reported at once instead of waited out.
+    // The last value is beyond what Task.Delay accepts.
+    [Theory]
+    [InlineData("61", "2m")]
+    [InlineData("3600", "1h")]
+    [InlineData("99999999", "1157d 9h")]
+    public async Task LongRetryAfterIsReportedNotAwaited(string retryAfter, string shown)
+    {
+        var attempts = 0;
+        var config = ConfigFor(_ =>
+        {
+            attempts++;
+            var busy = new HttpResponseMessage(HttpStatusCode.TooManyRequests)
+            {
+                Content = new StringContent("""{"error":{"message":"daily limit"}}"""),
+            };
+            busy.Headers.TryAddWithoutValidation("Retry-After", retryAfter);
+            return busy;
+        });
+
+        var e = await Assert.ThrowsAsync<TransportException>(
+            () => Transport.StreamRequestAsync(config).WaitAsync(TimeSpan.FromSeconds(3)));
+        Assert.Equal($"transport: upstream 429: daily limit (the server asks to wait {shown}; not retrying)", e.Message);
+        Assert.Equal(1, attempts);
+    }
+
+    // Up to a minute is still waited for: the request is not given up.
+    [Fact]
+    public async Task ShortRetryAfterIsStillAwaited()
+    {
+        var config = ConfigFor(_ =>
+        {
+            var busy = new HttpResponseMessage(HttpStatusCode.TooManyRequests);
+            busy.Headers.TryAddWithoutValidation("Retry-After", "60");
+            return busy;
+        });
+        using var cancel = new CancellationTokenSource(TimeSpan.FromMilliseconds(300));
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => Transport.StreamRequestAsync(config, cancel.Token).WaitAsync(TimeSpan.FromSeconds(3)));
+    }
+
+    [Theory]
+    [InlineData(61, "2m")]
+    [InlineData(3599, "1h")]
+    [InlineData(83_100, "23h 5m")]
+    [InlineData(86_400, "1d")]
+    [InlineData(262_800, "3d 1h")]
+    public void WaitIsWrittenForPeople(int seconds, string expected) =>
+        Assert.Equal(expected, Transport.FormatWait(TimeSpan.FromSeconds(seconds)));
+
     // An error body that never ends must not hang the run.
     [Theory]
     [InlineData(429, "transport: upstream 429")]

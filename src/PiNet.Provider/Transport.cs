@@ -85,6 +85,10 @@ public static partial class Transport
     // An error body may never end; the status alone is better than waiting on it.
     private static readonly TimeSpan MaxErrorBodyWait = TimeSpan.FromSeconds(5);
 
+    // The longest Retry-After worth waiting for. Per-minute limits reset within
+    // it; anything longer is reported so the user can decide.
+    private static readonly TimeSpan MaxRetryWait = TimeSpan.FromSeconds(60);
+
     private const int MaxReasonLength = 500;
 
     // Sentinel exceptions for watchdog classification.
@@ -171,17 +175,20 @@ public static partial class Transport
             var status = (int)response.StatusCode;
             if (status is 429 or 503 or 529)
             {
-                // Not in pigo: the last attempt reports why. Earlier attempts do
-                // not read the body, so it cannot delay the retry.
-                if (attempt == maxRetries)
+                // Not in pigo: the last attempt reports why, and a wait that is
+                // too long makes this the last attempt. Other attempts do not
+                // read the body, so it cannot delay the retry.
+                var wait = RetryAfter(response);
+                var tooLong = wait > MaxRetryWait;
+                if (attempt == maxRetries || tooLong)
                 {
                     var reason = ErrorReason(await ReadPrefixAsync(response, 4096, bodyWait, cancellationToken));
                     response.Dispose();
                     throw new TransportException(
-                        $"transport: upstream {status}" + (reason.Length == 0 ? "" : ": " + reason),
+                        $"transport: upstream {status}" + (reason.Length == 0 ? "" : ": " + reason)
+                            + (tooLong ? $" (the server asks to wait {FormatWait(wait)}; not retrying)" : ""),
                         statusCode: response.StatusCode);
                 }
-                var wait = RetryAfter(response);
                 response.Dispose();
                 await SleepBackoffAsync(attempt, wait, cancellationToken);
                 continue;
@@ -398,6 +405,18 @@ public static partial class Transport
             return until;
         }
         return TimeSpan.Zero;
+    }
+
+    // FormatWait writes a wait of over a minute for people, rounded up to whole
+    // minutes: "2m", "1h", "23h 5m", "3d 1h".
+    internal static string FormatWait(TimeSpan wait)
+    {
+        var minutes = (long)Math.Ceiling(wait.TotalMinutes);
+        var (d, h, m) = (minutes / 1440, minutes / 60 % 24, minutes % 60);
+        var (big, small) = d > 0 ? ($"{d}d", h > 0 ? $"{h}h" : "")
+            : h > 0 ? ($"{h}h", m > 0 ? $"{m}m" : "")
+            : ($"{m}m", "");
+        return small.Length == 0 ? big : big + " " + small;
     }
 
     // SleepBackoffAsync waits for the retry delay (Retry-After if given, else
