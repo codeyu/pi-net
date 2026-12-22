@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Implementation Notes — pi-net 第 40 篇（对应 pigo #90）</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: #FAF9F6;
+      color: #1a1a1a;
+      padding: 2.5rem 2rem;
+      line-height: 1.7;
+    }
+    .container { max-width: 800px; margin: 0 auto; }
+    h1 { font-size: 1.375rem; font-weight: 700; margin-bottom: 0.25rem; }
+    .meta { color: #8B8680; font-size: 0.8125rem; margin-bottom: 2rem; }
+    h2 {
+      font-size: 1rem;
+      font-weight: 600;
+      margin-top: 2rem;
+      margin-bottom: 0.75rem;
+      padding-bottom: 0.375rem;
+      border-bottom: 1px solid #E8E4DE;
+      display: flex; align-items: center; gap: 0.5rem;
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+    .dot.design { background: #5B8A72; }
+    .dot.deviation { background: #D97757; }
+    .dot.tradeoff { background: #4A6FA5; }
+    .dot.question { background: #D4A843; }
+    .item {
+      background: #FFFFFF;
+      border: 1px solid #E8E4DE;
+      border-radius: 8px;
+      padding: 1rem 1.25rem;
+      margin-bottom: 0.75rem;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.03);
+    }
+    .item h3 { font-size: 0.875rem; font-weight: 600; margin-bottom: 0.375rem; }
+    .item p { font-size: 0.8125rem; color: #4A4540; margin-bottom: 0.375rem; }
+    .label {
+      display: inline-block; font-size: 0.6875rem; font-weight: 500;
+      padding: 0.125rem 0.5rem; border-radius: 4px; margin-right: 0.375rem;
+    }
+    .label-design { background: #F5F8F6; color: #5B8A72; border: 1px solid #5B8A72; }
+    .label-deviation { background: #FFF5F0; color: #D97757; border: 1px solid #D97757; }
+    .label-tradeoff { background: #F0F4F8; color: #4A6FA5; border: 1px solid #4A6FA5; }
+    .label-question { background: #FDF8F0; color: #D4A843; border: 1px solid #D4A843; }
+    .none { color: #B0AAA4; font-style: italic; font-size: 0.8125rem; }
+    code { background: #F0EEE9; padding: 0.05rem 0.3rem; border-radius: 3px; font-size: 0.78rem; }
+    .footer { text-align: center; margin-top: 2.5rem; color: #B0AAA4; font-size: 0.6875rem; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Implementation Notes</h1>
+    <p class="meta">pi-net 第 40 篇 &mdash; 对应 pigo <code>313a710</code> / Issue <a href="https://github.com/smallnest/pigo/issues/90">#90</a> 中文输入和行内编辑 &mdash; 2026-12-22</p>
+    <p class="meta">结构仿照 pigo 的 <code>docs/issue#0090.html</code>（MIT, &copy; smallnest），内容是 C# 实现中的决策。</p>
+
+    <h2><span class="dot design"></span> Design Decisions</h2>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> 正式代码和测试共用终端选项</h3>
+      <p><strong>Choice:</strong> 提取 <code>Interactive.TerminalOptions</code>。没有 <code>BracketedPaste</code> 时，粘贴的换行会立刻发送第一行；以前测试用自己的选项，去掉它也发现不了。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> 粘贴的制表符变成空格</h3>
+      <p><strong>Choice:</strong> 输入框会丢弃控制字符，制表符两边的词会粘在一起。单独的 <code>\r</code> 不用处理，Tuinet 已统一成 <code>\n</code>（实测）。</p>
+    </div>
+
+    <h2><span class="dot deviation"></span> Deviations</h2>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 不需要更换输入框</h3>
+      <p><strong>Implemented:</strong> pi-net 从第 25 篇起使用 Tuinet 的 <code>TextInput</code>，状态机也只接收文字。本篇移植 pigo 的测试，并补上缺的情况。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 按字形簇编辑</h3>
+      <p><strong>Implemented:</strong> bubbles v2.1.1 按码点删除，家庭 emoji、国旗和组合重音会留下一部分（实测）。Tuinet 按字形簇删除。</p>
+    </div>
+
+    <h2><span class="dot question"></span> Open Questions</h2>
+    <div class="item">
+      <h3><span class="label label-question">Question</span> 真实输入法没有验证</h3>
+      <p>测试确认终端光标在正确的列，候选框的位置需要在真实终端里看。</p>
+    </div>
+
+    <p class="footer">pi-net implementation notes</p>
+  </div>
+</body>
+</html>

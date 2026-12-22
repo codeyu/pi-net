@@ -80,7 +80,10 @@ internal sealed class TuiApp(RunFn run, Action<object> post, SlashRegistry? slas
                 return true;
             case EventKind.Paste:
                 State.DisarmCtrlC();
-                _input.Insert((ev.Paste ?? "").Replace("\r\n", " ").Replace('\n', ' '));
+                // The input drops control characters, which would glue the words
+                // around a line break or a tab together. Tuinet sends every line
+                // break as '\n'.
+                _input.Insert((ev.Paste ?? "").Replace("\r\n", " ").Replace('\n', ' ').Replace('\t', ' '));
                 return true;
             case EventKind.Key:
                 return HandleKey(ev.Key);

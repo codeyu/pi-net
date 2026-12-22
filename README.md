@@ -65,7 +65,7 @@ dotnet tool uninstall --global PiNet.Cli
 | agent 运行中输入并按 Enter | 插话（steering）：在下一轮工具调用后交给模型 |
 | agent 运行中按 Ctrl+C | 打断当前任务 |
 | 空闲时连按两次 Ctrl+C | 退出 |
-| 粘贴 | 支持，多行会合并成一行 |
+| 粘贴 | 支持，多行会合并成一行，换行和制表符变成空格 |
 
 输入框支持中文等多字节字符。
 

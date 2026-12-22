@@ -81,12 +81,18 @@ internal sealed class InteractiveSession
 internal static class Interactive
 {
     /// <summary>
+    /// TerminalOptions are the options the TUI runs with. Without BracketedPaste a
+    /// pasted line break would arrive as Enter and send a half-pasted prompt.
+    /// </summary>
+    internal static readonly TerminalOptions TerminalOptions = new() { BracketedPaste = true };
+
+    /// <summary>
     /// Run opens the terminal and runs the TUI until the user quits. Tuinet
     /// restores the terminal on exit, on an unhandled exception and on signals.
     /// </summary>
     public static int Run(InteractiveSetup setup)
     {
-        using var terminal = Terminal.Open(new TerminalOptions { BracketedPaste = true });
+        using var terminal = Terminal.Open(TerminalOptions);
         terminal.Run(NewApp(setup, terminal.Post), Terminal.DefaultFrameMs);
         return CliApp.ExitOk;
     }
