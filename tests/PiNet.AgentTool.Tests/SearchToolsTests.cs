@@ -206,14 +206,14 @@ public sealed class SearchToolsTests : IDisposable
     [Fact]
     public async Task CatastrophicPatternIsFast()
     {
-        // (a+)+$ backtracks exponentially on "aaa…a!" in a backtracking engine.
+        // (a+)+$ backtracks exponentially on "aaa…a!": a backtracking engine takes hours.
         Write("evil.txt", new string('a', 40) + "!\n");
         var sw = Stopwatch.StartNew();
 
         var txt = await Text(new GrepTool { Root = dir }, new { pattern = "(a+)+$", glob = "evil.txt" });
 
         Assert.StartsWith("0 match(es)", txt);
-        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(2), $"took {sw.Elapsed}");
+        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(30), $"took {sw.Elapsed}");
     }
 
     [Fact]

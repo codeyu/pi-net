@@ -19,14 +19,12 @@ namespace PiNet.AgentTool;
 /// </summary>
 public sealed class ToolRegistry
 {
-    // List output without applicator summaries ("some properties did not
-    // match") leaves only the most specific failures, one per leaf, matching
+    // List output has only the most specific failures, one per leaf, matching
     // pigo's walk over jsonschema ValidationError causes. The invariant culture
     // pins messages to English whatever the OS language (pigo: English printer).
     private static readonly EvaluationOptions ValidationOptions = new()
     {
         OutputFormat = OutputFormat.List,
-        IncludeApplicatorErrors = false,
         Culture = CultureInfo.InvariantCulture,
     };
 

@@ -29,6 +29,7 @@ internal sealed record CliOptions
     public bool Continue { get; init; }
     public int ContextWindow { get; init; } = CliApp.DefaultContextWindow;
     public bool Help { get; init; }
+    public bool Version { get; init; }
 }
 
 /// <summary>CliApp runs the pinet command.</summary>
@@ -70,6 +71,7 @@ internal static class CliApp
               --output-format string   output format: text | stream-json (default "text")
           -p, --print string           prompt to run in headless print mode
               --resume string          resume the interactive session with this id
+              --version                show the version and exit
         """;
 
     /// <summary>
@@ -90,6 +92,11 @@ internal static class CliApp
         if (options.Help)
         {
             await stdout.WriteLineAsync(Usage);
+            return ExitOk;
+        }
+        if (options.Version)
+        {
+            await stdout.WriteLineAsync("pinet " + Version);
             return ExitOk;
         }
         home ??= HomeDirectory(Environment.GetEnvironmentVariable);
@@ -369,6 +376,11 @@ internal static class CliApp
             {
                 options = options with { Help = true };
                 return true; // nothing after it matters
+            }
+            if (name == "version")
+            {
+                options = options with { Version = true };
+                return true;
             }
             if (name is "no-tools" or "no-tui" or "no-skills" or "approve" or "list-sessions" or "continue")
             {

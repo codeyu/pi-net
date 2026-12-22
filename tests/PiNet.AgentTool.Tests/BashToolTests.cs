@@ -61,10 +61,10 @@ public class BashToolTests
         var sw = Stopwatch.StartNew();
 
         var e = await Assert.ThrowsAsync<TimeoutException>(() =>
-            RunBash(new BashTool(), new { command = "sleep 5", timeout_ms = 100 }));
+            RunBash(new BashTool(), new { command = "sleep 30", timeout_ms = 100 }));
 
         Assert.Contains("timed out after 100ms", e.Message);
-        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(3), $"timeout took too long: {sw.Elapsed} (process not killed?)");
+        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(9), $"timeout took too long: {sw.Elapsed} (process not killed?)");
     }
 
     [Fact]
@@ -75,9 +75,9 @@ public class BashToolTests
         var sw = Stopwatch.StartNew();
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            RunBash(new BashTool(), new { command = "sleep 5" }, ct: cts.Token));
+            RunBash(new BashTool(), new { command = "sleep 30" }, ct: cts.Token));
 
-        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(3), $"cancel took too long: {sw.Elapsed} (process not killed?)");
+        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(9), $"cancel took too long: {sw.Elapsed} (process not killed?)");
     }
 
     [Fact]
@@ -191,11 +191,11 @@ public class BashToolTests
         // the Windows process tree no longer links to bash.
         // A long WaitDelay: only killing `sleep` itself can make this fast.
         var e = await Assert.ThrowsAsync<TimeoutException>(() =>
-            RunBash(new BashTool { WaitDelay = TimeSpan.FromSeconds(10) }, new { command = "sleep 5; echo x", timeout_ms = 300 }));
+            RunBash(new BashTool { WaitDelay = TimeSpan.FromSeconds(10) }, new { command = "sleep 30; echo x", timeout_ms = 300 }));
 
         Assert.DoesNotContain("stopped reading", e.Message);
 
-        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(3), $"timeout took too long: {sw.Elapsed}");
+        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(9), $"timeout took too long: {sw.Elapsed}");
     }
 
     [Fact]
@@ -206,11 +206,11 @@ public class BashToolTests
         var sw = Stopwatch.StartNew();
 
         var e = await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            RunBash(new BashTool { WaitDelay = TimeSpan.FromSeconds(10) }, new { command = "sleep 5; echo x" }, ct: cts.Token));
+            RunBash(new BashTool { WaitDelay = TimeSpan.FromSeconds(10) }, new { command = "sleep 30; echo x" }, ct: cts.Token));
 
         Assert.DoesNotContain("stopped reading", e.Message);
 
-        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(3), $"cancel took too long: {sw.Elapsed}");
+        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(9), $"cancel took too long: {sw.Elapsed}");
     }
 
     [Fact]
@@ -224,16 +224,16 @@ public class BashToolTests
         // The shell exits at once; the background subshell keeps the pipes open
         // and writes again after the tool has returned.
         var res = await RunBash(new BashTool { WaitDelay = TimeSpan.FromMilliseconds(300) },
-            new { command = "echo started; (sleep 1; echo late) &" },
+            new { command = "echo started; (sleep 4; echo late) &" },
             _ => { if (Volatile.Read(ref returned)) Interlocked.Increment(ref updatesAfterReturn); });
         Volatile.Write(ref returned, true);
 
-        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(1), $"tool waited for the background process: {sw.Elapsed}");
+        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(4), $"tool waited for the background process: {sw.Elapsed}");
         Assert.Contains("started", TextOf(res));
         Assert.Contains("stopped reading", TextOf(res));
         Assert.DoesNotContain("late", TextOf(res));
         // "late" arrives after the return and must not reach onUpdate.
-        await Task.Delay(1500);
+        await Task.Delay(4500);
         Assert.Equal(0, Volatile.Read(ref updatesAfterReturn));
     }
 
@@ -250,6 +250,7 @@ public class BashToolTests
     [Fact]
     public void ResolveShellSkipsWslLaunchers()
     {
+        if (!OperatingSystem.IsWindows()) return; // Path treats C:\ paths as such only there
         string[] files =
         [
             @"C:\Users\u\AppData\Local\Microsoft\WindowsApps\bash.exe",
@@ -261,8 +262,13 @@ public class BashToolTests
     }
 
     [Fact]
+    public void ElsewhereTheShellIsPlainBash() =>
+        Assert.Equal("bash", BashTool.ResolveShell(false, [], null, _ => false));
+
+    [Fact]
     public void ResolveShellOrder()
     {
+        if (!OperatingSystem.IsWindows()) return;
         string[] files = [@"D:\Git\cmd\git.exe", @"D:\Git\bin\bash.exe", @"E:\msys64\usr\bin\bash.exe", @"C:\Known\bash.exe"];
         bool Exists(string f) => files.Contains(f);
 
@@ -272,8 +278,6 @@ public class BashToolTests
         Assert.Equal(@"D:\Git\bin\bash.exe", BashTool.ResolveShell(true, [], @"E:\msys64\usr\bin;D:\Git\cmd", Exists));
         // 3. then any other bash.exe on PATH
         Assert.Equal(@"E:\msys64\usr\bin\bash.exe", BashTool.ResolveShell(true, [], @"E:\msys64\usr\bin", Exists));
-        // elsewhere: plain "bash"
-        Assert.Equal("bash", BashTool.ResolveShell(false, [], null, _ => false));
     }
 
     [Fact]

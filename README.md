@@ -1,13 +1,14 @@
 # pi-net
 
 [![NuGet](https://img.shields.io/nuget/v/PiNet.Cli.svg)](https://www.nuget.org/packages/PiNet.Cli)
+[![CI](https://github.com/codeyu/pi-net/actions/workflows/ci.yml/badge.svg)](https://github.com/codeyu/pi-net/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/codeyu/pi-net/blob/main/LICENSE)
 
 `pinet` 是一个运行在终端里的 AI 编程助手（coding agent），用 C# / .NET 编写。它能读写你项目里的文件、搜索代码、执行 shell 命令，并把过程流式显示出来。
 
-本项目逐个提交复刻 [pigo](https://github.com/smallnest/pigo)（pi agent 的 Go 实现），每个提交都配一篇中文学习文章，见 [articles/](https://github.com/codeyu/pi-net/tree/main/articles)。
+本项目用 C# 重新实现 [pigo](https://github.com/smallnest/pigo)（pi agent 的 Go 实现），每一步都配有中文学习文章，见 [articles/](https://github.com/codeyu/pi-net/tree/main/articles)。
 
-> 当前版本 0.1.0，仍处于早期阶段，接口和行为都可能变化。
+> 当前版本 0.1.0，仍处于早期阶段，接口和行为都可能变化。各版本的变化见 [CHANGELOG.md](https://github.com/codeyu/pi-net/blob/main/CHANGELOG.md)。
 
 ## 安装
 
@@ -210,6 +211,7 @@ pinet -p "总结这个项目" --allowed-tools read,grep,find
 | `--list-sessions` | — | 列出保存的会话，然后退出 |
 | `--resume <id>` | — | 在交互界面里恢复指定的会话 |
 | `--continue` | — | 在交互界面里恢复最近的会话 |
+| `--version` | — | 显示版本，然后退出 |
 | `-h`, `--help` | — | 显示帮助，然后退出 |
 
 长参数用两个横线，值可以写成 `--model x` 或 `--model=x`；`-p` 是 `--print` 的短写。参数写在 prompt 前后都可以。prompt 里有 `--` 开头的词时，请加引号，或者在前面写一个单独的 `--`。
@@ -295,6 +297,7 @@ dotnet tool install --global --add-source ./src/PiNet.Cli/bin/Release PiNet.Cli
 
 - [pigo](https://github.com/smallnest/pigo)（MIT，© smallnest）
 - 终端界面基于 [Tuinet](https://github.com/lmaslanka/tuinet)（Apache-2.0）
+- 用到的所有库和它们的许可证：[THIRD-PARTY-NOTICES.txt](https://github.com/codeyu/pi-net/blob/main/THIRD-PARTY-NOTICES.txt)
 
 ## 许可证
 

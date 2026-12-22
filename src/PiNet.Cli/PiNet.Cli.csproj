@@ -15,7 +15,10 @@
     <PackageId>PiNet.Cli</PackageId>
     <Version>0.1.0</Version>
     <Authors>codeyu</Authors>
-    <Description>C# (.NET) CLI and interactive TUI for the pi-net coding agent.</Description>
+    <Copyright>Copyright (c) 2026 codeyu</Copyright>
+    <Description>pinet is an AI coding agent for the terminal: it reads and edits the files of your project, searches them and runs commands, and asks first. Works with OpenRouter, NVIDIA, Ollama and other OpenAI-compatible services.</Description>
+    <PackageTags>ai;agent;coding-agent;llm;cli;tui;terminal;openrouter;ollama</PackageTags>
+    <PackageReleaseNotes>https://github.com/codeyu/pi-net/blob/main/CHANGELOG.md</PackageReleaseNotes>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageProjectUrl>https://github.com/codeyu/pi-net</PackageProjectUrl>
     <RepositoryUrl>https://github.com/codeyu/pi-net.git</RepositoryUrl>
@@ -25,6 +28,9 @@
 
   <ItemGroup>
     <None Include="..\..\README.md" Pack="true" PackagePath="\" />
+    <None Include="..\..\LICENSE" Pack="true" PackagePath="\" />
+    <!-- The package contains the libraries themselves, so their licenses go with it. -->
+    <None Include="..\..\THIRD-PARTY-NOTICES.txt" Pack="true" PackagePath="\" />
   </ItemGroup>
 
   <ItemGroup>

@@ -276,6 +276,12 @@ public sealed class CliTests : IDisposable
         Assert.Contains(message, stderr);
     }
 
+    [Fact]
+    public async Task VersionPrintsOneLineForABugReport()
+    {
+        Assert.Equal((CliApp.ExitOk, $"pinet {CliApp.Version}", ""), await Run("--version") is var (code, stdout, stderr) ? (code, stdout.Trim(), stderr) : default);
+    }
+
     [Theory]
     [InlineData("--help")]
     [InlineData("-h")]
@@ -285,7 +291,7 @@ public sealed class CliTests : IDisposable
         var (code, stdout, stderr) = await Run(args);
 
         Assert.Equal((CliApp.ExitOk, ""), (code, stderr));
-        foreach (var flag in new[] { "print", "model", "base-url", "output-format", "no-tools", "no-tui", "no-skills", "approve", "allowed-tools", "disallowed-tools", "context-window", "list-sessions", "resume", "continue", "help" })
+        foreach (var flag in new[] { "print", "model", "base-url", "output-format", "no-tools", "no-tui", "no-skills", "approve", "allowed-tools", "disallowed-tools", "context-window", "list-sessions", "resume", "continue", "version", "help" })
         {
             Assert.Contains($"--{flag} ", stdout);
         }
