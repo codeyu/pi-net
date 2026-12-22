@@ -171,6 +171,78 @@ public class TuiAppTests
         Assert.Contains("^C interrupt", h.Term.Text);
     }
 
+    // HangingProvider streams a reply up to its first tool call and then waits
+    // for the cancel, as a model does while it is still writing the arguments.
+    private sealed class HangingProvider(FauxProvider next) : IProvider
+    {
+        private int _calls;
+
+        public string Name => "faux";
+
+        public IReadOnlyList<Model> Models => [];
+
+        public TaskCompletionSource Streaming { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task<AssistantMessageEventStream> StreamCompletionAsync(CompletionRequest request, CancellationToken cancellationToken)
+        {
+            if (Interlocked.Increment(ref _calls) > 1)
+            {
+                return next.StreamCompletionAsync(request, cancellationToken);
+            }
+            var stream = ProviderStream.Create();
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    foreach (var ev in ToolCallTurn("c1", "write", "{}")[..2])
+                    {
+                        await stream.EmitAsync(ev, cancellationToken);
+                    }
+                    // Unbuffered: a third event is taken only after the loop has
+                    // back-filled the tool call.
+                    await stream.EmitAsync(ToolCallTurn("c1", "write", "{}")[1], cancellationToken);
+                    Streaming.SetResult();
+                    await Task.Delay(Timeout.Infinite, cancellationToken);
+                }
+                catch (OperationCanceledException e)
+                {
+                    stream.SetError(e);
+                }
+                finally
+                {
+                    stream.Close();
+                }
+            }, CancellationToken.None);
+            return Task.FromResult(stream);
+        }
+    }
+
+    [Fact]
+    public async Task AfterInterruptingAToolCallTheConversationGoesOn()
+    {
+        var next = new FauxProvider(TextTurn("fine"), TextTurn("still fine"));
+        var hanging = new HangingProvider(next);
+        using var h = new Harness(hanging);
+
+        h.Term.Press("write a file\n");
+        await hanging.Streaming.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        h.Term.Press('c', Modifiers.Ctrl);
+        await h.Settle();
+        h.Term.Press("never mind\n");
+        await h.Settle();
+
+        Assert.Equal(["write a file", "never mind"], Texts(next.RequestAt(0).Context.Messages));
+        // The history on disk still says what happened: the cut-off call is there.
+        var saved = h.Store.Load(h.SessionId).Messages;
+        Assert.Single(Assert.IsType<AssistantMessage>(saved[1]).ToolCalls());
+
+        // The same holds after resuming from that file.
+        using var resumed = new Harness(next, h.Store, h.SessionId);
+        resumed.Term.Press("hello again\n");
+        await resumed.Settle();
+        Assert.Equal(["write a file", "never mind", "fine", "hello again"], Texts(next.RequestAt(1).Context.Messages));
+    }
+
     [Fact]
     public async Task SteeringTypedDuringARunReachesTheNextTurn()
     {
@@ -210,7 +282,7 @@ public class TuiAppTests
 
         h.Term.Press("first\n");
         await h.Settle();
-        Assert.Equal(["first", "one"], h.SavedWhenDone);
+        Assert.Equal(["first", "one"], h.SavedWhenDone!);
         h.Term.Press("second\n");
         await h.Settle();
         var header = Assert.Single(h.Store.List()); // same file, not a second session

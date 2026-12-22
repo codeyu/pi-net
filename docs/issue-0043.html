@@ -98,7 +98,7 @@
     <h2><span class="dot question"></span> Open Questions</h2>
     <div class="item">
       <h3><span class="label label-question">Question</span> 打断流式输出的工具调用，会留下没有结果的 tool call</h3>
-      <p>Ctrl+C 落在模型还在输出工具调用时，会话里会留下残缺的消息，并保存到文件。Gemini 实测能接受；OpenAI 和 Anthropic 的协议不允许，未实测。pigo 的写法相同。留给 28.1。</p>
+      <p>Ctrl+C 落在模型还在输出工具调用时，会话里会留下残缺的消息，并保存到文件。Gemini 实测能接受；OpenAI 和 Anthropic 的协议不允许，未实测。pigo 的写法相同。已在第 28.1 篇修复。</p>
     </div>
     <div class="item">
       <h3><span class="label label-question">Question</span> 恢复时不恢复模型和工作目录（沿用 pigo）</h3>

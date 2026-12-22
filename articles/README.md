@@ -43,3 +43,4 @@
 | 26 | `2e50015` | 分层配置系统 | [0026-layered-config.md](0026-layered-config.md) |
 | 27 | `a2f2573` | 交互式 TUI | [0027-interactive-tui.md](0027-interactive-tui.md) |
 | 28 | `858c18f` | 会话持久化与恢复 | [0028-session-persistence.md](0028-session-persistence.md) |
+| 28.1 | .NET 专属 | 打断之后，对话还能继续 | [0028-1-context-repair.md](0028-1-context-repair.md) |

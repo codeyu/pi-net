@@ -179,7 +179,7 @@ pigo 在第 90 个提交才让 `-p` 支持恢复会话，在那之前明确报�
 
 OpenAI 和 Anthropic 的协议都要求每个工具调用后面有对应的结果。第 27 篇每次都是新对话，留下什么都无所谓；现在残缺的消息会跟着后面每一次请求，还会存进文件。我用真实的 Gemini 试过，它能接受；OpenAI 和 Anthropic 没有 key，没有实测。pigo 的循环是同样的写法。
 
-本篇没有修，留给 28.1。
+本篇没有修，见[第 28.1 篇](0028-1-context-repair.md)。
 
 ## 9. 测试
 
@@ -287,4 +287,4 @@ Resume 拒绝以 assistant 结尾的会话，而正常结束的会话都是这�
 
 ## 13. 下一站预告
 
-第 29 篇对应 pigo `1644cc6`：Add sub-agent orchestration, skills, and slash-commands (#45) (#73)。在那之前，可以先做 28.1，修掉第 8 节那个遗留的 bug。
+第 29 篇对应 pigo `1644cc6`：Add sub-agent orchestration, skills, and slash-commands (#45) (#73)。在那之前，[第 28.1 篇](0028-1-context-repair.md)先修掉第 8 节那个遗留的 bug。

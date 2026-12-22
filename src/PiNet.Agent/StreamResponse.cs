@@ -89,9 +89,10 @@ internal static class StreamResponse
         {
             messages = config.ConvertToLlm(messages);
         }
-        // 3. shape the LLM context. Snapshot the lists: the back-fill below
-        // appends to agentContext.Messages while the provider may still read.
-        var llm = new LlmContext(agentContext.SystemPrompt, [.. messages], [.. agentContext.Tools]);
+        // 3. shape the LLM context. ForRequest also makes the copy we need (the
+        // back-fill below appends to agentContext.Messages while the provider may
+        // still read) and drops what an interrupted run left behind (28.1).
+        var llm = new LlmContext(agentContext.SystemPrompt, ContextRepair.ForRequest(messages), [.. agentContext.Tools]);
 
         // 4. resolve API key dynamically, fall back to static.
         var key = config.ApiKey;
