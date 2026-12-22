@@ -63,3 +63,4 @@
 | 43 | `3e917b5` | 运行动画和工具卡片 | [0043-spinner.md](0043-spinner.md) |
 | 44 | `246fd94` | 显示 Markdown | [0044-markdown.md](0044-markdown.md) |
 | 45 | `5bef487` | 谁在说话：角色标记 | [0045-role-prefix.md](0045-role-prefix.md) |
+| 46 | `c2960ff` | 验收：TUI 需求文档 | [0046-tui-acceptance.md](0046-tui-acceptance.md) |
