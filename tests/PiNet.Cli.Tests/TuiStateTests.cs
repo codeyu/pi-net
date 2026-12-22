@@ -196,7 +196,7 @@ public class TuiStateTests
             [
                 new TranscriptEntry(EntryKind.User, "read main.go"),
                 new TranscriptEntry(EntryKind.Assistant, "Reading it."),
-                new TranscriptEntry(EntryKind.ToolCall, "read"),
+                new TranscriptEntry(EntryKind.ToolCall, "read {\"path\":\"main.go\"}"),
                 new TranscriptEntry(EntryKind.ToolResult, "package main"),
                 new TranscriptEntry(EntryKind.Assistant, "It is package main."),
             ],

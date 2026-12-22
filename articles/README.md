@@ -1,6 +1,6 @@
 # 用 C# 复刻 pi Agent：逐提交笔记
 
-每个 pigo 提交对应一篇文章；pi-net 自己的 .NET 专属提交（升级、优化、修 bug）编号为 N.1、N.2……学习方法和整体安排见 [学习计划](learning-plan.md)。
+前 51 篇，每个 pigo 提交对应一篇文章；从第 52 篇起按功能移植，见[路线图](roadmap.md)。pi-net 自己的 .NET 专属提交（升级、优化、修 bug）编号为 N.1、N.2……学习方法和整体安排见 [学习计划](learning-plan.md)。
 
 | # | pigo 提交 | 主题 | 文章 |
 |---|-----------|------|------|
@@ -71,3 +71,4 @@
 | 49.2 | .NET 专属 | 要等太久，就直接说 | [0049-2-long-waits.md](0049-2-long-waits.md) |
 | 50 | `4e41e3f` | 一个坏文件，不该影响其他文件 | [0050-tolerant-skills.md](0050-tolerant-skills.md) |
 | 51 | `4b9af6c` | 命令菜单和模型选择器 | [0051-menu-and-picker.md](0051-menu-and-picker.md) |
+| 52 | [路线图](roadmap.md)第 1 组 | 一个核心，两个界面：行式 REPL | [0052-one-core-two-front-ends.md](0052-one-core-two-front-ends.md) |

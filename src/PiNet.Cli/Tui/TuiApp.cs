@@ -15,22 +15,6 @@ using Tuinet;
 
 namespace PiNet.Cli.Tui;
 
-/// <summary>
-/// RunFn starts an agent run for prompt and returns its event stream plus a
-/// source the TUI cancels on Ctrl+C. steering is consulted by the loop between
-/// turns and returns (and clears) the queued steering text. Injected so the app
-/// is testable without a real provider.
-/// </summary>
-internal delegate StartedRun RunFn(string prompt, Func<IReadOnlyList<string>> steering);
-
-/// <summary>
-/// StartedRun is one run in flight. Settled is called once the stream has ended
-/// and before the UI is told the run is done, so whatever it does (saving the
-/// session) finishes before the user can submit again or quit.
-/// </summary>
-internal sealed record StartedRun(
-    EventStream<AgentEvent, IReadOnlyList<Message>> Stream, CancellationTokenSource Cancel, Action Settled);
-
 /// <summary>AgentEventMessage carries one loop event to the UI thread, tagged with its run.</summary>
 internal sealed record AgentEventMessage(int RunId, AgentEvent Event);
 
@@ -150,7 +134,7 @@ internal sealed class TuiApp(
             {
                 StartRun(prompt);
             }
-            return true;
+            return !State.ExitRequested;
         }
         // Scrolling is not an edit, so it leaves an armed Ctrl+C alone. Most
         // terminals turn the mouse wheel into Up and Down on a full-screen app.
@@ -273,37 +257,15 @@ internal sealed class TuiApp(
         : key.Is(KeyCode.Down, Modifiers.None) || key.IsCtrl('n') ? 1
         : 0;
 
-    // StartRun launches the run and drains its stream on a background task. The
-    // stream is unbuffered, so it must be read to the end — the producer would
-    // otherwise block forever.
+    // StartRun launches the run and drains its stream on a background task.
     private void StartRun(string prompt)
     {
         var runId = State.RunId;
-        var (stream, cancel, settled) = run(prompt, State.DrainSteering);
-        _cancel = cancel;
+        var started = run(prompt, State.DrainSteering);
+        _cancel = started.Cancel;
         Drain = Task.Run(async () =>
         {
-            Exception? error = null;
-            try
-            {
-                await foreach (var ev in stream.Events(CancellationToken.None))
-                {
-                    post(new AgentEventMessage(runId, ev));
-                }
-                await stream.ResultAsync(CancellationToken.None);
-            }
-            catch (Exception e)
-            {
-                error = e;
-            }
-            try
-            {
-                settled();
-            }
-            catch (Exception e)
-            {
-                error ??= e;
-            }
+            var error = await started.DrainAsync(ev => post(new AgentEventMessage(runId, ev)));
             post(new RunDoneMessage(runId, error));
         });
     }

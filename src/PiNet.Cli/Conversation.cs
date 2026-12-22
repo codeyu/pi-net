@@ -1,0 +1,392 @@
+// The conversation behind the interactive UI, whichever it is: the model in use,
+// the session and its file, the slash commands, what an input line means, and how
+// a run starts and ends. The TUI and the REPL (Interactive.cs) both sit on it, so
+// a feature added here is in both. In pigo each front end wires these up itself,
+// and eleven commands exist in its REPL only.
+//
+// Nothing here may depend on a front end; a test checks that.
+
+using PiNet.AgentCore;
+using PiNet.Provider;
+using PiNet.Runtime;
+
+namespace PiNet.Cli;
+
+/// <summary>
+/// ActiveModel is the model the next run uses, which /model can change (Go:
+/// liveRunConfig). It has no lock: only the front end's thread uses it, where a run
+/// takes its values as it starts and keeps them.
+/// </summary>
+internal sealed class ActiveModel
+{
+    private readonly string _baseUrl;
+    private readonly string _baseUrlProvider;
+
+    /// <summary>Starts with the model and base URL of the command line.</summary>
+    public ActiveModel(string model, string baseUrl)
+    {
+        _baseUrl = BaseUrl = baseUrl;
+        Model = model;
+        (Provider, ProviderName, WireId) = CliApp.ResolveProvider(model, baseUrl);
+        _baseUrlProvider = ProviderName;
+    }
+
+    /// <summary>For tests: starts with a given provider. Its credentials are looked up under providerName.</summary>
+    internal ActiveModel(string model, string providerName, IProvider provider)
+    {
+        _baseUrl = BaseUrl = "";
+        Model = model;
+        (Provider, ProviderName, WireId) = (provider, providerName, model);
+        _baseUrlProvider = ProviderName;
+    }
+
+    /// <summary>The model as the user names it.</summary>
+    public string Model { get; private set; }
+
+    /// <summary>The same model as the provider names it: without pinet's "ollama/" or "nvidia/".</summary>
+    public string WireId { get; private set; }
+
+    public string ProviderName { get; private set; }
+
+    public IProvider Provider { get; private set; }
+
+    /// <summary>The server in use; empty for the provider's default.</summary>
+    public string BaseUrl { get; private set; }
+
+    /// <summary>
+    /// Switch changes the model. --base-url names a server of the provider pinet
+    /// was started with; another provider gets its own default address. Otherwise
+    /// its API key would be sent to that server, as pigo does.
+    /// </summary>
+    public void Switch(string model)
+    {
+        BaseUrl = CliApp.ResolveProvider(model, _baseUrl).Name == _baseUrlProvider ? _baseUrl : "";
+        Model = model;
+        (Provider, ProviderName, WireId) = CliApp.ResolveProvider(model, BaseUrl);
+    }
+}
+
+/// <summary>InteractiveSetup is everything a front end needs, resolved by the CLI.</summary>
+internal sealed record InteractiveSetup(
+    ActiveModel Active, IReadOnlyList<IAgentTool> Tools,
+    CredentialStore Credentials, InteractiveSession Session, SlashRegistry Slash, IReadOnlyList<string> Notices);
+
+/// <summary>
+/// InteractiveSession is the conversation the user is having: one AgentContext
+/// that grows across prompts, and the session file it is saved to.
+/// </summary>
+internal sealed class InteractiveSession
+{
+    private readonly SessionStore _store;
+
+    private InteractiveSession(SessionStore store, SessionHeader header, AgentContext context)
+    {
+        _store = store;
+        Header = header;
+        Context = context;
+    }
+
+    public SessionHeader Header { get; private set; }
+
+    public AgentContext Context { get; }
+
+    /// <summary>Create starts a new session. Nothing is written until the first Save.</summary>
+    public static InteractiveSession Create(
+        SessionStore store, string model, string provider, string systemPrompt, IReadOnlyList<IAgentTool> tools)
+    {
+        var now = DateTime.UtcNow;
+        var header = new SessionHeader
+        {
+            Id = SessionStore.NewId(now),
+            CreatedAt = now,
+            UpdatedAt = now,
+            Model = model,
+            Provider = provider,
+            SystemPrompt = systemPrompt,
+        };
+        return new(store, header, new AgentContext { SystemPrompt = systemPrompt, Tools = [.. tools] });
+    }
+
+    /// <summary>
+    /// Resume loads an existing session. It uses Load, not SessionStore.Resume:
+    /// the user types a new prompt before the loop runs, so a session that ended
+    /// normally, with an assistant reply, is the usual case here. The system
+    /// prompt is the one the session was created with.
+    /// </summary>
+    public static InteractiveSession Resume(SessionStore store, string id, string systemPrompt, IReadOnlyList<IAgentTool> tools)
+    {
+        var (header, messages) = store.Load(id);
+        return new(store, header, new AgentContext
+        {
+            SystemPrompt = header.SystemPrompt is { Length: > 0 } saved ? saved : systemPrompt,
+            Messages = messages,
+            Tools = [.. tools],
+        });
+    }
+
+    /// <summary>
+    /// Save writes the whole conversation and the model that answered last. Call
+    /// it only while no run is using Context.
+    /// </summary>
+    public void Save(string model, string provider)
+    {
+        Header = Header with { UpdatedAt = DateTime.UtcNow, Model = model, Provider = provider };
+        _store.Save(Header, Context.Messages);
+    }
+}
+
+/// <summary>What an input line asks for.</summary>
+internal enum UserLineKind
+{
+    /// <summary>Nothing: a blank line.</summary>
+    Blank,
+
+    /// <summary>Leave pinet.</summary>
+    Exit,
+
+    /// <summary>A command was carried out, or failed; Text says so.</summary>
+    Notice,
+
+    /// <summary>Text is for the model.</summary>
+    Prompt,
+}
+
+/// <summary>UserLine is an input line understood: the same line does the same in every front end.</summary>
+internal readonly record struct UserLine(UserLineKind Kind, string Text)
+{
+    internal static readonly string[] ExitCommands = ["exit", "quit"];
+
+    /// <summary>
+    /// Read expands a "/name" line, or carries it out when it is an action such as
+    /// /model. An unknown command is a notice, so a typo is not sent to the model.
+    /// Without slash, everything but /exit is a prompt.
+    /// </summary>
+    public static UserLine Read(string line, SlashRegistry? slash)
+    {
+        line = line.Trim();
+        if (line.Length == 0)
+        {
+            return new(UserLineKind.Blank, "");
+        }
+        if (line[0] == '/' && ExitCommands.Contains(line[1..]))
+        {
+            return new(UserLineKind.Exit, "");
+        }
+        if (slash?.Resolve(line) is not { } resolved)
+        {
+            return new(UserLineKind.Prompt, line);
+        }
+        return (resolved.Error ?? resolved.Status) is { } notice
+            ? new(UserLineKind.Notice, notice)
+            : new(UserLineKind.Prompt, resolved.Prompt);
+    }
+}
+
+/// <summary>
+/// RunFn starts an agent run for prompt. steering is consulted by the loop between
+/// turns and returns (and clears) the queued steering text. Injected so a front
+/// end is testable without a real provider.
+/// </summary>
+internal delegate StartedRun RunFn(string prompt, Func<IReadOnlyList<string>> steering);
+
+/// <summary>
+/// StartedRun is one run in flight. Settled is called once the stream has ended
+/// and before DrainAsync returns, so whatever it does (saving the session)
+/// finishes before the user can submit again or quit.
+/// </summary>
+internal sealed record StartedRun(
+    EventStream<AgentEvent, IReadOnlyList<Message>> Stream, CancellationTokenSource Cancel, Action Settled)
+{
+    /// <summary>
+    /// DrainAsync passes every event to onEvent, settles the run, and returns the
+    /// error it ended with, if any. The stream is unbuffered, so it must be read to
+    /// the end, or the loop would block forever. When onEvent fails (a closed
+    /// output) the run is cancelled and the rest is read without it.
+    /// </summary>
+    public async Task<Exception?> DrainAsync(Action<AgentEvent> onEvent)
+    {
+        Exception? error = null;
+        try
+        {
+            await foreach (var ev in Stream.Events(CancellationToken.None))
+            {
+                if (error is not null)
+                {
+                    continue;
+                }
+                try
+                {
+                    onEvent(ev);
+                }
+                catch (Exception e)
+                {
+                    error = e;
+                    Cancel.Cancel();
+                }
+            }
+            await Stream.ResultAsync(CancellationToken.None);
+        }
+        catch (Exception e)
+        {
+            error ??= e;
+        }
+        try
+        {
+            Settled();
+        }
+        catch (Exception e)
+        {
+            error ??= e;
+        }
+        return error;
+    }
+}
+
+/// <summary>Conversation starts runs on a session.</summary>
+internal static class Conversation
+{
+    /// <summary>
+    /// NewRunFn builds the function that starts one run per submitted prompt.
+    /// Every run appends its prompt to the session's one context and the loop
+    /// appends the replies to it, so the next prompt continues the conversation.
+    /// Queued steering is injected between turns through the loop's
+    /// GetSteeringMessages hook.
+    /// </summary>
+    internal static RunFn NewRunFn(InteractiveSetup setup)
+    {
+        var batch = CliApp.NewBatch(setup.Tools, setup.Credentials);
+        return (prompt, steering) =>
+        {
+            // Taken now: /model during this run is for the next one.
+            var (model, providerName) = (setup.Active.Model, setup.Active.ProviderName);
+            var cancel = new CancellationTokenSource();
+            var agentContext = setup.Session.Context;
+            agentContext.Messages.Add(new UserMessage([new TextContent(prompt)]));
+            var config = new RunConfig
+            {
+                Loop = new LoopConfig
+                {
+                    Model = setup.Active.WireId,
+                    Provider = providerName,
+                    Stream = setup.Active.Provider.AsStreamFn(),
+                    GetApiKey = setup.Credentials.GetApiKeyAsync,
+                },
+                Batch = batch,
+                // Bridge the front end's steering queue into the loop's per-turn hook.
+                GetSteeringMessages = _ => ValueTask.FromResult<IReadOnlyList<Message>>(
+                    [.. steering().Select(text => new UserMessage([new TextContent(text)]))]),
+            };
+            return new StartedRun(AgentRunner.StartRun(agentContext, config, cancel.Token), cancel,
+                () => setup.Session.Save(model, providerName));
+        };
+    }
+}
+
+/// <summary>SessionCommands are the slash commands of a session, the same in every front end.</summary>
+internal static class SessionCommands
+{
+    private const int MaxNoticeItems = 5;
+
+    private const int MaxDescription = 80;
+
+    /// <summary>
+    /// Load builds the slash registry: built-ins, including those that
+    /// work on active, the skills in skills, and the user's templates in commands.
+    /// The skills directory is shared with other tools, so a command the user wrote
+    /// for pinet wins over a skill of the same name (pigo: the skill wins). A
+    /// problem is not fatal, it becomes a notice shown in the UI (pigo writes to
+    /// stderr, where the full-screen UI covers it).
+    /// </summary>
+    internal static (SlashRegistry Registry, IReadOnlyList<string> Notices) Load(
+        string commands, string skills, ActiveModel active)
+    {
+        var registry = new SlashRegistry();
+        Add(registry, active);
+        var notices = new List<string>();
+        void Notice(string text, IReadOnlyList<string> items)
+        {
+            if (items.Count > 0)
+            {
+                notices.Add(text + string.Concat(items.Take(MaxNoticeItems).Select(i => "\n  " + i))
+                    + (items.Count > MaxNoticeItems ? $"\n  … and {items.Count - MaxNoticeItems} more" : ""));
+            }
+        }
+
+        var loadedSkills = Skill.LoadDirectory(skills);
+        var loadedCommands = SlashCommand.LoadUserDirectory(commands);
+        foreach (var command in loadedSkills.Items.Select(s => s.ToSlashCommand()).Concat(loadedCommands.Items))
+        {
+            registry.AddUser(command);
+        }
+        Notice("skills not loaded:", loadedSkills.Errors);
+        Notice("commands not loaded:", loadedCommands.Errors);
+        Notice("skills hidden by your own commands:",
+            [.. loadedSkills.Items.Select(s => s.Name).Intersect(loadedCommands.Items.Select(c => c.Name))]);
+        Notice("commands and skills hidden by built-ins (rename to use):", registry.Shadowed);
+        return (registry, notices);
+    }
+
+    /// <summary>Add adds /model, /models and /help (Go: registerLiveCommands).</summary>
+    internal static void Add(SlashRegistry registry, ActiveModel active)
+    {
+        registry.AddBuiltin(new SlashCommand("model", "show the model, or switch: /model <model-id>", SlashCommandSource.Builtin, args =>
+        {
+            if (args.Length == 0)
+            {
+                return $"model: {active.Model} (provider: {active.ProviderName})\n/models lists some to switch to";
+            }
+            if (args.Any(char.IsWhiteSpace))
+            {
+                return $"model not switched: \"{args}\" is not a model id";
+            }
+            return SwitchModel(active, args);
+        }, IsAction: true));
+        registry.AddBuiltin(new SlashCommand("models", "choose a model; /models <provider> lists one provider's", SlashCommandSource.Builtin,
+            ListPresets, IsAction: true));
+        registry.AddBuiltin(new SlashCommand("help", "list the commands", SlashCommandSource.Builtin, _ =>
+            "commands:" + string.Concat(registry.List().Select(c => $"\n/{c.Name}" + (c.Description.Length > 0 ? " — " + Brief(c.Description) : ""))),
+            IsAction: true));
+        // UserLine.Read acts on these. They are here for /help, for the menu, and so
+        // that a user command cannot take the name.
+        foreach (var name in UserLine.ExitCommands)
+        {
+            registry.AddBuiltin(new SlashCommand(name, "leave pinet", SlashCommandSource.Builtin, _ => "", IsAction: true));
+        }
+    }
+
+    internal static string SwitchModel(ActiveModel active, string model)
+    {
+        active.Switch(model);
+        // Whether the id exists shows only when it is used.
+        return $"model: {active.Model} (provider: {active.ProviderName}) from your next message";
+    }
+
+    // Brief keeps /help readable: a skill's description is written for a model and
+    // can be a whole paragraph.
+    private static string Brief(string description)
+    {
+        var line = string.Join(' ', description.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        return line.Length <= MaxDescription ? line : line[..MaxDescription] + "…";
+    }
+
+    // ListPresets is the text of /models: the catalog by provider, each with the
+    // name of the variable its API key is read from, never the value.
+    internal static string ListPresets(string filter)
+    {
+        var providers = filter.Length == 0
+            ? CliApp.ProviderNames
+            : [.. CliApp.ProviderNames.Where(name => name.Equals(filter, StringComparison.OrdinalIgnoreCase))];
+        if (providers.Length == 0)
+        {
+            return $"no provider \"{filter}\" (there are: {string.Join(", ", CliApp.ProviderNames)})";
+        }
+        var lines = new List<string> { "some models; /model <model-id> switches, other ids work too" };
+        foreach (var name in providers)
+        {
+            var key = name == "ollama" ? "local, no API key" : "API key: " + CredentialStore.EnvironmentVariablesFor(name)[0];
+            lines.Add($"{name} ({key})");
+            lines.AddRange(Presets.All.Where(p => p.Provider == name).Select(p => $"  {p.Id} — {p.DisplayName}"));
+        }
+        return string.Join('\n', lines);
+    }
+}

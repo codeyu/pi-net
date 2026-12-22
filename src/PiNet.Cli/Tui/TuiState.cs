@@ -47,11 +47,18 @@ internal enum CtrlCAction
 /// touched only on the UI thread; the queue is also drained by the agent loop's
 /// thread (GetSteeringMessages), so it is guarded by a lock.
 /// </summary>
-internal sealed class TuiState
+internal sealed class TuiState : IRunView
 {
+    private readonly RunReader _reader;
+
+    // Tool calls shown without a result yet.
+    private readonly List<(string Id, TranscriptEntry Entry)> _pending = [];
+
     private readonly List<TranscriptEntry> _transcript = [];
     private readonly List<string> _steering = [];
     private readonly Lock _steeringLock = new();
+
+    public TuiState() => _reader = new(this);
 
     /// <summary>The conversation so far, oldest first.</summary>
     public IReadOnlyList<TranscriptEntry> Transcript => _transcript;
@@ -69,6 +76,9 @@ internal sealed class TuiState
     /// <summary>Whether the next idle Ctrl+C quits.</summary>
     public bool CtrlCArmed { get; private set; }
 
+    /// <summary>Whether the user asked to leave with /exit.</summary>
+    public bool ExitRequested { get; private set; }
+
     /// <summary>
     /// Replay seeds the transcript from a resumed session's messages, in the
     /// shapes ApplyEvent produces for a live run. It does not touch RunId or
@@ -80,18 +90,11 @@ internal sealed class TuiState
         {
             switch (message)
             {
-                case UserMessage user when ContentText(user.Content) is { Length: > 0 } text:
+                case UserMessage user when RunReader.ContentText(user.Content) is { Length: > 0 } text:
                     _transcript.Add(new TranscriptEntry(EntryKind.User, text));
                     break;
-                case AssistantMessage assistant:
-                    if (AssistantText(assistant) is { Length: > 0 } reply)
-                    {
-                        _transcript.Add(new TranscriptEntry(EntryKind.Assistant, reply));
-                    }
-                    AddOutcome(assistant);
-                    break;
-                case ToolResultMessage result:
-                    AddResult(result);
+                default:
+                    _reader.Replay(message);
                     break;
             }
         }
@@ -119,15 +122,25 @@ internal sealed class TuiState
             return false;
         }
         _transcript.Add(new TranscriptEntry(EntryKind.User, prompt));
-        if (slash?.Resolve(prompt) is { } resolved)
+        var line = UserLine.Read(prompt, slash);
+        prompt = line.Text;
+        if (line.Kind != UserLineKind.Prompt)
         {
-            if ((resolved.Error ?? resolved.Status) is { } notice)
+            if (line.Kind == UserLineKind.Notice)
             {
-                AddNotice(notice);
-                prompt = "";
-                return false;
+                AddNotice(line.Text);
             }
-            prompt = resolved.Prompt;
+            else if (Running)
+            {
+                // Leaving now would lose the turn: it is saved when the run ends.
+                AddNotice("a run is in progress: press Ctrl+C to stop it, then /exit");
+            }
+            else
+            {
+                ExitRequested = true;
+            }
+            prompt = "";
+            return false;
         }
         if (Running)
         {
@@ -138,6 +151,8 @@ internal sealed class TuiState
             prompt = "";
             return false;
         }
+        _reader.Reset();
+        _pending.Clear();
         RunId++;
         Running = true;
         return true;
@@ -199,23 +214,7 @@ internal sealed class TuiState
         {
             return false;
         }
-        switch (ev)
-        {
-            case MessageUpdateEvent { Message: AssistantMessage assistant }:
-                UpsertStreamingAssistant(AssistantText(assistant));
-                break;
-            case TurnEndEvent turnEnd:
-                // Finalize the streaming text, then surface any terminal error
-                // and tool activity.
-                UpsertStreamingAssistant(AssistantText(turnEnd.Message));
-                FinalizeStreaming();
-                AddOutcome(turnEnd.Message);
-                foreach (var result in turnEnd.ToolResults)
-                {
-                    AddResult(result);
-                }
-                break;
-        }
+        _reader.Apply(ev);
         return true;
     }
 
@@ -229,7 +228,7 @@ internal sealed class TuiState
         {
             return false;
         }
-        FinalizeStreaming();
+        ReplyDone();
         Running = false;
         if (error is not null)
         {
@@ -238,53 +237,49 @@ internal sealed class TuiState
         return true;
     }
 
-    // AddOutcome adds what follows a finished reply's text: its error, if it
-    // failed, then its tool calls. Shared by live runs and Replay.
-    private void AddOutcome(AssistantMessage message)
+    // The entry of the reply being streamed. It is not always the last one: what
+    // the user types meanwhile, and the tools it starts, come after it.
+    void IRunView.Reply(string text)
     {
-        if (message.StopReason is StopReasons.Error or StopReasons.Aborted)
+        var index = _transcript.FindLastIndex(e => e.Streaming);
+        if (index >= 0)
         {
-            // Provider and transport failures ride turn_end as a terminal
-            // message rather than failing the stream (FR-13), so surface
-            // ErrorMessage here instead of silently returning to idle.
-            var reason = message.ErrorMessage is { Length: > 0 } error ? error : message.StopReason;
-            _transcript.Add(new TranscriptEntry(EntryKind.System, "error: " + reason));
-        }
-        foreach (var call in message.ToolCalls())
-        {
-            _transcript.Add(new TranscriptEntry(EntryKind.ToolCall, call.Name));
-        }
-    }
-
-    private void AddResult(ToolResultMessage result) =>
-        _transcript.Add(new TranscriptEntry(EntryKind.ToolResult, ContentText(result.Content)));
-
-    private void UpsertStreamingAssistant(string text)
-    {
-        if (text.Length == 0)
-        {
-            return;
-        }
-        if (_transcript is [.., { Streaming: true } last])
-        {
-            _transcript[^1] = last with { Text = text };
+            _transcript[index] = _transcript[index] with { Text = text };
             return;
         }
         _transcript.Add(new TranscriptEntry(EntryKind.Assistant, text, Streaming: true));
     }
 
-    // FinalizeStreaming clears the flag so the next turn starts a new entry
-    // rather than overwriting this one.
-    private void FinalizeStreaming()
+    void IRunView.ReplyDone() => ReplyDone();
+
+    // ReplyDone clears the flag so the next turn starts a new entry rather than
+    // overwriting this one.
+    private void ReplyDone()
     {
-        if (_transcript is [.., { Streaming: true } last])
+        if (_transcript.FindLastIndex(e => e.Streaming) is var index and >= 0)
         {
-            _transcript[^1] = last with { Streaming = false };
+            _transcript[index] = _transcript[index] with { Streaming = false };
         }
     }
 
-    private static string AssistantText(AssistantMessage message) => ContentText(message.Content);
+    void IRunView.ToolStarted(string id, string label)
+    {
+        var entry = new TranscriptEntry(EntryKind.ToolCall, label);
+        _transcript.Add(entry);
+        _pending.Add((id, entry));
+    }
 
-    private static string ContentText(IEnumerable<Content> content) =>
-        string.Concat(content.OfType<TextContent>().Select(t => t.Text));
+    // A result goes under its own call, also when several tools run side by side.
+    void IRunView.ToolEnded(string id, string name, string text, bool isError)
+    {
+        var at = _transcript.Count;
+        if (_pending.FindLastIndex(p => p.Id == id) is var pending and >= 0)
+        {
+            at = _transcript.FindIndex(e => ReferenceEquals(e, _pending[pending].Entry)) + 1;
+            _pending.RemoveAt(pending);
+        }
+        _transcript.Insert(at, new TranscriptEntry(EntryKind.ToolResult, text));
+    }
+
+    void IRunView.Notice(string text) => AddNotice(text);
 }

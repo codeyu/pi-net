@@ -18,6 +18,7 @@ internal sealed record CliOptions
     public string BaseUrl { get; init; } = "";
     public string OutputFormat { get; init; } = "text";
     public bool NoTools { get; init; }
+    public bool NoTui { get; init; }
     public bool ListSessions { get; init; }
     public string Resume { get; init; } = "";
     public bool Continue { get; init; }
@@ -34,7 +35,7 @@ internal static class CliApp
     internal const string Usage = $"""
         Usage: pinet [flags] [prompt]
 
-        Without a prompt, pinet starts the interactive TUI.
+        Without a prompt, pinet starts the interactive UI.
 
         Flags:
               --base-url string        OpenAI-compatible endpoint to use instead of the provider's own
@@ -43,6 +44,7 @@ internal static class CliApp
               --list-sessions          list stored interactive sessions and exit
               --model string           model id to run against (default "{Configuration.DefaultModel}")
               --no-tools               disable the built-in file/shell tools
+              --no-tui                 use the line-based REPL instead of the full-screen TUI
               --output-format string   output format: text | stream-json (default "text")
           -p, --print string           prompt to run in headless print mode
               --resume string          resume the interactive session with this id
@@ -55,7 +57,7 @@ internal static class CliApp
     internal static async Task<int> RunAsync(
         string[] args, TextWriter stdout, TextWriter stderr, string cwd, CredentialStore credentials,
         CancellationToken cancellationToken = default, Func<InteractiveSetup, int>? interactive = null, string? home = null,
-        string? skills = null)
+        string? skills = null, Func<InteractiveSetup, Task<int>>? repl = null)
     {
         if (!TryParse(args, out var options, out var usageError))
         {
@@ -94,8 +96,12 @@ internal static class CliApp
         {
             // No prompt + an interactive terminal → the TUI (US-022). Program
             // passes `interactive` only when stdout is a terminal; with a pipe or
-            // in CI there is nothing to run and nothing to interact with.
-            if (interactive is null)
+            // in CI there is nothing to run and nothing to interact with. The REPL
+            // needs no terminal, but only runs when asked for.
+            Func<InteractiveSetup, Task<int>>? frontEnd = options.NoTui ? repl
+                : interactive is null ? null
+                : setup => Task.FromResult(interactive(setup));
+            if (frontEnd is null)
             {
                 await stderr.WriteLineAsync("pinet: no prompt (use -p \"...\" or positional args)");
                 return ExitUsage;
@@ -133,9 +139,9 @@ internal static class CliApp
                 await stderr.WriteLineAsync("pinet: " + e.Message);
                 return ExitFailure;
             }
-            var (slash, notices) = Interactive.LoadSlashCommands(
+            var (slash, notices) = SessionCommands.Load(
                 Path.Combine(home, "commands"), skills ?? SkillsDirectory(Environment.GetEnvironmentVariable), active);
-            return interactive(new InteractiveSetup(active, tuiTools, credentials, session, slash, notices));
+            return await frontEnd(new InteractiveSetup(active, tuiTools, credentials, session, slash, notices));
         }
 
         HeadlessMode mode;
@@ -309,7 +315,7 @@ internal static class CliApp
                 options = options with { Help = true };
                 return true; // nothing after it matters
             }
-            if (name is "no-tools" or "list-sessions" or "continue")
+            if (name is "no-tools" or "no-tui" or "list-sessions" or "continue")
             {
                 if (ParseBool(value ?? "true") is not { } on)
                 {
@@ -319,6 +325,7 @@ internal static class CliApp
                 options = name switch
                 {
                     "no-tools" => options with { NoTools = on },
+                    "no-tui" => options with { NoTui = on },
                     "list-sessions" => options with { ListSessions = on },
                     _ => options with { Continue = on },
                 };

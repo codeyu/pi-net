@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Implementation Notes — pi-net 第 52 篇（路线图第 1 组）</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: #FAF9F6;
+      color: #1a1a1a;
+      padding: 2.5rem 2rem;
+      line-height: 1.7;
+    }
+    .container { max-width: 800px; margin: 0 auto; }
+    h1 { font-size: 1.375rem; font-weight: 700; margin-bottom: 0.25rem; }
+    .meta { color: #8B8680; font-size: 0.8125rem; margin-bottom: 2rem; }
+    h2 {
+      font-size: 1rem;
+      font-weight: 600;
+      margin-top: 2rem;
+      margin-bottom: 0.75rem;
+      padding-bottom: 0.375rem;
+      border-bottom: 1px solid #E8E4DE;
+      display: flex; align-items: center; gap: 0.5rem;
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+    .dot.design { background: #5B8A72; }
+    .dot.deviation { background: #D97757; }
+    .dot.tradeoff { background: #4A6FA5; }
+    .dot.question { background: #D4A843; }
+    .item {
+      background: #FFFFFF;
+      border: 1px solid #E8E4DE;
+      border-radius: 8px;
+      padding: 1rem 1.25rem;
+      margin-bottom: 0.75rem;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.03);
+    }
+    .item h3 { font-size: 0.875rem; font-weight: 600; margin-bottom: 0.375rem; }
+    .item p { font-size: 0.8125rem; color: #4A4540; margin-bottom: 0.375rem; }
+    .label {
+      display: inline-block; font-size: 0.6875rem; font-weight: 500;
+      padding: 0.125rem 0.5rem; border-radius: 4px; margin-right: 0.375rem;
+    }
+    .label-design { background: #F5F8F6; color: #5B8A72; border: 1px solid #5B8A72; }
+    .label-deviation { background: #FFF5F0; color: #D97757; border: 1px solid #D97757; }
+    .label-tradeoff { background: #F0F4F8; color: #4A6FA5; border: 1px solid #4A6FA5; }
+    .label-question { background: #FDF8F0; color: #D4A843; border: 1px solid #D4A843; }
+    .none { color: #B0AAA4; font-style: italic; font-size: 0.8125rem; }
+    code { background: #F0EEE9; padding: 0.05rem 0.3rem; border-radius: 3px; font-size: 0.78rem; }
+    .footer { text-align: center; margin-top: 2.5rem; color: #B0AAA4; font-size: 0.6875rem; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Implementation Notes</h1>
+    <p class="meta">pi-net 第 52 篇 &mdash; 路线图第 1 组：一个核心，两个界面 &mdash; 2026-12-22</p>
+    <p class="meta">对应 pigo 第 52～58、97、163、175、214、225、228、229、231、235、340 个提交；结构仿照 pigo 的决策记录（MIT, &copy; smallnest），内容是 C# 实现中的决策。</p>
+
+    <h2><span class="dot design"></span> Design Decisions</h2>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> 核心决定显示什么，界面决定怎么显示</h3>
+      <p><strong>Choice:</strong> <code>RunReader</code> 把事件翻译成 <code>IRunView</code> 的五个方法。pigo 的两个界面各自翻译，行为因此不同。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> 用测试保证核心不依赖界面</h3>
+      <p><strong>Choice:</strong> 核心和界面在同一个项目里，编译器不会阻止引用，所以检查源代码。拆成单独的项目也可以，目前还不值得。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> 显示出错时取消运行，但继续读事件</h3>
+      <p><strong>Choice:</strong> 流没有缓冲，停止读取会让循环永远等待，会话也会在仍被使用时保存。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Decision</span> 去掉控制字符</h3>
+      <p><strong>Choice:</strong> REPL 直接写终端，模型和文件里的转义序列会被执行。只保留换行和制表符。</p>
+    </div>
+
+    <h2><span class="dot deviation"></span> Deviations</h2>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 保留 TUI</h3>
+      <p><strong>Implemented:</strong> pigo 删除后又重写。pi-net 一直保留，<code>--no-tui</code> 使用 REPL。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> REPL 边收边显示原文</h3>
+      <p><strong>Implemented:</strong> pigo 缓存整个回复，再按 Markdown 显示，生成期间看不到内容。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 工具开始时就显示</h3>
+      <p><strong>Implemented:</strong> pigo 的 REPL 在一轮结束后才显示；它的 TUI 和 pi-net 一样。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 在提示符处按 Ctrl+C 会退出</h3>
+      <p><strong>Implemented:</strong> pigo 只换一行新的提示符。会话在每次运行后已经保存，按系统的默认方式退出即可。</p>
+    </div>
+
+    <h2><span class="dot tradeoff"></span> Tradeoffs</h2>
+    <div class="item">
+      <h3><span class="label label-tradeoff">Tradeoff</span> 不移植 pigo 的行编辑器</h3>
+      <p>使用控制台自带的编辑功能，少 700 多行代码；代价是 REPL 里没有命令补全。TUI 有。</p>
+    </div>
+
+    <h2><span class="dot question"></span> Open Questions</h2>
+    <div class="item">
+      <h3><span class="label label-question">Question</span> REPL 等待模型时没有提示</h3>
+      <p>慢的模型开始回复之前，屏幕上没有任何变化。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-question">Question</span> TUI 没有在真实窗口里操作过</h3>
+      <p>REPL 在真实的 Windows 控制台里验证过，TUI 只在内存终端里测试。</p>
+    </div>
+
+    <p class="footer">pi-net implementation notes</p>
+  </div>
+</body>
+</html>

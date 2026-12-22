@@ -53,7 +53,7 @@ dotnet tool uninstall --global PiNet.Cli
    pinet -p "读一下 README，总结这个项目是做什么的"
    ```
 
-## 两种运行方式
+## 运行方式
 
 ### 交互式 TUI
 
@@ -64,7 +64,7 @@ dotnet tool uninstall --global PiNet.Cli
 | 输入后按 Enter | 发送给 agent |
 | agent 运行中输入并按 Enter | 插话（steering）：在下一轮工具调用后交给模型 |
 | agent 运行中按 Ctrl+C | 打断当前任务 |
-| 空闲时连按两次 Ctrl+C | 退出 |
+| 空闲时连按两次 Ctrl+C，或输入 `/exit` | 退出 |
 | ↑ / ↓、PgUp / PgDn | 滚动查看历史；发送消息后回到最新内容 |
 | 粘贴 | 支持，多行会合并成一行，换行和制表符变成空格 |
 
@@ -120,6 +120,22 @@ description: 审查一个文件
 | `/model <模型>` | 从下一条消息开始换用另一个模型，对话保留 |
 | `/models` | 打开列表选择模型，Enter 切换，Esc 取消；`/models nvidia` 以文字列出一家的模型 |
 | `/help` | 列出所有命令和 skill |
+| `/exit`、`/quit` | 退出 |
+
+### 行式 REPL
+
+终端不支持全屏，或者想用终端自己的滚动和复制时，使用逐行输出的界面：
+
+```powershell
+pinet --no-tui
+```
+
+会话和斜杠命令与 TUI 相同，`--resume` 和 `--continue` 也可以一起使用。不同之处：
+
+- 回复边生成边显示，保持 Markdown 原文。
+- 运行中按 Ctrl+C 停止当前任务；在提示符处按 Ctrl+C 直接退出。
+- 没有插话：运行中输入的内容会成为下一条消息。
+- `/models` 以文字列出模型，用 `/model <模型>` 切换。
 
 ### 单次执行（headless）
 
@@ -144,6 +160,7 @@ pinet -p "跑一下测试" --output-format stream-json
 | `--model <id>` | `openrouter/free` | 模型 ID；`ollama/<模型>` 使用本地 Ollama，`nvidia/<作者>/<模型>` 使用 NVIDIA |
 | `--base-url <url>` | 见下表 | OpenAI 兼容接口的地址 |
 | `--output-format <fmt>` | `text` | `text` 或 `stream-json`（仅单次执行） |
+| `--no-tui` | 关 | 使用行式 REPL，而不是全屏界面 |
 | `--no-tools` | 关 | 不提供任何工具，只聊天 |
 | `--list-sessions` | — | 列出保存的会话，然后退出 |
 | `--resume <id>` | — | 在交互界面里恢复指定的会话 |

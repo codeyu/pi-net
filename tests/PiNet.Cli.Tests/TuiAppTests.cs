@@ -33,7 +33,7 @@ public class TuiAppTests
                 ? InteractiveSession.Resume(store, resumeId, "other", tools)
                 : InteractiveSession.Create(store, "faux", "faux", "system", tools);
             Active = new ActiveModel("faux", "faux", provider);
-            Interactive.AddSessionCommands(Slash, Active);
+            SessionCommands.Add(Slash, Active);
             var setup = new InteractiveSetup(Active, tools, new CredentialStore(getEnvironmentVariable: n => n == "OPENROUTER_API_KEY" ? FakeKey : null), session, Slash, ["a startup notice"]);
             SessionId = session.Header.Id;
             App = Interactive.NewApp(setup, Post);
@@ -97,6 +97,22 @@ public class TuiAppTests
         Assert.Contains("Hello from the agent", h.Term.Text);
         Assert.Contains("Enter to send", h.Term.Text);
         Assert.False(h.App.State.Running);
+    }
+
+    [Fact]
+    public async Task ExitLeavesUnlessARunIsInProgress()
+    {
+        using var h = new Harness(new FauxProvider(TextTurn("hello")));
+
+        h.Term.Press("hi\n");
+        h.Term.Press("/exit\n");
+        Assert.Contains("a run is in progress", h.Term.Text);
+        Assert.False(h.App.State.ExitRequested);
+        await h.Settle();
+        Assert.DoesNotContain(h.App.State.Transcript, e => e.Text.Contains("steer", StringComparison.Ordinal));
+
+        h.Term.Press("/exit\n");
+        Assert.True(h.App.State.ExitRequested);
     }
 
     [Fact]
@@ -218,12 +234,12 @@ public class TuiAppTests
         Assert.Contains("ollama/llama3.3 — Llama 3.3", h.Term.Text);
         Assert.False(h.App.State.Running);
 
-        var all = Interactive.ListPresets("");
+        var all = SessionCommands.ListPresets("");
         Assert.All(Presets.All, p => Assert.Contains($"  {p.Id} — {p.DisplayName}", all));
-        var nvidia = Interactive.ListPresets("NVIDIA");
+        var nvidia = SessionCommands.ListPresets("NVIDIA");
         Assert.Contains("nvidia (API key: NVIDIA_API_KEY)", nvidia);
         Assert.DoesNotContain("openrouter", nvidia);
-        Assert.Equal("no provider \"bogus\" (there are: openrouter, nvidia, ollama)", Interactive.ListPresets("bogus"));
+        Assert.Equal("no provider \"bogus\" (there are: openrouter, nvidia, ollama)", SessionCommands.ListPresets("bogus"));
     }
 
     [Fact]

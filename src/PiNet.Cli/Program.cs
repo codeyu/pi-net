@@ -4,6 +4,7 @@
 //	pinet -p "read README and summarize"          # print mode: final text
 //	pinet -p "..." --output-format stream-json     # line-delimited JSON events
 //	pinet                                          # interactive TUI (stdout is a terminal)
+//	pinet --no-tui                                 # line-based REPL instead
 //	pinet --continue                               # resume the most recent interactive session
 //	pinet --resume <id>                            # resume a session shown by --list-sessions
 //
@@ -22,4 +23,4 @@ Console.OutputEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false
 // No prompt + a terminal on stdout starts the interactive TUI (US-022).
 return await CliApp.RunAsync(
     args, Console.Out, Console.Error, Directory.GetCurrentDirectory(), new CredentialStore(),
-    interactive: Console.IsOutputRedirected ? null : Interactive.Run);
+    interactive: Console.IsOutputRedirected ? null : Interactive.Run, repl: Interactive.RunRepl);

@@ -60,6 +60,18 @@ public class LayeringTests
     }
 
     [Fact]
+    public void TheConversationDoesNotKnowItsFrontEnds()
+    {
+        // One project holds these, so no reference stops a shared file from using
+        // the TUI. What it did would then be missing from the REPL.
+        var code = string.Concat(new[] { "Conversation.cs", "RunReader.cs", "Repl.cs" }
+            .SelectMany(f => File.ReadLines(Path.Combine(Root, "src", "PiNet.Cli", f)))
+            .Where(line => !line.TrimStart().StartsWith("//", StringComparison.Ordinal)));
+
+        Assert.All(new[] { "Tuinet", "PiNet.Cli.Tui", "TuiApp", "TuiState", "Console." }, name => Assert.DoesNotContain(name, code));
+    }
+
+    [Fact]
     public void EveryProjectHasTestsAndIsInTheSolution()
     {
         // `dotnet test` runs what the solution lists: a test project left out

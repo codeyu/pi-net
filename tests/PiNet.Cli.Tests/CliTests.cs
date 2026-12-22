@@ -285,7 +285,7 @@ public sealed class CliTests : IDisposable
         var (code, stdout, stderr) = await Run(args);
 
         Assert.Equal((CliApp.ExitOk, ""), (code, stderr));
-        foreach (var flag in new[] { "print", "model", "base-url", "output-format", "no-tools", "list-sessions", "resume", "continue", "help" })
+        foreach (var flag in new[] { "print", "model", "base-url", "output-format", "no-tools", "no-tui", "list-sessions", "resume", "continue", "help" })
         {
             Assert.Contains($"--{flag} ", stdout);
         }
@@ -328,6 +328,20 @@ public sealed class CliTests : IDisposable
         Assert.Equal(("ollama/llama3", "ollama"), (seen.Active.Model, seen.Active.ProviderName)); // same model id the headless path uses
         Assert.Equal(6, seen.Tools.Count);
         Assert.Contains("- Working directory: " + cwd, seen.Session.Context.SystemPrompt);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task NoTuiStartsTheReplWithOrWithoutATerminal(bool terminal)
+    {
+        InteractiveSetup? seen = null;
+
+        var code = await CliApp.RunAsync(["--no-tui", "--model", "ollama/llama3"], new StringWriter(), new StringWriter(), Path.GetTempPath(), NoKeys(),
+            interactive: terminal ? _ => 1 : null, home: _home, skills: Skills, repl: setup => { seen = setup; return Task.FromResult(7); });
+
+        Assert.Equal(7, code);
+        Assert.Equal("ollama/llama3", seen?.Active.Model);
     }
 
     [Fact]
@@ -453,7 +467,7 @@ public sealed class CliTests : IDisposable
         var (_, _, _, setup) = await RunTui("--no-tools", "--model", "ollama/llama3", "--base-url", url);
         var received = ReceiveOne(server);
 
-        var run = Interactive.NewRunFn(setup!)("hi", () => []);
+        var run = Conversation.NewRunFn(setup!)("hi", () => []);
         await foreach (var _ in run.Stream.Events(CancellationToken.None))
         {
             // The run waits for its events to be read.

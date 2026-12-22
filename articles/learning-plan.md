@@ -166,6 +166,8 @@ pigo 有不少提交只改文档（如 112～135 写电子书，314～329 建网
 | 返回 `[]T` 和 `errors.Join(errs...)` | `record LoadedFiles<T>(Items, Errors)`，不抛出异常 | 第 50 篇 |
 | `UnmarshalYAML(node)` | YamlDotNet 的 `IYamlTypeConverter` | 第 50 篇 |
 | `slashMenu` 和 `picker` 两个结构体 | 一个泛型 `SelectList<T>` | 第 51 篇 |
+| `StreamHandler{OnText, OnTurnEnd}` 回调结构体 | 接口 `IRunView`，两个界面各自实现 | 第 52 篇 |
+| `signal.Notify(ch, os.Interrupt)` | `Console.CancelKeyPress`，`e.Cancel` 决定是否拦下 | 第 52 篇 |
 | `glamour`（内部用 `goldmark`） | `Markdig` 解析，`MarkdownView` 显示 | 第 44 篇 |
 | `spinner.Tick` 消息循环 | `IApp.NextDueMs` 加 `Spinner.Frame(…, nowMs, …)` | 第 43 篇 |
 | `bool` 加位置两个字段 | 可空元组 `(int, int)?`，`null` 表示跟随 | 第 42 篇 |
@@ -253,6 +255,7 @@ pigo 有不少提交只改文档（如 112～135 写电子书，314～329 建网
 | 49.2 | .NET 专属：要等太久，就直接说 | [0049-2](0049-2-long-waits.md) | [ ] | [ ] | [ ] | [ ] |
 | 50 | `4e41e3f` 一个坏文件，不该影响其他文件 | [0050](0050-tolerant-skills.md) | [ ] | [ ] | [ ] | [ ] |
 | 51 | `4b9af6c` 命令菜单和模型选择器 | [0051](0051-menu-and-picker.md) | [ ] | [ ] | [ ] | [ ] |
+| 52 | 第 1 组：一个核心，两个界面 | [0052](0052-one-core-two-front-ends.md) | [ ] | [ ] | [ ] | [ ] |
 
 ### 薄弱点清单
 
