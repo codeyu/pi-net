@@ -63,7 +63,12 @@ internal sealed class TuiApp(
         switch (ev.Kind)
         {
             case EventKind.Message when ev.Message is AgentEventMessage message:
+                var asked = State.Question;
                 State.ApplyEvent(message.RunId, message.Event);
+                if (State.Question is not null && State.Question != asked)
+                {
+                    _scroll.Follow(); // to what the user is asked to allow
+                }
                 return true;
             case EventKind.Message when ev.Message is RunDoneMessage done:
                 if (State.FinishRun(done.RunId, done.Error))
@@ -97,7 +102,14 @@ internal sealed class TuiApp(
             HandlePickerKey(_picker, key);
             return true;
         }
-        if (_menu is not null && HandleMenuKey(_menu, key))
+        if (State.Question is { } question)
+        {
+            if (HandleQuestionKey(question, key))
+            {
+                return true;
+            }
+        }
+        else if (_menu is not null && HandleMenuKey(_menu, key))
         {
             return true;
         }
@@ -160,6 +172,29 @@ internal sealed class TuiApp(
         _input.Handle(key);
         RefreshMenu(before);
         return true;
+    }
+
+    // HandleQuestionKey takes only the keys that choose. Letters go on to the input
+    // line: the user may be in the middle of a word when the question comes, and
+    // must not agree to anything by finishing it.
+    private bool HandleQuestionKey(ToolQuestion question, KeyEvent key)
+    {
+        if (ListMove(key) is var move and not 0)
+        {
+            question.Choices.Move(move);
+            return true;
+        }
+        if (key.Is(KeyCode.Enter, Modifiers.None))
+        {
+            State.AnswerQuestion(question.Choices.Current.Value);
+            return true;
+        }
+        if (key.Is(KeyCode.Escape, Modifiers.None))
+        {
+            State.AnswerQuestion(ToolApproval.No);
+            return true;
+        }
+        return false;
     }
 
     // HandleMenuKey takes the keys that choose from the menu; others go on to the
@@ -287,7 +322,8 @@ internal sealed class TuiApp(
             return;
         }
         // The menu takes its rows from the transcript, so it covers nothing.
-        var menuRows = _menu is null ? 0 : Math.Min(Math.Min(_menu.Items.Count, MaxMenuRows), area.Height - 2);
+        var question = State.Question;
+        var menuRows = Math.Min(Math.Min(question?.Choices.Items.Count ?? _menu?.Items.Count ?? 0, MaxMenuRows), area.Height - 2);
         var transcriptArea = new Rect(area.X, area.Y, area.Width, area.Height - 2 - menuRows);
         var hintRow = area.Y + area.Height - 2;
         var inputRow = area.Y + area.Height - 1;
@@ -303,12 +339,18 @@ internal sealed class TuiApp(
             }
         }
 
-        if (_menu is not null)
+        var menuArea = new Rect(area.X, hintRow - menuRows, area.Width, menuRows);
+        if (question is not null)
         {
-            RenderList(frame, new Rect(area.X, hintRow - menuRows, area.Width, menuRows), _menu,
+            RenderList(frame, menuArea, question.Choices, c => c.Label, _theme.System);
+        }
+        else if (_menu is not null)
+        {
+            RenderList(frame, menuArea, _menu,
                 c => $"/{c.Name}" + (c.Description.Length > 0 ? " — " + c.Description : ""), _theme.System);
         }
-        var hint = _menu is null ? (_scroll.Following ? "" : ScrolledHint) + Hint(State, nowMs)
+        var hint = question is not null ? $"allow {question.Tool}? · ↑↓ to choose · Enter to answer · Esc for no"
+            : _menu is null ? (_scroll.Following ? "" : ScrolledHint) + Hint(State, nowMs)
             : $"{_menu.Index + 1}/{_menu.Items.Count} · ↑↓ to choose · Tab to complete · Esc to close";
         frame.SetString(area.X, hintRow, hint, _theme.Accent, area.Width, default);
         frame.SetString(area.X, inputRow, "> ", _theme.User, area.Width, default);

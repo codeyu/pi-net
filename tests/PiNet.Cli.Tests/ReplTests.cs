@@ -19,16 +19,17 @@ public sealed class ReplTests : IDisposable
         }
     }
 
-    private Repl NewRepl(IProvider provider, TextReader input, string resume = "", Action<ConsoleColor?>? color = null, params IAgentTool[] tools)
+    private Repl NewRepl(IProvider provider, TextReader input, string resume = "", Action<ConsoleColor?>? color = null, bool approved = true, params IAgentTool[] tools)
     {
         var session = resume.Length > 0
             ? InteractiveSession.Resume(_store, resume, "system", tools)
             : InteractiveSession.Create(_store, "faux", "faux", "system", tools);
         var active = new ActiveModel("faux", "faux", provider);
         var slash = new SlashRegistry();
-        SessionCommands.Add(slash, active);
+        var approvals = new Approvals(new TrustStore(Path.Combine(_store.Directory, "trust.json")), _store.Directory, approved);
+        SessionCommands.Add(slash, active, approvals);
         slash.AddUser(new SlashCommand("twice", "", SlashCommandSource.User, args => $"{args} {args}"));
-        var setup = new InteractiveSetup(active, tools, new CredentialStore(getEnvironmentVariable: _ => null), session, slash, ["a startup notice"]);
+        var setup = new InteractiveSetup(active, tools, new CredentialStore(getEnvironmentVariable: _ => null), session, slash, approvals, ["a startup notice"]);
         return new Repl(setup, Conversation.NewRunFn(setup), input, _out, color);
     }
 
@@ -149,6 +150,100 @@ public sealed class ReplTests : IDisposable
         Assert.False(repl.Interrupt());
     }
 
+    [Theory]
+    [InlineData("y\ny\n", 2, "yes to each")]
+    [InlineData("a\n", 2, "asked once")]
+    [InlineData("\nno\n", 0, "no is the default")]
+    [InlineData("what?\nYES\nn\n", 1, "asks until it gets an answer")]
+    [InlineData("", 0, "the end of the input is a no")]
+    public async Task ItAsksBeforeAToolActs(string answers, int expected, string why)
+    {
+        var runs = 0;
+        var act = new ExecTool("act", _ => { runs++; return Task.FromResult(new AgentToolResult([])); });
+        var provider = new FauxProvider(ToolCallTurn("1", "act", "{\"x\":\"y\"}"), ToolCallTurn("2", "act", "{}"), TextTurn("finished"));
+
+        await NewRepl(provider, new StringReader("go\n" + answers), approved: false, tools: act).RunAsync().WaitAsync(TimeSpan.FromSeconds(20));
+
+        Assert.True(expected == runs, why);
+        Assert.Contains("allow act?\n{\"x\":\"y\"}\n[y]es", _out.ToString());
+        Assert.Contains("finished\n", _out.ToString());
+    }
+
+    // Typist hands out lines as they are typed. Like a console, a read waits and
+    // cannot be cancelled.
+    private sealed class Typist : TextReader
+    {
+        private readonly System.Collections.Concurrent.BlockingCollection<string> _lines = [];
+
+        public void Type(string line) => _lines.Add(line);
+
+        public override string? ReadLine() => _lines.Take();
+    }
+
+    [Fact]
+    public async Task CtrlCAtAQuestionIsANoAndTheNextLineIsAPrompt()
+    {
+        var runs = 0;
+        var act = new ExecTool("act", _ => { runs++; return Task.FromResult(new AgentToolResult([])); });
+        var provider = new FauxProvider(ToolCallTurn("1", "act", "{}"), TextTurn("answer"));
+        var typist = new Typist();
+        var asked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var repl = NewRepl(provider, typist, approved: false, color: c => { if (c == ConsoleColor.Yellow) { asked.TrySetResult(); } }, tools: act);
+
+        var running = Task.Run(repl.RunAsync);
+        typist.Type("go");
+        await asked.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.True(repl.Interrupt());
+        typist.Type("yes"); // for the prompt, not for the question
+        typist.Type("/exit");
+
+        Assert.Equal(0, await running.WaitAsync(TimeSpan.FromSeconds(20)));
+        Assert.Equal(0, runs);
+        Assert.Equal("yes", RunReader.ContentText(Assert.IsType<UserMessage>(provider.RequestAt(1).Context.Messages[^1]).Content));
+        Assert.Contains("^C interrupted\n", _out.ToString());
+    }
+
+    // CtrlCWithEnter presses Ctrl+C at the question and lets the typed "yes" arrive
+    // right behind it, while the REPL is still waiting for the line.
+    private sealed class CtrlCWithEnter : TextReader
+    {
+        private int _lines;
+
+        public Repl? Repl { get; set; }
+
+        public override string? ReadLine()
+        {
+            switch (_lines++)
+            {
+                case 0:
+                    return "go";
+                case 1:
+                    Repl!.Interrupt();
+                    return "yes";
+                default:
+                    return null;
+            }
+        }
+    }
+
+    [Fact]
+    public async Task ALineThatComesWithCtrlCIsNotLost()
+    {
+        for (var i = 0; i < 20; i++) // which one is seen first varies
+        {
+            var runs = 0;
+            var act = new ExecTool("act", _ => { runs++; return Task.FromResult(new AgentToolResult([])); });
+            var keys = new CtrlCWithEnter();
+            var provider = new FauxProvider(ToolCallTurn("1", "act", "{}"), TextTurn("answer"));
+            keys.Repl = NewRepl(provider, keys, approved: false, tools: act);
+
+            await keys.Repl.RunAsync().WaitAsync(TimeSpan.FromSeconds(20));
+
+            Assert.Equal(0, runs);
+            Assert.Equal("yes", RunReader.ContentText(Assert.IsType<UserMessage>(provider.RequestAt(1).Context.Messages[^1]).Content));
+        }
+    }
+
     [Fact]
     public async Task ColorsAreAlwaysReset()
     {
@@ -172,7 +267,7 @@ public sealed class ReplTests : IDisposable
     {
         var active = new ActiveModel("faux", "faux", new FauxProvider());
         var setup = new InteractiveSetup(active, [], new CredentialStore(getEnvironmentVariable: _ => null),
-            InteractiveSession.Create(_store, "faux", "faux", "s", []), new SlashRegistry(), []);
+            InteractiveSession.Create(_store, "faux", "faux", "s", []), new SlashRegistry(), new Approvals(new TrustStore("none"), "."), []);
 
         Assert.Equal(CliApp.ExitFailure, await new Repl(setup, Conversation.NewRunFn(setup), new StringReader("hi\n"), new ClosedWriter()).RunAsync());
     }

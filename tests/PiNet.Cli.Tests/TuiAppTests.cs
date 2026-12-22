@@ -22,19 +22,20 @@ public class TuiAppTests
         private readonly ConcurrentQueue<object> _posted = new();
 
         public Harness(IProvider provider, params IAgentTool[] tools)
-            : this(provider, new SessionStore(Path.Combine(Path.GetTempPath(), "pinet-tui-" + Guid.NewGuid().ToString("N"))), "", tools)
+            : this(provider, new SessionStore(Path.Combine(Path.GetTempPath(), "pinet-tui-" + Guid.NewGuid().ToString("N"))), "", true, tools)
         {
         }
 
-        public Harness(IProvider provider, SessionStore store, string resumeId, params IAgentTool[] tools)
+        public Harness(IProvider provider, SessionStore store, string resumeId, bool approved, params IAgentTool[] tools)
         {
             Store = store;
             var session = resumeId.Length > 0
                 ? InteractiveSession.Resume(store, resumeId, "other", tools)
                 : InteractiveSession.Create(store, "faux", "faux", "system", tools);
             Active = new ActiveModel("faux", "faux", provider);
-            SessionCommands.Add(Slash, Active);
-            var setup = new InteractiveSetup(Active, tools, new CredentialStore(getEnvironmentVariable: n => n == "OPENROUTER_API_KEY" ? FakeKey : null), session, Slash, ["a startup notice"]);
+            Approvals = new Approvals(new TrustStore(Path.Combine(store.Directory, "trust.json")), store.Directory, approved);
+            SessionCommands.Add(Slash, Active, Approvals);
+            var setup = new InteractiveSetup(Active, tools, new CredentialStore(getEnvironmentVariable: n => n == "OPENROUTER_API_KEY" ? FakeKey : null), session, Slash, Approvals, ["a startup notice"]);
             SessionId = session.Header.Id;
             App = Interactive.NewApp(setup, Post);
             Term = new TestTerminal(App, 60, 12, new TerminalOptions());
@@ -45,6 +46,8 @@ public class TuiAppTests
         public string SessionId { get; }
 
         public SlashRegistry Slash { get; } = new();
+
+        public Approvals Approvals { get; }
 
         public ActiveModel Active { get; }
 
@@ -72,6 +75,20 @@ public class TuiAppTests
             {
                 Term.Post(message);
             }
+        }
+
+        // Question replays what is posted until the run waits for an answer.
+        public async Task Question()
+        {
+            for (var i = 0; i < 200 && App.State.Question is null; i++)
+            {
+                while (_posted.TryDequeue(out var message))
+                {
+                    Term.Post(message);
+                }
+                await Task.Delay(10);
+            }
+            Assert.NotNull(App.State.Question);
         }
 
         public void Dispose()
@@ -113,6 +130,90 @@ public class TuiAppTests
 
         h.Term.Press("/exit\n");
         Assert.True(h.App.State.ExitRequested);
+    }
+
+    // Asking types a prompt to an agent that then wants to run the tool "act" twice.
+    private static (Harness Harness, Func<int> Runs) Asking()
+    {
+        var runs = 0;
+        var tool = new ExecTool("act", _ => { runs++; return Task.FromResult(new AgentToolResult([new TextContent("acted")])); });
+        var provider = new FauxProvider(ToolCallTurn("c1", "act", "{\"x\":\"y\"}"), ToolCallTurn("c2", "act", "{}"), TextTurn("finished"));
+        var h = new Harness(provider, new SessionStore(Path.Combine(Path.GetTempPath(), "pinet-tui-" + Guid.NewGuid().ToString("N"))), "", false, tool);
+        h.Term.Press("go\n");
+        return (h, () => runs);
+    }
+
+    [Fact]
+    public async Task AToolWaitsForTheAnswerAndOnceIsOnce()
+    {
+        var (h, runs) = Asking();
+        using var _ = h;
+
+        await h.Question();
+        Assert.Contains("· allow act?", h.Term.Text);
+        Assert.Contains("  {\"x\":\"y\"}", h.Term.Text);
+        Assert.Contains("▸ No", h.Term.Text);
+        Assert.Equal(0, runs());
+
+        h.Term.Key(KeyCode.Down, Modifiers.None);
+        h.Term.Press("\n"); // yes, this once
+        await h.Question(); // the second call asks again
+        Assert.Equal(1, runs());
+        h.Term.Key(KeyCode.Escape, Modifiers.None);
+        await h.Settle();
+
+        Assert.Equal(1, runs());
+        Assert.Contains("the user did not allow", h.Term.Text);
+        Assert.Contains("finished", h.Term.Text);
+        Assert.False(h.Approvals.IsTrusted);
+    }
+
+    [Fact]
+    public async Task ASessionAnswerIsNotAskedAgain()
+    {
+        var (h, runs) = Asking();
+        using var _ = h;
+
+        await h.Question();
+        h.Term.Key(KeyCode.Down, Modifiers.None);
+        h.Term.Key(KeyCode.Down, Modifiers.None);
+        h.Term.Press("\n");
+        await h.Settle();
+
+        Assert.Equal(2, runs());
+        Assert.True(h.Approvals.IsTrusted);
+    }
+
+    [Fact]
+    public async Task FinishingALineThatWasBeingTypedAgreesToNothing()
+    {
+        var (h, runs) = Asking();
+        using var _ = h;
+        await h.Question();
+
+        h.Term.Press("yay\n");
+        await h.Question();
+        h.Term.Press("\n");
+        await h.Settle();
+
+        Assert.Equal(0, runs());
+        Assert.Contains("> yay", h.Term.Text); // still there to be sent
+    }
+
+    [Fact]
+    public async Task CtrlCEndsARunThatIsWaitingForAnAnswer()
+    {
+        var (h, runs) = Asking();
+        using var _ = h;
+        await h.Question();
+
+        h.Term.Press('c', Modifiers.Ctrl);
+        await h.Settle();
+
+        Assert.Equal(0, runs());
+        Assert.Null(h.App.State.Question);
+        Assert.False(h.App.State.Running);
+        Assert.DoesNotContain("allow act? ·", h.Term.Text);
     }
 
     [Fact]
@@ -220,7 +321,7 @@ public class TuiAppTests
         h.Term.Press("/help\n");
 
         Assert.Contains($"\n/long — two {new string('x', 76)}…\n", h.Slash.Resolve("/help").Status + "\n");
-        Assert.Contains("  /help — list the commands", h.Term.Text);
+        Assert.Contains("\n/help — list the commands", h.Slash.Resolve("/help").Status);
         Assert.Contains("  /model — show the model, or switch: /model <model-id>", h.Term.Text);
         Assert.Contains("  /review — check a file", h.Term.Text);
     }
@@ -412,7 +513,7 @@ public class TuiAppTests
         Assert.Single(Assert.IsType<AssistantMessage>(saved[1]).ToolCalls());
 
         // The same holds after resuming from that file.
-        using var resumed = new Harness(next, h.Store, h.SessionId);
+        using var resumed = new Harness(next, h.Store, h.SessionId, true);
         resumed.Term.Press("hello again\n");
         await resumed.Settle();
         Assert.Equal(["write a file", "never mind", "fine", "hello again"], Texts(next.RequestAt(1).Context.Messages));
@@ -474,7 +575,7 @@ public class TuiAppTests
         var id = Assert.Single(first.Store.List()).Id;
 
         var provider = new FauxProvider(TextTurn("still 42"));
-        using var second = new Harness(provider, first.Store, id);
+        using var second = new Harness(provider, first.Store, id, true);
         Assert.Contains("you> question", second.Term.Text);
         Assert.Contains("the answer is 42", second.Term.Text);
         Assert.False(second.App.State.Running);

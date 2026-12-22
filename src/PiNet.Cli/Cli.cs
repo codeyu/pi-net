@@ -19,6 +19,10 @@ internal sealed record CliOptions
     public string OutputFormat { get; init; } = "text";
     public bool NoTools { get; init; }
     public bool NoTui { get; init; }
+    public bool NoSkills { get; init; }
+    public bool Approve { get; init; }
+    public IReadOnlyList<string>? AllowedTools { get; init; }
+    public IReadOnlyList<string>? DisallowedTools { get; init; }
     public bool ListSessions { get; init; }
     public string Resume { get; init; } = "";
     public bool Continue { get; init; }
@@ -38,11 +42,15 @@ internal static class CliApp
         Without a prompt, pinet starts the interactive UI.
 
         Flags:
+              --allowed-tools list     only these tools, separated by commas; can be repeated
+          -a, --approve                run tools without asking, for this session (a prompt with -p never asks)
               --base-url string        OpenAI-compatible endpoint to use instead of the provider's own
               --continue               resume the most recent interactive session
           -h, --help                   show this help and exit
+              --disallowed-tools list  all tools but these; wins over --allowed-tools
               --list-sessions          list stored interactive sessions and exit
               --model string           model id to run against (default "{Configuration.DefaultModel}")
+              --no-skills              do not load skills
               --no-tools               disable the built-in file/shell tools
               --no-tui                 use the line-based REPL instead of the full-screen TUI
               --output-format string   output format: text | stream-json (default "text")
@@ -92,6 +100,25 @@ internal static class CliApp
             await stderr.WriteLineAsync("pinet: --resume and --continue open the interactive UI and cannot be combined with a prompt");
             return ExitUsage;
         }
+        IReadOnlyList<IAgentTool> tools;
+        var (provider, providerName, wireId) = ResolveProvider(options.Model, options.BaseUrl);
+        try
+        {
+            if (options.NoTools && (options.AllowedTools ?? options.DisallowedTools) is not null)
+            {
+                throw new ArgumentException("--no-tools leaves nothing for --allowed-tools and --disallowed-tools to choose from");
+            }
+            // /model can change the provider later, so an interactive session keeps the
+            // keys of all of them from commands, not only the one in use now.
+            tools = ToolPolicy.Apply(
+                BuiltinTools(cwd, options.NoTools, options.Prompt.Length == 0 ? ProviderNames : [providerName]),
+                options.AllowedTools, options.DisallowedTools);
+        }
+        catch (ArgumentException e)
+        {
+            await stderr.WriteLineAsync("pinet: " + e.Message);
+            return ExitUsage;
+        }
         if (options.Prompt.Length == 0)
         {
             // No prompt + an interactive terminal → the TUI (US-022). Program
@@ -117,9 +144,7 @@ internal static class CliApp
                 return ExitFailure;
             }
             var active = new ActiveModel(options.Model, options.BaseUrl);
-            // /model can change the provider later, so the keys of all of them are
-            // kept from commands, not only the one in use now.
-            var tuiTools = BuiltinTools(cwd, options.NoTools, ProviderNames);
+            var approvals = new Approvals(new TrustStore(Path.Combine(home, "trust.json")), cwd, options.Approve);
             InteractiveSession session;
             try
             {
@@ -131,8 +156,8 @@ internal static class CliApp
                     resumeId = store.List() is [var latest, ..] ? latest.Id : throw new SessionException("no sessions to continue");
                 }
                 session = resumeId.Length > 0
-                    ? InteractiveSession.Resume(store, resumeId, interactivePrompt, tuiTools)
-                    : InteractiveSession.Create(store, options.Model, active.ProviderName, interactivePrompt, tuiTools);
+                    ? InteractiveSession.Resume(store, resumeId, interactivePrompt, tools)
+                    : InteractiveSession.Create(store, options.Model, active.ProviderName, interactivePrompt, tools);
             }
             catch (SessionException e)
             {
@@ -140,8 +165,12 @@ internal static class CliApp
                 return ExitFailure;
             }
             var (slash, notices) = SessionCommands.Load(
-                Path.Combine(home, "commands"), skills ?? SkillsDirectory(Environment.GetEnvironmentVariable), active);
-            return await frontEnd(new InteractiveSetup(active, tuiTools, credentials, session, slash, notices));
+                Path.Combine(home, "commands"), options.NoSkills ? null : skills ?? SkillsDirectory(Environment.GetEnvironmentVariable), active, approvals);
+            if (tools.Count > 0 && approvals.StartNotice is { } asks)
+            {
+                notices = [asks, .. notices];
+            }
+            return await frontEnd(new InteractiveSetup(active, tools, credentials, session, slash, approvals, notices));
         }
 
         HeadlessMode mode;
@@ -169,8 +198,6 @@ internal static class CliApp
             return ExitFailure;
         }
 
-        var (provider, providerName, wireId) = ResolveProvider(options.Model, options.BaseUrl);
-        var tools = BuiltinTools(cwd, options.NoTools, providerName);
         var agentContext = new AgentContext
         {
             SystemPrompt = systemPrompt,
@@ -268,6 +295,19 @@ internal static class CliApp
                 positional.AddRange(args[(i + 1)..]);
                 break;
             }
+            if (arg == "-approve" || arg.StartsWith("-approve=", StringComparison.Ordinal))
+            {
+                // By the rules this is -a and -p with the prompt "prove".
+                error = "-approve is not a flag: write --approve or -a";
+                return false;
+            }
+            if (arg.Length > 2 && arg[..2] == "-a" && arg[2] != '=')
+            {
+                // Short flags can be joined: "-ap hi" is "-a -p hi".
+                options = options with { Approve = true };
+                args = [.. args[..i], "-" + arg[2..], .. args[(i + 1)..]];
+                arg = args[i];
+            }
             if (arg.Length < 2 || arg[0] != '-')
             {
                 positional.Add(arg);
@@ -297,9 +337,9 @@ internal static class CliApp
                 error = "-print is not a flag: write --print or -p";
                 return false;
             }
-            else if (arg[1] is 'p' or 'h')
+            else if (arg[1] is 'p' or 'h' or 'a')
             {
-                name = arg[1] == 'p' ? "print" : "help";
+                name = arg[1] switch { 'p' => "print", 'h' => "help", _ => "approve" };
                 // "-p=x" is x, but "-p=" is the value "=", as in pflag.
                 value = arg.Length == 2 ? null : arg.Length > 3 && arg[2] == '=' ? arg[3..] : arg[2..];
                 label = $"'{arg[1]}' in {arg}";
@@ -315,7 +355,7 @@ internal static class CliApp
                 options = options with { Help = true };
                 return true; // nothing after it matters
             }
-            if (name is "no-tools" or "no-tui" or "list-sessions" or "continue")
+            if (name is "no-tools" or "no-tui" or "no-skills" or "approve" or "list-sessions" or "continue")
             {
                 if (ParseBool(value ?? "true") is not { } on)
                 {
@@ -325,13 +365,15 @@ internal static class CliApp
                 options = name switch
                 {
                     "no-tools" => options with { NoTools = on },
+                    "no-skills" => options with { NoSkills = on },
+                    "approve" => options with { Approve = on },
                     "no-tui" => options with { NoTui = on },
                     "list-sessions" => options with { ListSessions = on },
                     _ => options with { Continue = on },
                 };
                 continue;
             }
-            if (name is not ("print" or "model" or "base-url" or "output-format" or "resume"))
+            if (name is not ("print" or "model" or "base-url" or "output-format" or "resume" or "allowed-tools" or "disallowed-tools"))
             {
                 error = "unknown flag: " + label;
                 return false;
@@ -351,6 +393,8 @@ internal static class CliApp
                 "model" => options with { Model = value },
                 "base-url" => options with { BaseUrl = value },
                 "resume" => options with { Resume = value },
+                "allowed-tools" => options with { AllowedTools = [.. options.AllowedTools ?? [], value] },
+                "disallowed-tools" => options with { DisallowedTools = [.. options.DisallowedTools ?? [], value] },
                 _ => options with { OutputFormat = value },
             };
         }
@@ -411,9 +455,10 @@ internal static class CliApp
     /// NewBatch is the tool setup both modes share: the registry, and a gate that
     /// scrubs secrets from every result, so that a key a tool comes across is
     /// neither sent to the model nor saved in the session (33.1; pigo has the
-    /// gate but never connects it). There is no permission policy yet.
+    /// gate but never connects it). approve, when given, has the last word on
+    /// whether a call may run; without it, as in headless mode, nobody is asked.
     /// </summary>
-    internal static BatchConfig NewBatch(IReadOnlyList<IAgentTool> tools, CredentialStore credentials)
+    internal static BatchConfig NewBatch(IReadOnlyList<IAgentTool> tools, CredentialStore credentials, BeforeToolCallFunc? approve = null)
     {
         var registry = new ToolRegistry();
         foreach (var tool in tools)
@@ -431,7 +476,9 @@ internal static class CliApp
             Executor = new ToolExecutorConfig
             {
                 Registry = registry,
-                BeforeToolCall = gate.BeforeToolCallAsync,
+                // The gate first: there is no point in asking about a call it blocks.
+                BeforeToolCall = approve is null ? gate.BeforeToolCallAsync
+                    : async (call, ct) => await gate.BeforeToolCallAsync(call, ct) ?? await approve(call, ct),
                 AfterToolCall = gate.AfterToolCallAsync,
             },
         };

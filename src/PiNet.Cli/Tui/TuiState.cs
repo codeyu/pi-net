@@ -29,6 +29,20 @@ internal enum EntryKind
 /// </summary>
 internal sealed record TranscriptEntry(EntryKind Kind, string Text, bool Streaming = false);
 
+/// <summary>
+/// ToolQuestion asks whether a tool call may run. It starts on "No": Enter may
+/// already be on its way, meant for a line that was being typed.
+/// </summary>
+internal sealed record ToolQuestion(string Tool, TaskCompletionSource<ToolApproval> Answer)
+{
+    public SelectList<(ToolApproval Value, string Label)> Choices { get; } = new(
+    [
+        (ToolApproval.No, "No"),
+        (ToolApproval.Once, "Yes, this once"),
+        (ToolApproval.Session, "Yes, and do not ask again in this session"),
+    ]);
+}
+
 /// <summary>CtrlCAction is what the caller must do after a Ctrl+C.</summary>
 internal enum CtrlCAction
 {
@@ -75,6 +89,16 @@ internal sealed class TuiState : IRunView
 
     /// <summary>Whether the next idle Ctrl+C quits.</summary>
     public bool CtrlCArmed { get; private set; }
+
+    /// <summary>What the run in flight is waiting for the user to decide; null for nothing.</summary>
+    public ToolQuestion? Question { get; private set; }
+
+    /// <summary>AnswerQuestion lets the run go on.</summary>
+    public void AnswerQuestion(ToolApproval answer)
+    {
+        Question?.Answer.TrySetResult(answer);
+        Question = null;
+    }
 
     /// <summary>Whether the user asked to leave with /exit.</summary>
     public bool ExitRequested { get; private set; }
@@ -190,6 +214,7 @@ internal sealed class TuiState : IRunView
         if (Running)
         {
             CtrlCArmed = false;
+            Question = null; // cancelling the run answers it
             _transcript.Add(new TranscriptEntry(EntryKind.System, "^C interrupt — stopping run"));
             return CtrlCAction.Interrupt;
         }
@@ -229,6 +254,7 @@ internal sealed class TuiState : IRunView
             return false;
         }
         ReplyDone();
+        Question = null;
         Running = false;
         if (error is not null)
         {
@@ -279,6 +305,13 @@ internal sealed class TuiState : IRunView
             _pending.RemoveAt(pending);
         }
         _transcript.Insert(at, new TranscriptEntry(EntryKind.ToolResult, text));
+    }
+
+    // The call goes into the transcript in full, where it can be scrolled.
+    void IRunView.Ask(string tool, string what, TaskCompletionSource<ToolApproval> answer)
+    {
+        AddNotice($"allow {tool}?\n{what}");
+        Question = new(tool, answer);
     }
 
     void IRunView.Notice(string text) => AddNotice(text);

@@ -143,7 +143,7 @@ public class RunReaderTests
     [Theory]
     [InlineData("{}", "read")]
     [InlineData("""{"path":"a"}""", """read {"path":"a"}""")]
-    [InlineData("{\n \"path\":\"a\"}", "read { …")]
+    [InlineData("{\n \"path\": \"\\u4f60\\u597d\"}", "read {\"path\":\"你好\"}")]
     public void ALabelIsOneLine(string arguments, string expected) => Assert.Equal(expected, RunReader.Label("read", Json(arguments)));
 
     [Fact]
@@ -158,7 +158,7 @@ public class RunReaderTests
     public void AnInputLineMeansTheSameEverywhere()
     {
         var slash = new SlashRegistry();
-        SessionCommands.Add(slash, new ActiveModel("m", ""));
+        SessionCommands.Add(slash, new ActiveModel("m", ""), new Approvals(new TrustStore("none"), "."));
         slash.AddUser(new SlashCommand("review", "", SlashCommandSource.User, args => "review " + args));
         slash.AddUser(new SlashCommand("exit", "", SlashCommandSource.User, _ => "mine"));
 

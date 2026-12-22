@@ -7,6 +7,7 @@
 // back until it is complete and then prints it rendered. The TUI has both.
 
 using System.Text;
+using PiNet.AgentCore;
 
 namespace PiNet.Cli;
 
@@ -16,6 +17,10 @@ internal sealed class Repl(
 {
     // The run in flight. Interrupt reads it from the thread of the signal.
     private volatile CancellationTokenSource? _cancel;
+
+    // A line being read. A read of the console cannot be called off, so when the
+    // user interrupts a question, the next prompt takes over the same read.
+    private Task<string?>? _reading;
 
     // How much of the current reply is on screen.
     private string _printed = "";
@@ -48,7 +53,7 @@ internal sealed class Repl(
         {
             output.Write($"\npinet({setup.Active.Model})> ");
             output.Flush();
-            if (input.ReadLine() is not { } typed)
+            if (ReadLine(CancellationToken.None) is not { } typed)
             {
                 output.WriteLine();
                 return CliApp.ExitOk;
@@ -66,6 +71,17 @@ internal sealed class Repl(
                     break;
             }
         }
+    }
+
+    private string? ReadLine(CancellationToken cancellationToken)
+    {
+        var reading = _reading ??= Task.Run(input.ReadLine);
+        Task.WaitAny([reading], cancellationToken);
+        // A line that came together with Ctrl+C is kept for the prompt, not lost with
+        // the question.
+        cancellationToken.ThrowIfCancellationRequested();
+        _reading = null;
+        return reading.GetAwaiter().GetResult();
     }
 
     /// <summary>Interrupt stops the run in flight; false when there is none.</summary>
@@ -121,6 +137,42 @@ internal sealed class Repl(
     // Tools can finish in another order than they started, so the line has the name.
     void IRunView.ToolEnded(string id, string name, string text, bool isError) =>
         Line($"← {name}{(isError ? " failed" : "")}: {RunReader.OneLine(text)}", isError ? ConsoleColor.Red : ConsoleColor.Green);
+
+    void IRunView.Ask(string tool, string what, TaskCompletionSource<ToolApproval> answer)
+    {
+        Line($"allow {tool}?", ConsoleColor.Yellow);
+        Line(what);
+        while (true)
+        {
+            output.Write("[y]es, this once / [a]ll of this session / [N]o: ");
+            output.Flush();
+            string? typed;
+            try
+            {
+                typed = ReadLine(_cancel?.Token ?? CancellationToken.None);
+            }
+            catch (OperationCanceledException)
+            {
+                typed = null;
+            }
+            ToolApproval? choice = typed?.Trim().ToLowerInvariant() switch
+            {
+                "y" or "yes" => ToolApproval.Once,
+                "a" or "all" => ToolApproval.Session,
+                null or "" or "n" or "no" => ToolApproval.No,
+                _ => null, // typed ahead, perhaps: neither a yes nor a no
+            };
+            if (typed is null)
+            {
+                output.WriteLine();
+            }
+            if (choice is { } made)
+            {
+                answer.TrySetResult(made);
+                return;
+            }
+        }
+    }
 
     void IRunView.Notice(string text) =>
         Line(text, text.StartsWith("error: ", StringComparison.Ordinal) ? ConsoleColor.Red : ConsoleColor.Yellow);

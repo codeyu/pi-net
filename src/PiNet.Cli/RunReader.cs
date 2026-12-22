@@ -22,6 +22,12 @@ internal interface IRunView
     /// <summary>A tool finished. Tools can run side by side, so this may not be the one started last.</summary>
     void ToolEnded(string id, string name, string text, bool isError);
 
+    /// <summary>
+    /// The user must decide whether a tool call may run. what is the call in full.
+    /// The run waits until answer is set, or until it is cancelled.
+    /// </summary>
+    void Ask(string tool, string what, TaskCompletionSource<ToolApproval> answer);
+
     /// <summary>A line from pinet itself, such as "error: …".</summary>
     void Notice(string text);
 }
@@ -32,6 +38,9 @@ internal sealed class RunReader(IRunView view)
     internal const string NoTextNotice = "the model sent an empty reply; check that --model and --base-url belong together";
 
     private const int MaxLabel = 120;
+
+    // Some models escape every character that is not ASCII; the user wants to read them.
+    private static readonly JsonSerializerOptions Readable = new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
     // The tool calls of the current turn already shown as started and as ended.
     private readonly List<string> _started = [];
@@ -47,6 +56,9 @@ internal sealed class RunReader(IRunView view)
                 break;
             case MessageEndEvent { Message: AssistantMessage message }:
                 ShowText(message); // before its tools start
+                break;
+            case ToolApprovalEvent question:
+                view.Ask(question.ToolName, Approvals.Describe(question.ToolName, question.Args), question.Answer);
                 break;
             case ToolExecutionStartEvent start:
                 _started.Add(start.ToolCallId);
@@ -136,9 +148,11 @@ internal sealed class RunReader(IRunView view)
     /// <summary>Label is a tool call on one line: its name and its arguments (Go: ToolCallLabel).</summary>
     internal static string Label(string name, JsonElement arguments)
     {
-        var args = arguments.ValueKind == JsonValueKind.Undefined ? "" : arguments.GetRawText().Trim();
+        var args = arguments.ValueKind == JsonValueKind.Undefined ? "" : Approvals.Visible(ReadableJson(arguments));
         return args is "" or "{}" or "null" ? name : name + " " + OneLine(args);
     }
+
+    internal static string ReadableJson(JsonElement json) => JsonSerializer.Serialize(json, Readable);
 
     /// <summary>OneLine is the first line of text, at most 120 characters, with "…" when there is more.</summary>
     internal static string OneLine(string text)

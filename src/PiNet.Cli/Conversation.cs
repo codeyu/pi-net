@@ -69,7 +69,7 @@ internal sealed class ActiveModel
 /// <summary>InteractiveSetup is everything a front end needs, resolved by the CLI.</summary>
 internal sealed record InteractiveSetup(
     ActiveModel Active, IReadOnlyList<IAgentTool> Tools,
-    CredentialStore Credentials, InteractiveSession Session, SlashRegistry Slash, IReadOnlyList<string> Notices);
+    CredentialStore Credentials, InteractiveSession Session, SlashRegistry Slash, Approvals Approvals, IReadOnlyList<string> Notices);
 
 /// <summary>
 /// InteractiveSession is the conversation the user is having: one AgentContext
@@ -254,9 +254,13 @@ internal static class Conversation
     /// </summary>
     internal static RunFn NewRunFn(InteractiveSetup setup)
     {
-        var batch = CliApp.NewBatch(setup.Tools, setup.Credentials);
         return (prompt, steering) =>
         {
+            // A question goes out on the run's own stream, which exists only after
+            // the run was started with this very hook.
+            var events = new TaskCompletionSource<EventStream<AgentEvent, IReadOnlyList<Message>>>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var batch = CliApp.NewBatch(setup.Tools, setup.Credentials, (call, ct) => setup.Approvals.CheckAsync(call,
+                async question => await (await events.Task).EmitAsync(question, ct), ct));
             // Taken now: /model during this run is for the next one.
             var (model, providerName) = (setup.Active.Model, setup.Active.ProviderName);
             var cancel = new CancellationTokenSource();
@@ -276,7 +280,9 @@ internal static class Conversation
                 GetSteeringMessages = _ => ValueTask.FromResult<IReadOnlyList<Message>>(
                     [.. steering().Select(text => new UserMessage([new TextContent(text)]))]),
             };
-            return new StartedRun(AgentRunner.StartRun(agentContext, config, cancel.Token), cancel,
+            var stream = AgentRunner.StartRun(agentContext, config, cancel.Token);
+            events.SetResult(stream);
+            return new StartedRun(stream, cancel,
                 () => setup.Session.Save(model, providerName));
         };
     }
@@ -291,17 +297,17 @@ internal static class SessionCommands
 
     /// <summary>
     /// Load builds the slash registry: built-ins, including those that
-    /// work on active, the skills in skills, and the user's templates in commands.
+    /// work on active and approvals, the skills in skills (null for none), and the user's templates in commands.
     /// The skills directory is shared with other tools, so a command the user wrote
     /// for pinet wins over a skill of the same name (pigo: the skill wins). A
     /// problem is not fatal, it becomes a notice shown in the UI (pigo writes to
     /// stderr, where the full-screen UI covers it).
     /// </summary>
     internal static (SlashRegistry Registry, IReadOnlyList<string> Notices) Load(
-        string commands, string skills, ActiveModel active)
+        string commands, string? skills, ActiveModel active, Approvals approvals)
     {
         var registry = new SlashRegistry();
-        Add(registry, active);
+        Add(registry, active, approvals);
         var notices = new List<string>();
         void Notice(string text, IReadOnlyList<string> items)
         {
@@ -312,7 +318,7 @@ internal static class SessionCommands
             }
         }
 
-        var loadedSkills = Skill.LoadDirectory(skills);
+        var loadedSkills = skills is null ? new LoadedFiles<Skill>([], []) : Skill.LoadDirectory(skills);
         var loadedCommands = SlashCommand.LoadUserDirectory(commands);
         foreach (var command in loadedSkills.Items.Select(s => s.ToSlashCommand()).Concat(loadedCommands.Items))
         {
@@ -327,8 +333,10 @@ internal static class SessionCommands
     }
 
     /// <summary>Add adds /model, /models and /help (Go: registerLiveCommands).</summary>
-    internal static void Add(SlashRegistry registry, ActiveModel active)
+    internal static void Add(SlashRegistry registry, ActiveModel active, Approvals approvals)
     {
+        registry.AddBuiltin(new SlashCommand("trust", "show whether pinet asks before it acts here, or change it: /trust [on|once|off]", SlashCommandSource.Builtin,
+            approvals.Command, IsAction: true));
         registry.AddBuiltin(new SlashCommand("model", "show the model, or switch: /model <model-id>", SlashCommandSource.Builtin, args =>
         {
             if (args.Length == 0)

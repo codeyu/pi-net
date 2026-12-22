@@ -29,6 +29,7 @@ public static class EventTypes
     public const string ToolExecutionStart = "tool_execution_start";
     public const string ToolExecutionUpdate = "tool_execution_update";
     public const string ToolExecutionEnd = "tool_execution_end";
+    public const string ToolApproval = "tool_approval";
 }
 
 /// <summary>AgentStartEvent is emitted once when a loop run begins.</summary>
@@ -105,3 +106,26 @@ public sealed record ToolExecutionEndEvent(string ToolCallId, string ToolName, A
 /// (e.g. OperationCanceledException) aborts the caller.
 /// </summary>
 public delegate ValueTask EmitFunc(AgentEvent @event, CancellationToken cancellationToken);
+
+/// <summary>ToolApproval is the user's answer to a <see cref="ToolApprovalEvent"/>. No is 0, the default value.</summary>
+public enum ToolApproval
+{
+    No = 0,
+
+    /// <summary>This call may run.</summary>
+    Once,
+
+    /// <summary>This call and all later ones of this session may run.</summary>
+    Session,
+}
+
+/// <summary>
+/// ToolApprovalEvent asks the user whether a tool call may run; the call waits
+/// until Answer is set. pi has no such event, and it is not one of its ten: it is
+/// emitted only when the host of the loop has somebody to ask.
+/// </summary>
+public sealed record ToolApprovalEvent(
+    string ToolCallId, string ToolName, System.Text.Json.JsonElement Args, TaskCompletionSource<ToolApproval> Answer) : AgentEvent
+{
+    public override string EventType => EventTypes.ToolApproval;
+}

@@ -72,3 +72,4 @@
 | 50 | `4e41e3f` | 一个坏文件，不该影响其他文件 | [0050-tolerant-skills.md](0050-tolerant-skills.md) |
 | 51 | `4b9af6c` | 命令菜单和模型选择器 | [0051-menu-and-picker.md](0051-menu-and-picker.md) |
 | 52 | [路线图](roadmap.md)第 1 组 | 一个核心，两个界面：行式 REPL | [0052-one-core-two-front-ends.md](0052-one-core-two-front-ends.md) |
+| 53 | [路线图](roadmap.md)第 2 组 | 先问，再动手：信任目录、执行前确认、工具名单 | [0053-ask-before-acting.md](0053-ask-before-acting.md) |

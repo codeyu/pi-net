@@ -135,7 +135,7 @@ public sealed class CliTests : IDisposable
         Write("test-skills/summarize/SKILL.md", "---\ndescription: summarize input\nallowed-tools: Read, Bash(git:*)\n---\nSummarize: $ARGUMENTS");
         Write("test-skills/broken/SKILL.md", "oops");
 
-        var (_, _, _, setup) = await RunTui();
+        var (_, _, _, setup) = await RunTui("-a");
 
         Assert.Equal("Summarize: hello world", setup!.Slash.Resolve("/summarize hello world").Prompt);
         var notice = Assert.Single(setup.Notices);
@@ -150,7 +150,7 @@ public sealed class CliTests : IDisposable
         Write("test-skills/review.md", "---\ndescription: d\n---\ninstalled by something else");
         Write("test-skills/model.md", "---\ndescription: d\n---\nnot the built-in");
 
-        var (_, _, _, setup) = await RunTui();
+        var (_, _, _, setup) = await RunTui("-a");
 
         Assert.Equal("mine", setup!.Slash.Resolve("/review").Prompt);
         Assert.StartsWith("model: ", setup.Slash.Resolve("/model").Status);
@@ -165,7 +165,7 @@ public sealed class CliTests : IDisposable
             Write($"test-skills/bad{i}.md", "oops");
         }
 
-        var notice = Assert.Single((await RunTui()).Setup!.Notices);
+        var notice = Assert.Single((await RunTui("-a")).Setup!.Notices);
         Assert.Contains("bad4", notice);
         Assert.DoesNotContain("bad5", notice);
         Assert.EndsWith("… and 2 more", notice);
@@ -178,7 +178,7 @@ public sealed class CliTests : IDisposable
         Directory.CreateDirectory(commands);
         File.WriteAllText(Path.Combine(commands, "review.md"), "Review $ARGUMENTS");
 
-        var (_, _, _, setup) = await RunTui();
+        var (_, _, _, setup) = await RunTui("-a");
 
         Assert.Equal("Review a.cs", setup!.Slash.Resolve("/review a.cs").Prompt);
         Assert.Empty(setup.Notices);
@@ -205,10 +205,10 @@ public sealed class CliTests : IDisposable
         SlashRegistry.RegisterBuiltin(builtin, "", _ => "built-in");
         File.WriteAllText(Path.Combine(commands, builtin + ".md"), "mine");
 
-        var shadowed = await RunTui();
+        var shadowed = await RunTui("-a");
         File.WriteAllText(Path.Combine(commands, "bad.md"), "---\nnever closed");
         File.WriteAllText(Path.Combine(commands, "good.md"), "good");
-        var bad = await RunTui();
+        var bad = await RunTui("-a");
 
         Assert.Contains(builtin, Assert.Single(shadowed.Setup!.Notices));
         Assert.Equal(0, bad.Code);
@@ -285,7 +285,7 @@ public sealed class CliTests : IDisposable
         var (code, stdout, stderr) = await Run(args);
 
         Assert.Equal((CliApp.ExitOk, ""), (code, stderr));
-        foreach (var flag in new[] { "print", "model", "base-url", "output-format", "no-tools", "no-tui", "list-sessions", "resume", "continue", "help" })
+        foreach (var flag in new[] { "print", "model", "base-url", "output-format", "no-tools", "no-tui", "no-skills", "approve", "allowed-tools", "disallowed-tools", "list-sessions", "resume", "continue", "help" })
         {
             Assert.Contains($"--{flag} ", stdout);
         }
@@ -342,6 +342,71 @@ public sealed class CliTests : IDisposable
 
         Assert.Equal(7, code);
         Assert.Equal("ollama/llama3", seen?.Active.Model);
+    }
+
+    [Theory]
+    [InlineData("read,grep", null, "read grep")]
+    [InlineData("Read, BASH", "bash", "read")]
+    [InlineData(null, "bash, write ,edit", "read grep find")]
+    public async Task ToolListsNarrowTheTools(string? allowed, string? disallowed, string expected)
+    {
+        string[] args = [.. allowed is null ? [] : new[] { "--allowed-tools", allowed }, .. disallowed is null ? [] : new[] { "--disallowed-tools=" + disallowed }];
+
+        var (code, _, _, setup) = await RunTui(args);
+
+        Assert.Equal(0, code);
+        Assert.Equal(expected, string.Join(' ', setup!.Tools.Select(t => t.Name)));
+        Assert.Equal(setup.Tools, setup.Session.Context.Tools); // what the model is offered
+    }
+
+    [Theory]
+    [InlineData("unknown tool \"bsh\"", "--disallowed-tools", "bsh")]
+    [InlineData("no tool named", "--allowed-tools", " , ")]
+    [InlineData("leave no tool", "--allowed-tools", "read", "--disallowed-tools", "read")]
+    [InlineData("--no-tools leaves nothing", "--no-tools", "--allowed-tools", "read")]
+    public async Task AToolListThatDoesNotDoWhatItSaysIsAnError(string message, params string[] args)
+    {
+        foreach (var prompt in new string[][] { [], ["-p", "hi"] })
+        {
+            var (code, _, stderr, setup) = await RunTui([.. args, .. prompt]);
+
+            Assert.Equal(CliApp.ExitUsage, code);
+            Assert.Null(setup);
+            Assert.Contains(message, stderr);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true, "-a")]
+    [InlineData(true, "--approve")]
+    [InlineData(false, "--approve=false")]
+    public async Task ApproveIsForThisSession(bool trusted, params string[] args)
+    {
+        var (_, _, _, setup) = await RunTui(args);
+
+        Assert.Equal(trusted, setup!.Approvals.IsTrusted);
+        Assert.Equal(!trusted, setup.Notices.Any(n => n.Contains("/trust on", StringComparison.Ordinal)));
+        Assert.False(File.Exists(Path.Combine(_home, "trust.json")));
+    }
+
+    [Fact]
+    public void ShortFlagsCanBeJoinedButApproveNeedsTwoDashes()
+    {
+        Assert.True(CliApp.TryParse(["-ap", "hi"], out var options, out _));
+        Assert.Equal((true, "hi"), (options.Approve, options.Prompt));
+
+        Assert.False(CliApp.TryParse(["-approve"], out _, out var error)); // would be -a -p "prove"
+        Assert.Contains("--approve", error);
+    }
+
+    [Fact]
+    public async Task NoSkillsLoadsNone()
+    {
+        Write("test-skills/greet.md", "---\nname: greet\ndescription: d\n---\nhi");
+
+        Assert.True((await RunTui()).Setup!.Slash.TryGet("greet", out _));
+        Assert.False((await RunTui("--no-skills")).Setup!.Slash.TryGet("greet", out _));
     }
 
     [Fact]
