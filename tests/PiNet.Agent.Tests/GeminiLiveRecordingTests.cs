@@ -46,6 +46,23 @@ public class GeminiLiveRecordingTests
         Assert.Equal(StopReasons.ToolUse, final.StopReason);
     }
 
+    [Fact]
+    public async Task OpenAICompatParallelCallsWithoutAnIndexStaySeparate()
+    {
+        // Gemini leaves "index" out and tells the calls apart by id only.
+        // Recorded 2026-12-22; before 29.1 this gave one call with the arguments
+        // {"path":"a.txt"}{"path":"b.txt"}.
+        var final = await Decode(new OpenAIDecoder(), "openai-parallel.sse");
+
+        var calls = final.Content.Cast<ToolCallContent>().ToList();
+        Assert.Equal(
+            [("call_3528864960790276061", "a.txt"), ("call_3528864960790277636", "b.txt")],
+            calls.Select(c => (c.Id, c.Arguments.GetProperty("path").GetString()!)));
+        // The signature belongs to the call it came with.
+        Assert.StartsWith("EqQBCqEB", calls[0].ThoughtSignature);
+        Assert.Null(calls[1].ThoughtSignature);
+    }
+
     // --- native streamGenerateContent --------------------------------------------
 
     [Fact]

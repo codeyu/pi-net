@@ -37,7 +37,8 @@ public sealed class OpenAIDecoder : IDecoder
 
     private readonly StringBuilder _text = new();
 
-    // Tool calls keyed by their delta index, enumerated in index order.
+    // Tool calls keyed by their delta index (see InferIndex for a missing one),
+    // enumerated in index order.
     private readonly SortedDictionary<int, ToolCall> _toolCalls = [];
 
     private string? _responseId;
@@ -131,10 +132,11 @@ public sealed class OpenAIDecoder : IDecoder
     // in the first fragment, arguments in every one.
     private void ApplyToolDelta(WireToolDelta delta)
     {
-        if (!_toolCalls.TryGetValue(delta.Index, out var call))
+        var index = delta.Index ?? InferIndex(delta);
+        if (!_toolCalls.TryGetValue(index, out var call))
         {
             call = new ToolCall();
-            _toolCalls[delta.Index] = call;
+            _toolCalls[index] = call;
         }
         if (delta.Id is { Length: > 0 } id)
         {
@@ -151,6 +153,24 @@ public sealed class OpenAIDecoder : IDecoder
             call.ThoughtSignature = signature;
         }
         call.Arguments.Append(delta.Function?.Arguments);
+    }
+
+    // InferIndex decides which call a fragment without an index belongs to.
+    // OpenAI always sends one, but Gemini's compatible endpoint does not, and
+    // reading it as 0 glues parallel calls into one (29.1). The id tells the
+    // calls apart, or the name when there is no id; a fragment that brings
+    // neither, or repeats the last call's id, continues the last call.
+    private int InferIndex(WireToolDelta delta)
+    {
+        if (_toolCalls.Count == 0)
+        {
+            return 0;
+        }
+        var (lastIndex, last) = _toolCalls.Last();
+        var startsNewCall = delta.Id is { Length: > 0 } id
+            ? id != last.Id
+            : delta.Function?.Name is { Length: > 0 };
+        return startsNewCall ? lastIndex + 1 : lastIndex;
     }
 
     // Partial materializes the accumulated state: the text block first (if
@@ -206,7 +226,7 @@ public sealed class OpenAIDecoder : IDecoder
 
     private sealed record WireDelta(string? Content, List<WireToolDelta>? ToolCalls);
 
-    private sealed record WireToolDelta(int Index, string? Id, string? Type, WireFunction? Function, WireExtraContent? ExtraContent);
+    private sealed record WireToolDelta(int? Index, string? Id, string? Type, WireFunction? Function, WireExtraContent? ExtraContent);
 
     // extra_content.google: Gemini's vendor extension on a tool call.
     private sealed record WireExtraContent(WireGoogle? Google);

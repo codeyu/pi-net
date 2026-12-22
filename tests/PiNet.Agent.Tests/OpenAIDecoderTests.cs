@@ -38,11 +38,12 @@ public class OpenAIDecoderTests
 
     private static string Finish(string reason) => $$"""{"id":"c","model":"m","choices":[{"delta":{},"finish_reason":"{{reason}}"}]}""";
 
-    private static string ToolDelta(int index, string arguments, string? id = null, string? name = null)
+    private static string ToolDelta(int? index, string arguments, string? id = null, string? name = null)
     {
         var idPart = id is null ? "" : $"\"id\":\"{id}\",\"type\":\"function\",";
+        var indexPart = index is null ? "" : $"\"index\":{index},";
         var namePart = name is null ? "" : $"\"name\":\"{name}\",";
-        return $$$"""{"choices":[{"delta":{"tool_calls":[{"index":{{{index}}},{{{idPart}}}"function":{{{{namePart}}}"arguments":{{{JsonSerializer.Serialize(arguments)}}}}}]}}]}""";
+        return $$$"""{"choices":[{"delta":{"tool_calls":[{{{{indexPart}}}{{{idPart}}}"function":{{{{namePart}}}"arguments":{{{JsonSerializer.Serialize(arguments)}}}}}]}}]}""";
     }
 
     // --- ports of pigo openai_test.go ---------------------------------------------
@@ -270,4 +271,33 @@ public class OpenAIDecoderTests
         var error = Assert.IsType<StreamErrorEvent>(events[^1]);
         Assert.Contains("server_error", error.Message.ErrorMessage);
     }
+
+    // --- fragments without an index (29.1): what the real gateway sends is in
+    // GeminiLiveRecordingTests; these cover how such calls could be split up ------
+
+    private static void AssertTwoReads(string idA, string idB, params string[] deltas)
+    {
+        var (_, final) = Feed(Lines([.. deltas, Finish("tool_calls")]));
+
+        Assert.Equal([(idA, "a.txt"), (idB, "b.txt")], final!.Content.Cast<ToolCallContent>()
+            .Select(c => (c.Id, c.Arguments.GetProperty("path").GetString()!)));
+    }
+
+    [Fact]
+    public void WithoutAnIndexAFragmentWithoutIdAndNameContinuesTheLastCall() => AssertTwoReads("call_a", "call_b",
+        ToolDelta(null, "{\"path\":", id: "call_a", name: "read"),
+        ToolDelta(null, "\"a.txt\"}"),
+        ToolDelta(null, "{\"path\":", id: "call_b", name: "read"),
+        ToolDelta(null, "\"b.txt\"}"));
+
+    [Fact]
+    public void WithoutAnIndexARepeatedIdContinuesTheLastCall() => AssertTwoReads("call_a", "call_b",
+        ToolDelta(null, "{\"path\":", id: "call_a", name: "read"),
+        ToolDelta(null, "\"a.txt\"}", id: "call_a", name: "read"),
+        ToolDelta(null, "{\"path\":\"b.txt\"}", id: "call_b", name: "read"));
+
+    [Fact]
+    public void WithoutAnIndexOrIdsANameStartsANewCall() => AssertTwoReads("", "",
+        ToolDelta(null, "{\"path\":\"a.txt\"}", name: "read"),
+        ToolDelta(null, "{\"path\":\"b.txt\"}", name: "read"));
 }

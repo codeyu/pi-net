@@ -168,7 +168,7 @@ pigo 把内置命令放在一个全局 map 里，在 `init()` 里注册，不加
 {"tool_calls":[{"id":"call_...636","function":{"name":"read","arguments":"{\"path\":\"b.txt\"}"}}]}
 ```
 
-Gemini 没有发 `index`，只靠 `id` 区分。解码器（第 20 篇）按 `index` 归并，缺了就当 0，于是两个拼成一个。这不是本篇的代码，但只要模型想并行，就会出错。pigo 到最新版也是按 `index`。留给 29.1 修。
+Gemini 没有发 `index`，只靠 `id` 区分。解码器（第 20 篇）按 `index` 归并，缺了就当 0，于是两个拼成一个。这不是本篇的代码，但只要模型想并行，就会出错。pigo 到最新版也是按 `index`。见[第 29.1 篇](0029-1-parallel-calls-without-index.md)。
 
 ## 6. 测试
 
@@ -277,4 +277,4 @@ skill 由模型决定何时用，在独立的上下文里跑；斜杠命令由�
 
 ## 11. 下一站预告
 
-第 29.1 篇先修并行工具调用的 bug。之后第 30 篇对应 pigo `5c285b2`：Add PRD for splitting internal/agent into sub-packages。
+[第 29.1 篇](0029-1-parallel-calls-without-index.md)先修并行工具调用的 bug。之后第 30 篇对应 pigo `5c285b2`：Add PRD for splitting internal/agent into sub-packages。
