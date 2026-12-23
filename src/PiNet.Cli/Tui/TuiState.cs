@@ -37,6 +37,9 @@ internal sealed record TranscriptEntry(EntryKind Kind, string Text, bool Streami
 
     /// <summary>Whether a tool result ends with a diff.</summary>
     public bool IsDiff { get; init; }
+
+    /// <summary>Whether a tool result is for the user, and is never folded: the task list.</summary>
+    public bool IsWhole { get; init; }
 }
 
 /// <summary>ToolStatus is how a tool call is doing.</summary>
@@ -356,7 +359,7 @@ internal sealed class TuiState : IRunView
             at = SetStatus(_pending[pending].Entry, isError ? ToolStatus.Failed : ToolStatus.Done) + 1;
             _pending.RemoveAt(pending);
         }
-        _transcript.Insert(at, new TranscriptEntry(EntryKind.ToolResult, text) { IsDiff = isDiff });
+        _transcript.Insert(at, new TranscriptEntry(EntryKind.ToolResult, text) { IsDiff = isDiff, IsWhole = name == "todo" });
     }
 
     // The call goes into the transcript in full, where it can be scrolled.

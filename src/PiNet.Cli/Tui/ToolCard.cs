@@ -57,7 +57,7 @@ internal static class ToolCard
         var rows = MarkdownView.Wrap([new Span(says, theme.ToolResult)], width);
         if (lines.Count == 0)
         {
-            return Cut(rows, ResultRows, expanded, theme, width);
+            return Cut(rows, ResultRows, expanded || entry.IsWhole, theme, width);
         }
         var diff = lines.SelectMany(line => MarkdownView.Wrap([new Span(line, LineStyle(line, theme))], width)).ToList();
         return [.. rows, .. Cut(diff, DiffRows, expanded, theme, width)];

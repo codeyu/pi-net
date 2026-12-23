@@ -24,9 +24,10 @@ internal sealed partial class ProcessJob : IDisposable
     /// TryAssign creates a job and puts the process in it. Returns null if that
     /// fails; the caller then falls back to Process.Kill(entireProcessTree).
     /// Processes the target started before this call are not in the job, so
-    /// call it right after Process.Start.
+    /// call it right after Process.Start. With killOnClose Windows ends them all when
+    /// the handle is closed, which it also does when this program crashes.
     /// </summary>
-    public static ProcessJob? TryAssign(Process process)
+    public static ProcessJob? TryAssign(Process process, bool killOnClose = false)
     {
         var handle = CreateJobObjectW(IntPtr.Zero, IntPtr.Zero);
         if (handle.IsInvalid)
@@ -34,7 +35,9 @@ internal sealed partial class ProcessJob : IDisposable
             handle.Dispose();
             return null;
         }
-        if (!AssignProcessToJobObject(handle, process.SafeHandle))
+        var limits = new ExtendedLimits { LimitFlags = KillOnJobClose };
+        if (killOnClose && !SetInformationJobObject(handle, ExtendedLimitInformation, limits, (uint)Marshal.SizeOf<ExtendedLimits>())
+            || !AssignProcessToJobObject(handle, process.SafeHandle))
         {
             handle.Dispose();
             return null;
@@ -47,9 +50,30 @@ internal sealed partial class ProcessJob : IDisposable
 
     /// <summary>
     /// Dispose closes the job handle. Processes still in the job keep running
-    /// (no JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE), like a background `cmd &` should.
+    /// unless it was made with killOnClose: a `cmd &` in a command should.
     /// </summary>
     public void Dispose() => handle.Dispose();
+
+    private const int ExtendedLimitInformation = 9;
+    private const uint KillOnJobClose = 0x2000;
+
+    // JOBOBJECT_EXTENDED_LIMIT_INFORMATION, with its two inner structures written out.
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ExtendedLimits
+    {
+        public long PerProcessUserTimeLimit, PerJobUserTimeLimit;
+        public uint LimitFlags;
+        public nuint MinimumWorkingSetSize, MaximumWorkingSetSize;
+        public uint ActiveProcessLimit;
+        public nuint Affinity;
+        public uint PriorityClass, SchedulingClass;
+        public ulong ReadOperations, WriteOperations, OtherOperations, ReadBytes, WriteBytes, OtherBytes;
+        public nuint ProcessMemoryLimit, JobMemoryLimit, PeakProcessMemoryUsed, PeakJobMemoryUsed;
+    }
+
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool SetInformationJobObject(SafeJobHandle job, int infoClass, in ExtendedLimits info, uint length);
 
     // LibraryImport generates the marshalling code at compile time (instead of
     // DllImport's run-time stubs). Every parameter here is a handle or an integer.

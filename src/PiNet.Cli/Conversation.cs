@@ -488,11 +488,12 @@ internal static class SessionCommands
     /// </summary>
     internal static (SlashRegistry Registry, IReadOnlyList<string> Notices) Load(
         string commands, string? skills, ActiveModel active, Approvals approvals, InteractiveSession session,
-        Func<SessionExport> export, string cwd)
+        Func<SessionExport> export, string cwd, BashJobs jobs)
     {
         var registry = new SlashRegistry();
         Add(registry, active, approvals);
         BranchCommands.Add(registry, active, session);
+        JobsCommand.Add(registry, jobs);
         SessionExport.Add(registry, session, export, cwd);
         var notices = new List<string>();
         void Notice(string text, IReadOnlyList<string> items)

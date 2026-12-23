@@ -77,7 +77,7 @@ public sealed class CliTests : IDisposable
         Assert.Equal(expected, setup!.Session.Header.Id);
         Assert.Equal(4, setup.Session.Context.Messages.Count);
         Assert.Equal("saved prompt", setup.Session.Context.SystemPrompt);
-        Assert.Equal(6, setup.Session.Context.Tools.Count);
+        Assert.Equal(9, setup.Session.Context.Tools.Count);
     }
 
     [Fact]
@@ -480,7 +480,7 @@ public sealed class CliTests : IDisposable
         Assert.Equal(7, code);
         Assert.NotNull(seen);
         Assert.Equal(("ollama/llama3", "ollama"), (seen.Active.Model, seen.Active.ProviderName)); // same model id the headless path uses
-        Assert.Equal(6, seen.Tools.Count);
+        Assert.Equal(9, seen.Tools.Count);
         Assert.Contains("- Working directory: " + cwd, seen.Session.Context.SystemPrompt);
     }
 
@@ -500,8 +500,10 @@ public sealed class CliTests : IDisposable
 
     [Theory]
     [InlineData("read,grep", null, "read grep")]
+    [InlineData("bash", null, "bash bash_output kill_bash")]
+    [InlineData("bash", "kill_bash", "bash bash_output")]
     [InlineData("Read, BASH", "bash", "read")]
-    [InlineData(null, "bash, write ,edit", "read grep find")]
+    [InlineData(null, "bash, write ,edit", "read grep find todo")]
     public async Task ToolListsNarrowTheTools(string? allowed, string? disallowed, string expected)
     {
         string[] args = [.. allowed is null ? [] : new[] { "--allowed-tools", allowed }, .. disallowed is null ? [] : new[] { "--disallowed-tools=" + disallowed }];
@@ -747,11 +749,42 @@ public sealed class CliTests : IDisposable
     {
         var tools = CliApp.BuiltinTools("C:/work", disabled: false, ["SOME_KEY"]);
 
-        Assert.Equal(["read", "write", "edit", "grep", "find", "bash"], tools.Select(t => t.Name));
+        Assert.Equal(["read", "write", "edit", "grep", "find", "bash", "bash_output", "kill_bash", "todo"], tools.Select(t => t.Name));
         Assert.Equal("C:/work", tools.OfType<ReadTool>().Single().Root);
         Assert.Equal("C:/work", tools.OfType<BashTool>().Single().Dir);
         Assert.Equal(["SOME_KEY"], tools.OfType<BashTool>().Single().HiddenEnvironment);
         Assert.Empty(CliApp.BuiltinTools("C:/work", disabled: true, ["SOME_KEY"]));
+    }
+
+    [Fact]
+    public async Task CommandsInTheBackgroundEndWithPinet()
+    {
+        // The runners of the CI all have a bash; so does whoever uses pinet.
+        BashJobs? jobs = null;
+        var said = new List<string>();
+        string Start(InteractiveSetup setup) => RunReader.ContentText(setup.Tools.OfType<BashTool>().Single().ExecuteAsync("1",
+            System.Text.Json.JsonDocument.Parse("""{"command":"sleep 60\n# more","run_in_background":true}""").RootElement, null, default).GetAwaiter().GetResult().Content);
+
+        await CliApp.RunAsync([], new StringWriter(), new StringWriter(), Path.GetTempPath(), NoKeys(), interactive: setup =>
+        {
+            void Type(string line) => said.Add(UserLine.Read(line, setup.Slash).Text);
+            jobs = setup.Tools.OfType<BashTool>().Single().Jobs;
+            Type("/jobs");
+            Start(setup);
+            Start(setup);
+            Type("/jobs stop bash_1");
+            jobs!.All[0].Ended.Wait(20_000);
+            Type("/jobs stop bash_1");
+            Type("/jobs stop bash_9");
+            Type("/jobs stop");
+            Type("/jobs");
+            return 0;
+        }, home: _home, skills: Skills, getEnv: _ => null);
+
+        Assert.Equal(["no commands in the background", "stopped bash_1", "bash_1 had ended already", "no background command \"bash_9\"", "usage: /jobs, or /jobs stop <id>"], said[..5]);
+        Assert.Matches(@"^bash_1  stopped, since \d\d:\d\d: sleep 60 …\nbash_2  running, since \d\d:\d\d: sleep 60 …$", said[5]);
+        await jobs!.All[1].Ended.WaitAsync(TimeSpan.FromSeconds(20));
+        Assert.Equal("stopped", jobs.All[1].Status);
     }
 
     [Fact]

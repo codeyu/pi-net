@@ -116,6 +116,15 @@ public class ToolCardTests
     }
 
     [Fact]
+    public void TheTaskListIsNeverFolded()
+    {
+        using var term = Screen(40, 20, Call("1", "todo", new { todos = new[] { "x" } }), new ToolResultMessage("1", "todo", [new TextContent(Lines(9))]));
+
+        Assert.Equal("✓ todo", Rows(term)[0]);
+        Assert.Equal("    row 9", Rows(term)[^1]);
+    }
+
+    [Fact]
     public void OneRowTooManyIsShownInsteadOfCounted()
     {
         using var six = Screen(40, 20, Result("1", Lines(6)));

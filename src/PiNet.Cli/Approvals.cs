@@ -16,11 +16,12 @@ namespace PiNet.Cli;
 internal sealed class Approvals(TrustStore store, string cwd, bool approved = false)
 {
     /// <summary>
-    /// Tools that change nothing and run without asking. Any other tool asks, also
+    /// Tools that change nothing and run without asking. kill_bash ends only what the
+    /// user has allowed bash to start. Any other tool asks, also
     /// one that is added later. (pigo lists the tools that ask, so the tools of its
     /// plugins never do.)
     /// </summary>
-    internal static readonly string[] FreeTools = ["read", "grep", "find"];
+    internal static readonly string[] FreeTools = ["read", "grep", "find", "todo", "bash_output", "kill_bash"];
 
     internal const string Refused =
         "the user did not allow this tool call, so it did not run. Do not try to get the same effect another way; ask the user how to go on";
@@ -174,7 +175,8 @@ internal sealed class Approvals(TrustStore store, string cwd, bool approved = fa
                 ? value.GetString() : null;
         var what = tool switch
         {
-            "bash" when Text("command") is { } command => command,
+            "bash" when Text("command") is { } command =>
+                (args.TryGetProperty("run_in_background", out var on) && on.ValueKind == JsonValueKind.True ? "(goes on in the background until pinet ends)\n" : "") + command,
             "write" when Text("path") is { } path => path + "\n" + Cut(Text("content") ?? "", "  "),
             "edit" when Text("path") is { } path => path + "\n" + Cut(Text("old_string") ?? "", "- ") + "\n" + Cut(Text("new_string") ?? "", "+ "),
             _ => args.ValueKind == JsonValueKind.Undefined ? "" : RunReader.ReadableJson(args),
@@ -234,7 +236,14 @@ internal static class ToolPolicy
         {
             throw new ArgumentException($"{string.Join("; ", errors)} (tools: {string.Join(", ", tools.Select(t => t.Name))})");
         }
-        IReadOnlyList<IAgentTool> left = [.. tools.Where(t => (allow is null || allow.Contains(t.Name)) && deny?.Contains(t.Name) != true)];
+        // Of no use without bash, and bash is only half of itself without them.
+        string[] companions = ["bash_output", "kill_bash"];
+        if (allow?.Contains("bash") == true)
+        {
+            allow.UnionWith(companions);
+        }
+        bool Left(string name) => (allow is null || allow.Contains(name)) && deny?.Contains(name) != true;
+        IReadOnlyList<IAgentTool> left = [.. tools.Where(t => Left(t.Name) && (Left("bash") || !companions.Contains(t.Name)))];
         return left.Count > 0 ? left : throw new ArgumentException("--allowed-tools and --disallowed-tools leave no tool; use --no-tools to run without any");
 
         HashSet<string>? Names(string flag, IReadOnlyList<string>? values)

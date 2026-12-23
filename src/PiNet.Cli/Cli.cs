@@ -169,6 +169,7 @@ internal static class CliApp
         }
         IReadOnlyList<IAgentTool> tools;
         var files = new FileHistory();
+        using var jobs = new BashJobs(); // however this ends, no command is left running
         Config settings;
         ModelChoice choice;
         ActiveModel active;
@@ -191,7 +192,7 @@ internal static class CliApp
                 throw new ArgumentException("--no-tools leaves nothing for --allowed-tools and --disallowed-tools to choose from");
             }
             tools = ToolPolicy.Apply(
-                BuiltinTools(cwd, settings.NoTools, credentials.VariablesInUse, options.Prompt.Length == 0 ? files : null),
+                BuiltinTools(cwd, settings.NoTools, credentials.VariablesInUse, options.Prompt.Length == 0 ? files : null, jobs),
                 settings.NoTools ? null : settings.AllowedTools, settings.NoTools ? null : settings.DisallowedTools);
         }
         catch (Exception e) when (e is ArgumentException or ConfigException)
@@ -242,7 +243,7 @@ internal static class CliApp
             }
             var (slash, notices) = SessionCommands.Load(
                 Path.Combine(home, "commands"), settings.NoSkills ? null : skills ?? SkillsDirectory(getEnv), active, approvals, session,
-                () => SessionExport.For(credentials), cwd);
+                () => SessionExport.For(credentials), cwd, jobs);
             if (tools.Count > 0 && approvals.StartNotice is { } asks)
             {
                 notices = [asks, .. notices];
@@ -664,7 +665,7 @@ internal static class CliApp
     /// none when tools are disabled. Commands do not inherit hiddenVariables, which
     /// hold API keys; the list is read before every command.
     /// </summary>
-    internal static IReadOnlyList<IAgentTool> BuiltinTools(string cwd, bool disabled, IReadOnlyCollection<string>? hiddenVariables = null, FileHistory? history = null) =>
+    internal static IReadOnlyList<IAgentTool> BuiltinTools(string cwd, bool disabled, IReadOnlyCollection<string>? hiddenVariables = null, FileHistory? history = null, BashJobs? jobs = null) =>
         disabled
             ? []
             :
@@ -674,6 +675,9 @@ internal static class CliApp
                 new EditTool { Root = cwd, History = history },
                 new GrepTool { Root = cwd },
                 new FindTool { Root = cwd },
-                new BashTool { Dir = cwd, HiddenEnvironment = hiddenVariables ?? [] },
+                new BashTool { Dir = cwd, HiddenEnvironment = hiddenVariables ?? [], Jobs = jobs ??= new() },
+                new BashOutputTool(jobs),
+                new KillBashTool(jobs),
+                new TodoTool(),
             ];
 }

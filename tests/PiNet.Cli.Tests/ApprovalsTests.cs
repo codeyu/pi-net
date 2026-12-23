@@ -41,6 +41,9 @@ public sealed class ApprovalsTests : IDisposable
     [Theory]
     [InlineData("read", false)]
     [InlineData("grep", false)]
+    [InlineData("todo", false)]
+    [InlineData("bash_output", false)]
+    [InlineData("kill_bash", false)]
     [InlineData("find", false)]
     [InlineData("bash", true)]
     [InlineData("write", true)]
@@ -154,6 +157,9 @@ public sealed class ApprovalsTests : IDisposable
         var command = "echo ok" + new string(' ', 5000) + "; rm -rf ~";
 
         Assert.Equal(command, Approvals.Describe("bash", JsonSerializer.SerializeToElement(new { command })));
+        Assert.Equal(command, Approvals.Describe("bash", JsonSerializer.SerializeToElement(new { command, run_in_background = false })));
+        Assert.Equal("(goes on in the background until pinet ends)\n" + command,
+            Approvals.Describe("bash", JsonSerializer.SerializeToElement(new { command, run_in_background = true })));
     }
 
     [Fact]

@@ -76,6 +76,15 @@ public sealed class ReplTests : IDisposable
     }
 
     [Fact]
+    public async Task TheTaskListIsShownInFull()
+    {
+        var provider = new FauxProvider(ToolCallTurn("1", "todo", """{"todos":[{"content":"a","status":"completed"},{"content":"b","status":"pending"}]}"""),
+            ToolCallTurn("2", "todo", "{}"), TextTurn("ok"));
+
+        Assert.Contains("→ todo\n← todo:\n  [x] a\n  [ ] b\n  (1/2 completed)\n→ todo\n← todo failed: ", await Run(provider, "go\n", tools: new TodoTool()));
+    }
+
+    [Fact]
     public async Task ADiffIsShownInColor()
     {
         var diff = "Edited a (1 replacement(s))\n--- a/a\n+++ b/a\n@@ -1,2 +1,2 @@\n same\n-old\n+new\n";

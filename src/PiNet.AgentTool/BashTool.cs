@@ -48,7 +48,8 @@ public sealed class BashTool : IAgentTool
           "type": "object",
           "properties": {
             "command":    {"type": "string", "description": "Shell command line to run."},
-            "timeout_ms": {"type": "integer", "description": "Timeout in milliseconds (capped at 10 minutes).", "minimum": 0}
+            "timeout_ms": {"type": "integer", "description": "Timeout in milliseconds (capped at 10 minutes). In the background there is none unless set, and no cap.", "minimum": 0},
+            "run_in_background": {"type": "boolean", "description": "Return at once with a bash_id while the command goes on. Read its output with bash_output, stop it with kill_bash."}
           },
           "required": ["command"],
           "additionalProperties": false
@@ -75,6 +76,12 @@ public sealed class BashTool : IAgentTool
     /// </summary>
     public IReadOnlyCollection<string> HiddenEnvironment { get; init; } = [];
 
+    /// <summary>Where commands go that run in the background. Null: there are none.</summary>
+    public BashJobs? Jobs { get; init; }
+
+    /// <summary>StartGrace is how long a background command is watched, to report one that fails at once.</summary>
+    internal TimeSpan StartGrace { get; init; } = TimeSpan.FromMilliseconds(500);
+
     // ShellResolver finds the default shell; tests replace it.
     internal Func<string?> ShellResolver { get; init; } = ResolveShell;
 
@@ -84,7 +91,9 @@ public sealed class BashTool : IAgentTool
     /// <inheritdoc/>
     public string Description =>
         "Run a shell command, streaming stdout/stderr. Supports a timeout " +
-        "and cancellation. A non-zero exit code is reported as an error.";
+        "and cancellation. A non-zero exit code is reported as an error. " +
+        "Set run_in_background for a command that does not end by itself, such as a server or a watcher; do not use \"&\" for that. " +
+        "It is stopped when this program ends.";
 
     /// <inheritdoc/>
     public JsonElement Schema => SchemaElement;
@@ -95,7 +104,8 @@ public sealed class BashTool : IAgentTool
     // BashArgs is the decoded argument shape for BashTool.
     private sealed record BashArgs(
         [property: JsonPropertyName("command")] string? Command,
-        [property: JsonPropertyName("timeout_ms")] int TimeoutMs = 0);
+        [property: JsonPropertyName("timeout_ms")] int TimeoutMs = 0,
+        [property: JsonPropertyName("run_in_background")] bool RunInBackground = false);
 
     /// <summary>
     /// ResolveShell finds bash. Elsewhere it is just "bash" on PATH. On Windows a
@@ -206,25 +216,38 @@ public sealed class BashTool : IAgentTool
             startInfo.Environment.Remove(name);
         }
 
-        using var process = new Process { StartInfo = startInfo };
+        if (a.RunInBackground && Jobs is null)
+        {
+            throw new InvalidOperationException("run_in_background is not available here");
+        }
+        var process = new Process { StartInfo = startInfo };
         try
         {
             process.Start();
         }
         catch (Win32Exception e)
         {
+            process.Dispose();
             throw new InvalidOperationException($"cannot start shell \"{shell}\": {e.Message}", e);
         }
         // Right after Start, before bash has had time to start anything.
-        using var job = OperatingSystem.IsWindows() ? ProcessJob.TryAssign(process) : null;
+        var group = OperatingSystem.IsWindows() ? ProcessJob.TryAssign(process, killOnClose: a.RunInBackground) : null;
         // No input: a command that reads stdin (e.g. a bare `cat`) sees EOF at
         // once instead of waiting forever (Go: Stdin = nil → os.DevNull).
         process.StandardInput.Close();
+        if (a.RunInBackground)
+        {
+            var job = Jobs!.Add(a.Command, process, group, WaitDelay, a.TimeoutMs > 0 ? TimeSpan.FromMilliseconds(a.TimeoutMs) : null);
+            await BashJobArgs.WaitAsync(job, StartGrace, cancellationToken);
+            return new([new TextContent($"started in the background as {job.Id}\n{job.Read()}")]) { Details = new BashJobDetails(job.Id, job.Status) };
+        }
+        using var ownsProcess = process;
+        using var ownsGroup = group;
 
         var output = new OutputCollector(onUpdate);
         var pumps = Task.WhenAll(
-            output.PumpAsync(process.StandardOutput.BaseStream),
-            output.PumpAsync(process.StandardError.BaseStream));
+            PumpAsync(process.StandardOutput.BaseStream, output.Append),
+            PumpAsync(process.StandardError.BaseStream, output.Append));
 
         using var timeoutCts = new CancellationTokenSource(timeout);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutCts.Token);
@@ -236,22 +259,7 @@ public sealed class BashTool : IAgentTool
         catch (OperationCanceledException)
         {
             stopped = true;
-            // Kill the shell and everything it started: otherwise a child such as
-            // `sleep` keeps running and keeps the output pipes open. On Windows the
-            // job also holds what Git Bash started while emulating fork, which the
-            // process tree no longer links to bash.
-            if (OperatingSystem.IsWindows())
-            {
-                job?.Terminate();
-            }
-            try
-            {
-                process.Kill(entireProcessTree: true);
-            }
-            catch (InvalidOperationException)
-            {
-                // Already exited.
-            }
+            Kill(process, group);
         }
         await process.WaitForExitAsync(CancellationToken.None);
         // The pumps end at EOF, once every process holding the pipes is gone. A
@@ -286,6 +294,42 @@ public sealed class BashTool : IAgentTool
         return new AgentToolResult([new TextContent(text)]) { Details = new BashDetails(0) };
     }
 
+    // Kill ends the shell and everything it started: otherwise a child such as
+    // `sleep` keeps running and keeps the output pipes open. On Windows the group (a
+    // ProcessJob) also holds what Git Bash started while emulating fork, which the
+    // process tree no longer links to bash.
+    internal static void Kill(Process process, IDisposable? group)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            (group as ProcessJob)?.Terminate();
+        }
+        try
+        {
+            process.Kill(entireProcessTree: true);
+        }
+        catch (InvalidOperationException)
+        {
+            // Already exited.
+        }
+    }
+
+    // PumpAsync copies one stream until EOF. Each stream gets its own Decoder,
+    // which keeps a multi-byte UTF-8 character that is split across two reads
+    // intact instead of turning it into two U+FFFD.
+    internal static Task PumpAsync(Stream stream, Action<char[], int> append) => Task.Run(async () =>
+    {
+        var decoder = Encoding.UTF8.GetDecoder();
+        var bytes = new byte[4096];
+        var chars = new char[Encoding.UTF8.GetMaxCharCount(bytes.Length)];
+        int read;
+        while ((read = await stream.ReadAsync(bytes)) > 0)
+        {
+            append(chars, decoder.GetChars(bytes, 0, read, chars, 0, flush: false));
+        }
+        append(chars, decoder.GetChars(bytes, 0, 0, chars, 0, flush: true));
+    });
+
     // FormatDuration prints like Go's time.Duration for the common cases
     // ("100ms", "2m0s") so messages match pigo's.
     internal static string FormatDuration(TimeSpan d) =>
@@ -312,23 +356,7 @@ public sealed class BashTool : IAgentTool
             }
         }
 
-        // PumpAsync copies one stream until EOF. Each stream gets its own Decoder,
-        // which keeps a multi-byte UTF-8 character that is split across two reads
-        // intact instead of turning it into two U+FFFD.
-        public Task PumpAsync(Stream stream) => Task.Run(async () =>
-        {
-            var decoder = Encoding.UTF8.GetDecoder();
-            var bytes = new byte[4096];
-            var chars = new char[Encoding.UTF8.GetMaxCharCount(bytes.Length)];
-            int read;
-            while ((read = await stream.ReadAsync(bytes)) > 0)
-            {
-                Append(chars, decoder.GetChars(bytes, 0, read, chars, 0, flush: false));
-            }
-            Append(chars, decoder.GetChars(bytes, 0, 0, chars, 0, flush: true));
-        });
-
-        private void Append(char[] chars, int count)
+        public void Append(char[] chars, int count)
         {
             if (count == 0)
             {

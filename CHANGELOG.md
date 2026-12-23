@@ -16,6 +16,8 @@
 - **单次执行也保存会话**：`--continue` 和 `--resume` 可以和 `-p` 一起用；`--no-session` 不保存。
 - **`/rewind`**：撤销 agent 对文件的改动，对话也回到之前；不会覆盖你后来的修改。
 - **带颜色的 diff**：`edit` 之后只显示改动的部分，行式 REPL 也能看到。
+- **后台命令**：`bash` 可以启动开发服务器而不用等待；用 `/jobs` 查看和停止，pinet 退出时全部停止。
+- **任务列表**：步骤多的工作会列出步骤，显示做到了哪里。
 - **模型**：29 家服务商，包括 OpenRouter、Anthropic、OpenAI、Google、DeepSeek 和本地 Ollama，也可以添加自己的；用 `/model`、`/models` 切换。
 - **在线列出模型**：`/models <服务商> [词]`；自动使用每个模型的上下文上限，最多 200000。
 - **思考等级**：`/think`、`--thinking-level`。

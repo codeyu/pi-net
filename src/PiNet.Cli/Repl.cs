@@ -142,6 +142,11 @@ internal sealed class Repl(
     // Tools can finish in another order than they started, so the line has the name.
     void IRunView.ToolEnded(string id, string name, string text, bool isError, bool isDiff)
     {
+        if (name == "todo" && !isError)
+        {
+            Line("← todo:\n  " + text.Replace("\n", "\n  "), ConsoleColor.Green);
+            return;
+        }
         var (says, diff) = DiffText.Split(text, isDiff);
         Line($"← {name}{(isError ? " failed" : "")}: {RunReader.OneLine(says)}", isError ? ConsoleColor.Red : ConsoleColor.Green);
         foreach (var line in diff.Take(MaxDiffLines))

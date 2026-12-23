@@ -175,6 +175,7 @@ internal sealed class RunReader(IRunView view)
     private static readonly Dictionary<string, string> MainArgument = new()
     {
         ["bash"] = "command", ["read"] = "path", ["write"] = "path", ["edit"] = "path", ["grep"] = "pattern", ["find"] = "glob",
+        ["bash_output"] = "bash_id", ["kill_bash"] = "bash_id",
     };
 
     // Too long for one line; Detail has them, and an edit's result shows its diff.
@@ -186,6 +187,10 @@ internal sealed class RunReader(IRunView view)
     /// </summary>
     internal static string Label(string name, JsonElement arguments)
     {
+        if (name == "todo")
+        {
+            return name; // the result shows the list
+        }
         if (arguments.ValueKind == JsonValueKind.Object && MainArgument.TryGetValue(name, out var main)
             && arguments.TryGetProperty(main, out var value) && value.ValueKind == JsonValueKind.String)
         {

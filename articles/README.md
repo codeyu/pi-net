@@ -90,3 +90,4 @@
 | 64 | [路线图](roadmap.md)第 7 组 | 会话树：`/tree`、`/fork`、`/clone` | [0064-session-tree.md](0064-session-tree.md) |
 | 65 | [路线图](roadmap.md)第 7 组 | 导出、分享，和 `-p` 的会话 | [0065-export-and-share.md](0065-export-and-share.md) |
 | 66 | [路线图](roadmap.md)第 8 组 | 看清改动，撤销改动 | [0066-diff-and-rewind.md](0066-diff-and-rewind.md) |
+| 67 | [路线图](roadmap.md)第 8 组 | 任务列表和后台命令 | [0067-todo-and-background.md](0067-todo-and-background.md) |
