@@ -102,7 +102,7 @@ public class ProviderInterfaceTests
             Provider = "anthropic",
             Id = "claude-opus-4-8",
             SupportsThinking = true,
-            ThinkingLevels = new ThinkingLevelMap { [ThinkingLevel.High] = "high" },
+            ThinkingLevels = new HashSet<ThinkingLevel> { ThinkingLevel.High },
         };
         Assert.Equal(
             """{"provider":"anthropic","id":"claude-opus-4-8","supportsThinking":true}""",

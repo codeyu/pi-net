@@ -57,6 +57,10 @@ internal sealed class ResponsesDriver(
         {
             body["instructions"] = systemPrompt;
         }
+        if (request.Config.ThinkingLevel is { } level)
+        {
+            body["reasoning"] = new JsonObject { ["effort"] = level.Effort() };
+        }
         if (AnthropicCompatDriver.MaxOutputTokensFor(request) is > 0 and var limit)
         {
             body["max_output_tokens"] = limit;

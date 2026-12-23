@@ -52,6 +52,8 @@ tool                    function_call_output      user
 
 注意 Anthropic 的 `thinking` 文字**可以是空的**：现在的模型默认不显示思考，内容加密在 `signature` 里。看见空的就丢掉，等于丢掉了全部推理。
 
+> **后来发现的缺口**：OpenRouter 的 Chat Completions 用的是另一个字段 `reasoning_details`，这里没有处理，所以推理内容仍会丢掉。而它正是默认的服务商和协议。`--protocol openai-responses` 和 `anthropic` 不受影响。测第 63 篇时才发现：会话文件里没有思考的内容。
+
 ### 只送给原来的那一个
 
 签名和加密的内容，别的模型不认识，会拒绝整个请求。而用户随时可以用 `/model` 换模型。所以每条回答都记下是谁给的，只有协议、服务商、模型都相同才送回：

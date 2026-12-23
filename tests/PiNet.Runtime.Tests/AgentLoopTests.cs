@@ -276,7 +276,7 @@ public class AgentLoopTests
         await Collect(AgentLoop.Start(NewContext(User()), config));
 
         Assert.Equal("fake", config.Loop.Model);
-        Assert.Equal(ThinkingLevel.Off, config.Loop.ThinkingLevel);
+        Assert.Null(config.Loop.ThinkingLevel);
         Assert.Equal(ThinkingLevel.High, seen[1].Config.ThinkingLevel);
     }
 

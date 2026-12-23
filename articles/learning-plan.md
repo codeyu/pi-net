@@ -182,6 +182,8 @@ pigo 有不少提交只改文档（如 112～135 写电子书，314～329 建网
 | `[]ProviderSpec` 加 `map` 索引 | `record` 的列表；`params (string, string)[]` 让一行放下几个地址 | 第 60 篇 |
 | 传函数 `func() []string`，用时再取 | 自己实现 `IReadOnlyCollection<string>`，每次枚举时读最新内容 | 第 60 篇 |
 | `openai-go` 的类型化事件，`AsAny()` 加类型 `switch` | `switch` 事件名；条目用 `JsonElement` 保留原样 | 第 61 篇 |
+| `sync.Once` 或 `singleflight`：同时来的请求只做一次 | 字典里放 `Task<T>`，后来的人等同一个 | 第 62 篇 |
+| 空字符串 `""` 表示没有选择 | 可空的枚举 `ThinkingLevel?` | 第 63 篇 |
 | `glamour`（内部用 `goldmark`） | `Markdig` 解析，`MarkdownView` 显示 | 第 44 篇 |
 | `spinner.Tick` 消息循环 | `IApp.NextDueMs` 加 `Spinner.Frame(…, nowMs, …)` | 第 43 篇 |
 | `bool` 加位置两个字段 | 可空元组 `(int, int)?`，`null` 表示跟随 | 第 42 篇 |
@@ -281,6 +283,8 @@ pigo 有不少提交只改文档（如 112～135 写电子书，314～329 建网
 | 59 | 第 6 组：配置文件 | [0059](0059-config-file.md) | [ ] | [ ] | [ ] | [ ] |
 | 60 | 第 6 组：服务商注册表 | [0060](0060-provider-registry.md) | [ ] | [ ] | [ ] | [ ] |
 | 61 | 第 6 组：三种协议 | [0061](0061-three-protocols.md) | [ ] | [ ] | [ ] | [ ] |
+| 62 | 第 6 组：问服务商有哪些模型 | [0062](0062-model-directory.md) | [ ] | [ ] | [ ] | [ ] |
+| 63 | 第 6 组：思考等级 | [0063](0063-thinking-levels.md) | [ ] | [ ] | [ ] | [ ] |
 
 ### 薄弱点清单
 

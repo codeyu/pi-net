@@ -33,7 +33,7 @@ public sealed class ConfigurationTests : IDisposable
 
         var config = Resolve([null]);
 
-        Assert.Equal((Configuration.DefaultModel, "", 128000), (config.Model, config.Provider, config.ContextWindow));
+        Assert.Equal((Configuration.DefaultModel, "", null as int?), (config.Model, config.Provider, config.ContextWindow));
         Assert.Null(config.AllowedTools);
         Assert.Empty(config.Providers);
     }

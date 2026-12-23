@@ -84,11 +84,25 @@ internal static class Compaction
     /// goes on with the context as it is and should not try again: every attempt is
     /// a long request.
     /// </summary>
-    internal static async Task<bool> CompactIfNeededAsync(AgentContext context, LoopConfig config, EmitFunc emit, CancellationToken ct) =>
-        config.ContextWindow <= 0
-        || EstimateContext(context) <= Limit(config.ContextWindow)
-        || CutPoint(context.Messages, LastMarker(context.Messages) + 1, KeepRecent(config.ContextWindow)) == LastMarker(context.Messages) + 1
-        || await CompactAsync(context, config, emit, ct);
+    internal static async Task<bool> CompactIfNeededAsync(AgentContext context, LoopConfig config, EmitFunc emit, CancellationToken ct)
+    {
+        var window = config.ContextWindow;
+        if (config.GetContextWindow is not null)
+        {
+            if (EstimateContext(context) < FitsAnywhere)
+            {
+                return true;
+            }
+            window = config.ContextWindow = await config.GetContextWindow(ct);
+        }
+        return window <= 0
+            || EstimateContext(context) <= Limit(window)
+            || CutPoint(context.Messages, LastMarker(context.Messages) + 1, KeepRecent(window)) == LastMarker(context.Messages) + 1
+            || await CompactAsync(context, config, emit, ct);
+    }
+
+    // No model in use has a window that this would fill.
+    internal const int FitsAnywhere = 4000;
 
     /// <summary>
     /// CompactAsync summarizes everything but the most recent messages. The context

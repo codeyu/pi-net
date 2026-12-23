@@ -421,7 +421,7 @@ public sealed class CliTests : IDisposable
     [InlineData(32000, "--context-window", "32000")]
     [InlineData(0, "--context-window=0")]
     public async Task TheContextWindowCanBeGiven(int expected, params string[] args) =>
-        Assert.Equal(expected, (await RunTui(args)).Setup!.ContextWindow);
+        Assert.Equal(expected, (await RunTui(args)).Setup!.Active.ContextWindow);
 
     [Theory]
     [InlineData("-1")]

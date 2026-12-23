@@ -49,12 +49,12 @@ public sealed record Model
     public bool SupportsTools { get; init; }
 
     /// <summary>
-    /// ThinkingLevels maps unified thinking levels to this model's wire values.
-    /// Null when the model does not support thinking (decision #10). Runtime-only:
+    /// ThinkingLevels are the levels the model has, Off if it can do without
+    /// thinking. Empty when it has none, null when that is not known. Runtime-only:
     /// excluded from JSON.
     /// </summary>
     [JsonIgnore]
-    public ThinkingLevelMap? ThinkingLevels { get; init; }
+    public IReadOnlySet<ThinkingLevel>? ThinkingLevels { get; init; }
 }
 
 /// <summary>

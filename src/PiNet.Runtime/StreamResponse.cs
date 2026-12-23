@@ -17,8 +17,8 @@ public sealed class LoopConfig
     /// <summary>ApiKey is the static fallback key when GetApiKey is null or returns empty.</summary>
     public string ApiKey { get; set; } = "";
 
-    /// <summary>ThinkingLevel is the reasoning effort for requests.</summary>
-    public ThinkingLevel ThinkingLevel { get; set; }
+    /// <summary>ThinkingLevel is the reasoning effort for requests; null leaves it to the model.</summary>
+    public ThinkingLevel? ThinkingLevel { get; set; }
 
     /// <summary>
     /// Stream produces the provider stream. Required (defaults are wired by
@@ -52,6 +52,13 @@ public sealed class LoopConfig
     /// close to it, older messages are summarized. 0 = unknown, never.
     /// </summary>
     public int ContextWindow { get; set; }
+
+    /// <summary>
+    /// GetContextWindow optionally finds out the ContextWindow. It may take a
+    /// request, so it is called only once the context is large enough to matter.
+    /// Must not throw.
+    /// </summary>
+    public Func<CancellationToken, ValueTask<int>>? GetContextWindow { get; set; }
 
     /// <summary>Extra is forwarded to StreamConfig.Extra.</summary>
     public IReadOnlyDictionary<string, object?>? Extra { get; set; }

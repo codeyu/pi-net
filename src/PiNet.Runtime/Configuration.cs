@@ -27,8 +27,11 @@ public sealed record Config
     /// <summary>The provider asked for by name; empty means the model id decides.</summary>
     public required string Provider { get; init; }
 
-    /// <summary>How many tokens the model can take; 0 = never summarize.</summary>
-    public required int ContextWindow { get; init; }
+    /// <summary>How many tokens to use at most; 0 = never summarize, null = what the model can take.</summary>
+    public required int? ContextWindow { get; init; }
+
+    /// <summary>How much the model should think; null leaves it to the model.</summary>
+    public required ThinkingLevel? ThinkingLevel { get; init; }
 
     public required bool NoTools { get; init; }
 
@@ -59,6 +62,8 @@ public sealed record ConfigLayer
 
     public int? ContextWindow { get; init; }
 
+    public ThinkingLevel? ThinkingLevel { get; init; }
+
     public bool? NoTools { get; init; }
 
     public bool? NoSkills { get; init; }
@@ -84,17 +89,20 @@ public static partial class Configuration
     /// </summary>
     public const string DefaultModel = "openrouter/free";
 
-    /// <summary>
-    /// What most hosted models can take at least. pinet does not look up the real
-    /// number yet; a smaller model needs --context-window or context_window.
-    /// </summary>
+    /// <summary>What most hosted models can take at least: used when the provider does not say.</summary>
     public const int DefaultContextWindow = 128000;
+
+    /// <summary>
+    /// The most that is used without being asked for. Many models take a million
+    /// tokens now, but every request sends the whole conversation again, and
+    /// some cost double beyond a point (GPT: 272k).
+    /// </summary>
+    public const int LargestDefaultWindow = 200000;
 
     /// <summary>DefaultLayer is the base layer applied before all others: a usable configuration out of the box.</summary>
     public static ConfigLayer DefaultLayer() => new()
     {
         Model = DefaultModel,
-        ContextWindow = DefaultContextWindow,
     };
 
     /// <summary>
@@ -155,6 +163,7 @@ public static partial class Configuration
                 "model" => layer with { Model = Text(name, value) },
                 "provider" => layer with { Provider = Text(name, value) },
                 "context_window" => layer with { ContextWindow = Tokens(name, value) },
+                "thinking_level" => layer with { ThinkingLevel = Thinking(name, Text(name, value)) },
                 "no_tools" => layer with { NoTools = Flag(name, value) },
                 "no_skills" => layer with { NoSkills = Flag(name, value) },
                 "no_tui" => layer with { NoTui = Flag(name, value) },
@@ -195,6 +204,7 @@ public static partial class Configuration
                 Model = layer.Model ?? merged.Model,
                 Provider = layer.Provider ?? (layer.Model is null ? merged.Provider : null),
                 ContextWindow = layer.ContextWindow ?? merged.ContextWindow,
+                ThinkingLevel = layer.ThinkingLevel ?? merged.ThinkingLevel,
                 NoTools = layer.NoTools ?? (layer.AllowedTools is null ? merged.NoTools : null),
                 NoSkills = layer.NoSkills ?? merged.NoSkills,
                 NoTui = layer.NoTui ?? merged.NoTui,
@@ -214,7 +224,8 @@ public static partial class Configuration
         {
             Model = merged.Model,
             Provider = merged.Provider ?? "",
-            ContextWindow = merged.ContextWindow ?? DefaultContextWindow,
+            ContextWindow = merged.ContextWindow,
+            ThinkingLevel = merged.ThinkingLevel,
             NoTools = merged.NoTools ?? false,
             NoSkills = merged.NoSkills ?? false,
             NoTui = merged.NoTui ?? false,
@@ -225,14 +236,21 @@ public static partial class Configuration
     }
 
     /// <summary>
-    /// EnvLayer builds a layer from PINET_MODEL and PINET_PROVIDER (pigo: PIGO_*).
+    /// EnvLayer builds a layer from PINET_MODEL, PINET_PROVIDER and PINET_THINKING_LEVEL (pigo: PIGO_*).
     /// Unset or empty variables leave the field null. API keys are not read here:
     /// CredentialStore looks them up when they are needed (US-012).
     /// </summary>
+    /// <exception cref="ConfigException">There is no such thinking level.</exception>
     public static ConfigLayer EnvLayer(Func<string, string?> getEnvironmentVariable)
     {
         string? Read(string name) => getEnvironmentVariable(name) is { Length: > 0 } value ? value : null;
-        return new ConfigLayer { Model = Read("PINET_MODEL"), Provider = Read("PINET_PROVIDER") };
+        const string thinking = "PINET_THINKING_LEVEL";
+        return new ConfigLayer
+        {
+            Model = Read("PINET_MODEL"),
+            Provider = Read("PINET_PROVIDER"),
+            ThinkingLevel = Read(thinking) is { } level ? Thinking(thinking, level) : null,
+        };
     }
 
     private static Dictionary<string, ProviderSettings> ReadProviders(object value)
@@ -265,6 +283,11 @@ public static partial class Configuration
         Protocols.All.Contains(value)
             ? value
             : throw new ConfigException($"{name} must be one of: {string.Join(", ", Protocols.All)}");
+
+    /// <summary>Thinking reads the name of a thinking level; name says where it was given.</summary>
+    /// <exception cref="ConfigException">There is no such level.</exception>
+    public static ThinkingLevel Thinking(string name, string value) =>
+        Provider.Thinking.Parse(value) ?? throw new ConfigException($"{name} must be one of: {string.Join(", ", Provider.Thinking.Names)}");
 
     // The errors below never show the value: it may be a key in the wrong place.
 

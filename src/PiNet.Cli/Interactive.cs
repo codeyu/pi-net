@@ -30,6 +30,7 @@ internal static class Interactive
         using var terminal = Terminal.Open(TerminalOptions);
         var app = NewApp(setup, terminal.Post, Clipboard.For(text => terminal.CopyToClipboard(text)));
         app.RefreshGit();
+        _ = setup.Active.LoadAsync();
         terminal.Run(app, Terminal.DefaultFrameMs);
         return CliApp.ExitOk;
     }
@@ -37,6 +38,7 @@ internal static class Interactive
     /// <summary>RunRepl runs the REPL on the console until /exit or the end of the input.</summary>
     public static async Task<int> RunRepl(InteractiveSetup setup)
     {
+        _ = setup.Active.LoadAsync();
         // Windows reads the console through a legacy code page by default, where a
         // character that is not in it arrives as "?". A pipe has UTF-8.
         if (Console.IsInputRedirected)
@@ -78,11 +80,16 @@ internal static class Interactive
     /// <summary>NewApp builds the TUI: the resumed conversation, then any startup notices.</summary>
     internal static TuiApp NewApp(InteractiveSetup setup, Action<object> post, Clipboard? clipboard = null)
     {
-        var status = new StatusBar(setup.Active, new ContextMeter(setup.Session.Context), setup.ContextWindow, setup.Cwd,
+        var status = new StatusBar(setup.Active, new ContextMeter(setup.Session.Context), setup.Cwd,
             Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
             () => setup.Cwd.Length > 0 ? GitState.Read(setup.Cwd, setup.Approvals.IsTrusted) : null);
         var app = new TuiApp(Conversation.NewRunFn(setup), post, setup.Slash, picker: NewModelPicker(setup.Active), status: status, clipboard: clipboard)
             .WithHistory(setup.Session.Context.Messages);
+        setup.Active.Later = text => post(new NoticeMessage(text));
+        if (setup.Active.Directory is { } directory)
+        {
+            directory.Changed = () => post(new ModelsMessage());
+        }
         app.State.AddNotice(setup.Welcome);
         foreach (var notice in setup.Notices)
         {
@@ -91,9 +98,15 @@ internal static class Interactive
         return app;
     }
 
-    /// <summary>NewModelPicker offers the catalog for /models (Go: presetPickerItems and SetModelPicker).</summary>
+    /// <summary>
+    /// NewModelPicker offers the catalog for /models (Go: presetPickerItems and
+    /// SetModelPicker), then all models of the provider in use, if it has told.
+    /// </summary>
     internal static ModelPicker NewModelPicker(ActiveModel active) => new(
-        () => [.. Presets.All.Select(p => new PickerItem(p.Id, $"{p.Provider} · {p.Id} — {p.DisplayName}"))],
+        () => [.. Presets.All.Select(p => new PickerItem(p.Id, $"{p.Provider} · {p.Id} — {p.DisplayName}"))
+            .Concat((active.Directory?.Known(active.ProviderName) ?? []).Where(m => m.SupportsTools)
+                .Select(m => new PickerItem(SessionCommands.IdOf(m, active.Settings), $"{m.Provider} · {SessionCommands.Row(m, active.Settings)}")))
+            .DistinctBy(item => item.Id)],
         () => active.Model,
         model => SessionCommands.SwitchModel(active, model));
 }

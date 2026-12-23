@@ -29,7 +29,7 @@ public sealed class TuiMenuTests : IDisposable
         {
             _prompts.Add(prompt!);
             return new StartedRun(_stream = new(0), new CancellationTokenSource(), () => { });
-        }, _ => { }, _slash, picker: new ModelPicker(() => _models, () => "b/two", id =>
+        }, _ => { }, _slash, picker: new ModelPicker(() => [.. _models], () => "b/two", id =>
         {
             _switched.Add(id);
             return "switched to " + id;
@@ -239,7 +239,8 @@ public sealed class TuiMenuTests : IDisposable
         {
             Key(KeyCode.Backspace);
         }
-        _term.Press("/models\nj");
+        _term.Press("/models\n");
+        Key(KeyCode.Down);
         Key(KeyCode.Enter);
         Assert.Equal(["c/three"], _switched);
     }
@@ -278,9 +279,10 @@ public sealed class TuiMenuTests : IDisposable
         {
             Assert.Contains($"▸ {to}", _term.Text);
         }
-        _term.Press("k"); Moves("one");
         Key(KeyCode.Up); Moves("one");
-        _term.Press("jj"); Moves("three");
+        Key(KeyCode.Up); Moves("one");
+        _term.Press('n', Modifiers.Ctrl);
+        _term.Press('n', Modifiers.Ctrl); Moves("three");
         _term.Press('n', Modifiers.Ctrl); Moves("m4");
         Key(KeyCode.PageDown); Moves("m14");
         Key(KeyCode.End); Moves("m33");
@@ -290,19 +292,14 @@ public sealed class TuiMenuTests : IDisposable
 
     [Theory]
     [InlineData("esc")]
-    [InlineData("q")]
     [InlineData("ctrl+c")]
     public void ThePickerCanBeLeftWithoutSwitching(string how)
     {
-        _term.Press("/models\nxyz"); // other letters do nothing
+        _term.Press("/models\nxyz"); // finds nothing
         _term.Paste("text");
         if (how == "esc")
         {
             Key(KeyCode.Escape);
-        }
-        else if (how == "q")
-        {
-            _term.Press("q");
         }
         else
         {
@@ -324,6 +321,36 @@ public sealed class TuiMenuTests : IDisposable
         Assert.Empty(_app.State.DrainSteering()); // pigo sends "/models" to the model
         Key(KeyCode.Escape);
         Assert.True(_app.State.Running);
+    }
+
+    [Fact]
+    public void LettersSearchInThePicker()
+    {
+        _term.Press("/models\nq");
+        Assert.Contains("search: q", _term.Text);
+        Assert.Contains("nothing found", _term.Text);
+        Key(KeyCode.Enter); // nothing to choose
+        Key(KeyCode.Down);
+        Assert.StartsWith("choose a model", Rows[0]);
+
+        Key(KeyCode.Backspace);
+        _term.Paste("thr");
+        Assert.Equal(["▸ three"], Listed);
+        Key(KeyCode.Enter);
+        Assert.Equal(["c/three"], _switched);
+        Assert.Equal("", Input);
+    }
+
+    [Fact]
+    public void AListThatArrivesShowsInTheOpenPicker()
+    {
+        _term.Press("/models\n");
+        _models.Add(new("d/four", "four"));
+        _term.Post(new ModelsMessage());
+        _term.Post(new NoticeMessage("found out"));
+        _term.Press("four");
+        Assert.Equal(["▸ four"], Listed);
+        Assert.Equal("found out", Assert.Single(_app.State.Transcript).Text);
     }
 
     [Fact]

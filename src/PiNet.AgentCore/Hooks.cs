@@ -1,11 +1,10 @@
 namespace PiNet.AgentCore;
 
 /// <summary>
-/// ThinkingLevel is the unified reasoning-effort enum (agent layer). It keeps
-/// pi's full 6 levels; providers map it to their own wire format via a
-/// per-model ThinkingLevelMap (decision #10).
+/// ThinkingLevel is how much a model should think before it answers. Where one can
+/// be chosen, null means that nothing is asked for and the model does as it likes.
 /// Members are declared from lowest to highest effort and the order is load-
-/// bearing: Thinking.TryClamp compares levels with &lt;=. Do not reorder.
+/// bearing: Thinking.Fit compares levels with &lt;. Do not reorder.
 /// </summary>
 public enum ThinkingLevel
 {
@@ -15,15 +14,8 @@ public enum ThinkingLevel
     Medium,
     High,
     XHigh,
+    Max,
 }
-
-/// <summary>
-/// ThinkingLevelMap maps a unified level to a provider-specific wire value.
-/// A null value means "supported but disabled at this level"; an absent key means
-/// "this level is not supported by the model". Dictionary already distinguishes
-/// those two cases (ContainsKey vs null value), so no pointer is needed.
-/// </summary>
-public sealed class ThinkingLevelMap : Dictionary<ThinkingLevel, string?>;
 
 /// <summary>
 /// Optional distinguishes "not provided" from "provided, possibly null". Go

@@ -45,8 +45,59 @@ internal sealed class ActiveModel
 
     public IProvider Provider { get; private set; }
 
+    /// <summary>What the providers say about their models; null knows nothing.</summary>
+    public ModelDirectory? Directory { get; init; }
+
+    /// <summary>The context window the user chose, for all models; 0 = never summarize.</summary>
+    public int? FixedWindow { get; init; }
+
+    /// <summary>The thinking level the user chose; null leaves it to the model.</summary>
+    public ThinkingLevel? Thinking { get; set; }
+
+    /// <summary>What the provider says about the model, once it has.</summary>
+    public Model? Info => Directory?.Find(ProviderName, WireId);
+
+    /// <summary>The level the model gets: the chosen one, or the closest it has.</summary>
+    public ThinkingLevel? EffectiveThinking => Thinking is { } level ? PiNet.Provider.Thinking.Fit(Info?.ThinkingLevels, level) : null;
+
+    /// <summary>How many tokens to use at most, as far as is known now.</summary>
+    public int ContextWindow => WindowFor(ProviderName, WireId);
+
+    private int WindowFor(string provider, string id) => FixedWindow
+        ?? (Directory?.Find(provider, id)?.ContextWindow is > 0 and var tokens
+            ? Math.Min(tokens, Configuration.LargestDefaultWindow)
+            : Configuration.DefaultContextWindow);
+
+    /// <summary>LoadAsync gets the provider's list of models, if it can be had.</summary>
+    public Task LoadAsync(CancellationToken cancellationToken = default) => Directory?.LoadAsync(ProviderName, cancellationToken) ?? Task.CompletedTask;
+
+    /// <summary>NewLoop is a run's configuration for the model as it is now; a later switch does not change it.</summary>
+    public LoopConfig NewLoop(CredentialStore credentials)
+    {
+        var (provider, id) = (ProviderName, WireId);
+        return new LoopConfig
+        {
+            Model = id,
+            Provider = provider,
+            Stream = CliApp.NewStreamFn(Provider, provider, credentials),
+            GetApiKey = credentials.GetApiKeyAsync,
+            ThinkingLevel = EffectiveThinking,
+            GetContextWindow = async cancellationToken =>
+            {
+                if (FixedWindow is null && Directory is not null)
+                {
+                    await Directory.LoadAsync(provider, cancellationToken);
+                }
+                return WindowFor(provider, id);
+            },
+        };
+    }
+
     /// <summary>The settings of each provider.</summary>
     public IReadOnlyDictionary<string, ProviderSettings> Settings { get; }
+
+    /// <summary>Later shows a text that a command could not return at once, from any thread. Null when the front end waits.</summary>
+    public Action<string>? Later { get; set; }
 
     /// <summary>Switch changes the model, and the provider with it when the id says so.</summary>
     public void Switch(string model)
@@ -60,7 +111,7 @@ internal sealed class ActiveModel
 internal sealed record InteractiveSetup(
     ActiveModel Active, IReadOnlyList<IAgentTool> Tools,
     CredentialStore Credentials, InteractiveSession Session, SlashRegistry Slash, Approvals Approvals, IReadOnlyList<string> Notices,
-    int ContextWindow = Configuration.DefaultContextWindow, string Cwd = "")
+    string Cwd = "")
 {
     /// <summary>Welcome is the first line a front end shows.</summary>
     public string Welcome => $"pinet {CliApp.Version} · session {Session.Header.Id}"
@@ -271,14 +322,7 @@ internal static class Conversation
             var (model, providerName) = (setup.Active.Model, setup.Active.ProviderName);
             var cancel = new CancellationTokenSource();
             var agentContext = setup.Session.Context;
-            var loop = new LoopConfig
-            {
-                Model = setup.Active.WireId,
-                Provider = providerName,
-                Stream = CliApp.NewStreamFn(setup.Active.Provider, providerName, setup.Credentials),
-                GetApiKey = setup.Credentials.GetApiKeyAsync,
-                ContextWindow = setup.ContextWindow,
-            };
+            var loop = setup.Active.NewLoop(setup.Credentials);
             if (prompt is null)
             {
                 return new StartedRun(AgentRunner.Compact(agentContext, loop, cancel.Token), cancel, () =>
@@ -359,7 +403,7 @@ internal static class SessionCommands
         {
             if (args.Length == 0)
             {
-                return $"model: {active.Model} (provider: {active.ProviderName})\n/models lists some to switch to";
+                return $"model: {active.Model} (provider: {active.ProviderName})" + Describe(active) + "\n/models lists some to switch to";
             }
             if (args.Any(char.IsWhiteSpace))
             {
@@ -367,8 +411,10 @@ internal static class SessionCommands
             }
             return SwitchModel(active, args);
         }, IsAction: true));
-        registry.AddBuiltin(new SlashCommand("models", "choose a model; /models <provider> lists one provider's", SlashCommandSource.Builtin,
-            filter => ListPresets(filter, active.Settings), IsAction: true));
+        registry.AddBuiltin(new SlashCommand("models", "choose a model; /models <provider> [words] asks the provider for its list", SlashCommandSource.Builtin,
+            filter => ListModels(filter, active), IsAction: true));
+        registry.AddBuiltin(new SlashCommand("think", "show how much the model thinks, or change it: /think <level>", SlashCommandSource.Builtin,
+            level => Think(level, active), IsAction: true));
         registry.AddBuiltin(new SlashCommand("help", "list the commands", SlashCommandSource.Builtin, _ =>
             "commands:" + string.Concat(registry.List().Select(c => $"\n/{c.Name}" + (c.Description.Length > 0 ? " — " + Brief(c.Description) : ""))),
             IsAction: true));
@@ -389,9 +435,94 @@ internal static class SessionCommands
             return $"\"{model}\" is a provider, not a model: write /model {model}:MODEL-ID";
         }
         active.Switch(model);
-        // Whether the id exists shows only when it is used.
-        return $"model: {active.Model} (provider: {active.ProviderName}) from your next message";
+        _ = active.LoadAsync();
+        return $"model: {active.Model} (provider: {active.ProviderName}) from your next message"
+            // Only a hint: a list can leave out models that work.
+            + (active.Directory?.Known(active.ProviderName) is not null && active.Info is null ? $"\n{active.ProviderName} does not list this model, check the name" : "");
     }
+
+    private static string Describe(ActiveModel active)
+    {
+        var text = $"\ncontext: {active.ContextWindow} tokens" + (active.FixedWindow is not null ? ", as you set it"
+            : active.Info?.ContextWindow is > 0 and var window ? window > active.ContextWindow ? $"; the model can take {window}, set context_window to use more" : ""
+            : ", a guess: the provider has not said");
+        return text + "\nthinking: " + ThinkingText(active);
+    }
+
+    private static string ThinkingText(ActiveModel active)
+    {
+        var levels = active.Info?.ThinkingLevels;
+        var has = levels is null ? "" : levels.Count == 0 ? "; the model has no levels" : $"; the model has: {string.Join(", ", levels.Order().Select(l => l.ToWire()))}";
+        return active.Thinking is not { } wanted ? "up to the model" + has
+            : active.EffectiveThinking is not { } level ? $"up to the model, not {wanted.ToWire()}" + has
+            : level == wanted ? level.ToWire() + has
+            : $"{level.ToWire()}, the closest to {wanted.ToWire()}" + has;
+    }
+
+    // Think is /think (pigo: also /effect, a slip for effort).
+    private static string Think(string name, ActiveModel active)
+    {
+        name = name.ToLowerInvariant();
+        var names = string.Join("|", Thinking.Names) + "|default";
+        if (name.Length == 0)
+        {
+            return $"thinking: {ThinkingText(active)}\nchange it with /think <{names}>";
+        }
+        var level = Thinking.Parse(name);
+        if (level is null && name != "default")
+        {
+            return $"thinking not changed: \"{name}\" is not one of {names}";
+        }
+        active.Thinking = level;
+        return $"thinking: {ThinkingText(active)}, from your next message";
+    }
+
+    private const int MaxListed = 40;
+
+    // ListModels is /models with arguments: a provider, then words to look for.
+    // The provider is asked in the background if there is somebody to tell later;
+    // pigo stops the whole screen for up to ten seconds.
+    private static string ListModels(string args, ActiveModel active)
+    {
+        var words = args.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        var presets = ListPresets(words.FirstOrDefault() ?? "", active.Settings);
+        if (words.Length == 0 || active.Directory is null
+            || (ProviderRegistry.Find(words[0].ToLowerInvariant())?.Name ?? active.Settings.Keys.FirstOrDefault(n => n.Equals(words[0], StringComparison.OrdinalIgnoreCase))) is not { } provider)
+        {
+            return presets;
+        }
+        var list = active.Directory.ListAsync(provider, retry: true);
+        if (active.Later is { } later && !list.IsCompleted)
+        {
+            list.ContinueWith(_ => later(Text()), TaskScheduler.Default);
+            return $"asking {provider} for its models…";
+        }
+        return Text();
+
+        string Text()
+        {
+            IReadOnlyList<Model> all;
+            try
+            {
+                all = list.GetAwaiter().GetResult();
+            }
+            catch (Exception e)
+            {
+                return $"{e.Message}\n{presets}";
+            }
+            var found = all.Where(m => m.SupportsTools && words.Skip(1).All(w => $"{m.Id} {m.DisplayName}".Contains(w, StringComparison.OrdinalIgnoreCase))).ToList();
+            return $"{provider}: {found.Count} models; /model <model-id> switches"
+                + string.Concat(found.Take(MaxListed).Select(m => $"\n  {Row(m, active.Settings)}"))
+                + (found.Count > MaxListed ? $"\n  … and {found.Count - MaxListed} more; add a word to search, as in /models {provider} {found[^1].Id.Split('/')[^1].Split('-')[0]}" : "");
+        }
+    }
+
+    /// <summary>IdOf is what the user writes to get a model from a list.</summary>
+    internal static string IdOf(Model model, IReadOnlyDictionary<string, ProviderSettings> settings) => ModelChoice.With(model.Provider, model.Id, settings);
+
+    /// <summary>Row is a model in a list: its id, its name, and how much it can take.</summary>
+    internal static string Row(Model model, IReadOnlyDictionary<string, ProviderSettings> settings) =>
+        IdOf(model, settings) + (model.DisplayName is { Length: > 0 } name ? $" — {name}" : "") + (model.ContextWindow > 0 ? $" · {model.ContextWindow / 1000}k" : "");
 
     // Brief keeps /help readable: a skill's description is written for a model and
     // can be a whole paragraph.

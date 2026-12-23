@@ -24,6 +24,12 @@ internal sealed record RunDoneMessage(int RunId, Exception? Error);
 /// <summary>GitStateMessage carries the git state, read in the background, to the UI thread.</summary>
 internal sealed record GitStateMessage(GitState? State);
 
+/// <summary>NoticeMessage carries what a command found out in the background.</summary>
+internal sealed record NoticeMessage(string Text);
+
+/// <summary>ModelsMessage says that a provider's list of models has arrived.</summary>
+internal sealed record ModelsMessage;
+
 /// <summary>TuiApp is the interactive UI: a transcript above; a hint, the input line and the status bar below.</summary>
 internal sealed class TuiApp(
     RunFn run, Action<object> post, SlashRegistry? slash = null, TuiTheme? theme = null, ModelPicker? picker = null,
@@ -39,7 +45,7 @@ internal sealed class TuiApp(
     private SelectList<SlashCommand>? _menu;
 
     // The models to choose from; while open, it takes all keys and the screen.
-    private SelectList<PickerItem>? _picker;
+    private PickerList? _picker;
 
     // The transcript's size in the last frame, without the scrollbar: how far a page is.
     private (int Width, int Height) _view;
@@ -123,6 +129,12 @@ internal sealed class TuiApp(
                     status.Git = git.State;
                 }
                 return true;
+            case EventKind.Message when ev.Message is NoticeMessage notice:
+                State.AddNotice(notice.Text);
+                return true;
+            case EventKind.Message when ev.Message is ModelsMessage:
+                _picker?.Replace(picker!.Items());
+                return true;
             case EventKind.Paste:
                 Paste(ev.Paste ?? "");
                 return true;
@@ -141,6 +153,7 @@ internal sealed class TuiApp(
     {
         if (_picker is not null)
         {
+            _picker.Type(text);
             return;
         }
         State.DisarmCtrlC();
@@ -239,8 +252,7 @@ internal sealed class TuiApp(
             if (text.Trim() == "/models" && picker?.Items() is { Count: > 0 } models)
             {
                 State.DisarmCtrlC();
-                var current = picker.Current();
-                _picker = new(models, models.ToList().FindIndex(m => m.Id == current));
+                _picker = new(models, picker.Current());
                 return true;
             }
             // What was typed decides, not a paste: "/usr/bin …" in one is no command.
@@ -286,7 +298,7 @@ internal sealed class TuiApp(
         {
             if (_picker is not null)
             {
-                _picker.Move(Math.Sign(mouse.WheelDelta));
+                _picker.Shown?.Move(Math.Sign(mouse.WheelDelta));
             }
             else
             {
@@ -481,32 +493,43 @@ internal sealed class TuiApp(
     internal static string? CommandPrefix(string line) =>
         line.StartsWith('/') && !line.Any(char.IsWhiteSpace) ? line[1..] : null;
 
-    private void HandlePickerKey(SelectList<PickerItem> models, KeyEvent key)
+    // Letters search. pigo has j, k and q for keys here, but a list of 400 models
+    // needs the search more.
+    private void HandlePickerKey(PickerList models, KeyEvent key)
     {
         var move = ListMove(key) is var one and not 0 ? one
-            : key.IsChar('k') ? -1
-            : key.IsChar('j') ? 1
             : key.Modifiers != Modifiers.None ? 0
             : key.Code switch
             {
                 KeyCode.PageUp => -10,
                 KeyCode.PageDown => 10,
-                KeyCode.Home => -models.Items.Count,
-                KeyCode.End => models.Items.Count,
+                KeyCode.Home => int.MinValue,
+                KeyCode.End => int.MaxValue,
                 _ => 0,
             };
         if (move != 0)
         {
-            models.Move(move);
+            models.Shown?.Move(move);
         }
         else if (key.Is(KeyCode.Enter, Modifiers.None))
         {
-            _picker = null;
-            State.AddNotice(picker!.Switch(models.Current.Id));
+            if (models.Shown is { } shown)
+            {
+                _picker = null;
+                State.AddNotice(picker!.Switch(shown.Current.Id));
+            }
         }
-        else if (key.Is(KeyCode.Escape, Modifiers.None) || key.IsCtrl('c') || key.IsChar('q'))
+        else if (key.Is(KeyCode.Escape, Modifiers.None) || key.IsCtrl('c'))
         {
             _picker = null;
+        }
+        else if (key.Is(KeyCode.Backspace, Modifiers.None))
+        {
+            models.Erase();
+        }
+        else if (key.Code == KeyCode.Char && (key.Modifiers & ~Modifiers.Shift) == Modifiers.None)
+        {
+            models.Type(key.Rune.ToString());
         }
     }
 
@@ -551,7 +574,13 @@ internal sealed class TuiApp(
         {
             frame.SetString(area.X, area.Y, TextLayout.Truncate(PickerTitle, area.Width), _theme.Accent, area.Width, default);
             var current = picker!.Current();
-            RenderList(frame, new Rect(area.X, area.Y + 2, area.Width, area.Height - 2), _picker,
+            frame.SetString(area.X, area.Y + 1, TextLayout.Truncate("search: " + _picker.Search, area.Width), _theme.System, area.Width, default);
+            if (_picker.Shown is not { } shown)
+            {
+                frame.SetString(area.X, area.Y + 2, "nothing found · Backspace to widen the search", Style.Default, area.Width, default);
+                return;
+            }
+            RenderList(frame, new Rect(area.X, area.Y + 2, area.Width, area.Height - 2), shown,
                 item => (item.Id == current ? "✓ " : "") + item.Label, Style.Default);
             return;
         }
@@ -698,7 +727,7 @@ internal sealed class TuiApp(
             : (Math.Clamp((int)((long)above * room / hidden), 1, room - 1), size);
     }
 
-    internal const string PickerTitle = "choose a model · ↑↓ to move · Enter to switch · Esc to cancel";
+    internal const string PickerTitle = "choose a model · type to search · ↑↓ to move · Enter to switch · Esc to cancel";
 
     // RenderList draws the part of list around its highlight, one row each. The
     // marker shows the highlight without color.

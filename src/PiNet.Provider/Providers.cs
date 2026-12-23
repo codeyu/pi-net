@@ -45,6 +45,23 @@ public static class Providers
     public static IProvider Create(
         string name, string? protocol = null, string? baseUrl = null, IReadOnlyList<Model>? models = null, HttpClient? client = null)
     {
+        (protocol, baseUrl) = Address(name, protocol, baseUrl);
+        models ??= [];
+        var needsKey = ProviderRegistry.Find(name)?.NeedsKey ?? false;
+        var headers = name == "openrouter" ? OpenRouterHeaders : null;
+        return protocol switch
+        {
+            Protocols.OpenAI => new OpenAICompatDriver(name, baseUrl, models, needsKey, headers, client),
+            Protocols.OpenAIResponses => new ResponsesDriver(name, baseUrl, models, needsKey, headers, client),
+            Protocols.Anthropic => new AnthropicCompatDriver(name, baseUrl, models, needsKey, headers, client),
+            _ => throw new ProviderConfigException($"unknown protocol \"{protocol}\" (there are: {string.Join(", ", Protocols.All)})"),
+        };
+    }
+
+    /// <summary>Address fills in what the registry knows about a provider.</summary>
+    /// <exception cref="ProviderConfigException">There is no address for this protocol.</exception>
+    internal static (string Protocol, string BaseUrl) Address(string name, string? protocol, string? baseUrl)
+    {
         var spec = ProviderRegistry.Find(name);
         protocol ??= spec?.DefaultProtocol ?? Protocols.OpenAI;
         if (string.IsNullOrEmpty(baseUrl))
@@ -54,16 +71,7 @@ public static class Providers
                     ? $"{name}: no address"
                     : $"{name} is not known to speak {protocol}, only {string.Join(", ", spec.Addresses.Select(a => a.Protocol))}; if it does, give the address too");
         }
-        models ??= [];
-        var needsKey = spec?.NeedsKey ?? false;
-        var headers = name == "openrouter" ? OpenRouterHeaders : null;
-        return protocol switch
-        {
-            Protocols.OpenAI => new OpenAICompatDriver(name, baseUrl, models, needsKey, headers, client),
-            Protocols.OpenAIResponses => new ResponsesDriver(name, baseUrl, models, needsKey, headers, client),
-            Protocols.Anthropic => new AnthropicCompatDriver(name, baseUrl, models, needsKey, headers, client),
-            _ => throw new ProviderConfigException($"unknown protocol \"{protocol}\" (there are: {string.Join(", ", Protocols.All)})"),
-        };
+        return (protocol, baseUrl);
     }
 
     // How OpenRouter knows which application sends a request (optional).
@@ -239,8 +247,26 @@ internal sealed class OpenAICompatDriver(
         {
             body["tools"] = tools;
         }
+        switch (request.Config.ThinkingLevel)
+        {
+            case null:
+                break;
+            case ThinkingLevel.Off when HasThinkingSwitch(provider):
+                body["thinking"] = new JsonObject { ["type"] = "disabled" };
+                break;
+            case { } level when provider == "openrouter":
+                body["reasoning"] = new JsonObject { ["effort"] = level.Effort() };
+                break;
+            case { } level:
+                body["reasoning_effort"] = level.Effort();
+                break;
+        }
         return JsonSerializer.SerializeToUtf8Bytes(body);
     }
+
+    // These take the level as everybody does, but "off" in a field of its own.
+    private static bool HasThinkingSwitch(string provider) =>
+        provider is "deepseek" or "zai" or "zai-coding" or "bigmodel" or "bigmodel-coding" or "moonshotai" or "moonshotai-cn" or "kimi-coding";
 
     // EncodeMessage maps one message onto the OpenAI wire shape. An assistant
     // message carries content + tool_calls in a single entry; a tool result
@@ -345,9 +371,12 @@ internal sealed class AnthropicCompatDriver(
     // accepts this many.
     internal const int DefaultMaxTokens = 32000;
 
+    // For the two highest thinking levels; Anthropic's advice for them.
+    internal const int HighMaxTokens = 64000;
+
     // There is a newer version, but nothing in it concerns this request, and those
     // who copied the API know only this one.
-    private const string Version = "2023-06-01";
+    internal const string Version = "2023-06-01";
 
     public string Name => name;
 
@@ -403,7 +432,17 @@ internal sealed class AnthropicCompatDriver(
             body["cache_control"] = new JsonObject { ["type"] = "ephemeral" };
         }
         var maxTokens = MaxOutputTokensFor(request);
-        body["max_tokens"] = maxTokens > 0 ? maxTokens : DefaultMaxTokens;
+        var level = request.Config.ThinkingLevel;
+        body["max_tokens"] = maxTokens > 0 ? maxTokens : level >= ThinkingLevel.XHigh ? HighMaxTokens : DefaultMaxTokens;
+        if (level == ThinkingLevel.Off)
+        {
+            body["thinking"] = new JsonObject { ["type"] = "disabled" };
+        }
+        else if (level is { } effort)
+        {
+            // There is no minimal.
+            body["output_config"] = new JsonObject { ["effort"] = (effort == ThinkingLevel.Minimal ? ThinkingLevel.Low : effort).Effort() };
+        }
         if (EncodeTools(request.Context.Tools) is { } tools)
         {
             body["tools"] = tools;

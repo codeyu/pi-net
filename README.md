@@ -130,7 +130,9 @@ description: 审查一个文件
 |------|------|
 | `/model` | 显示当前模型 |
 | `/model <模型>` | 从下一条消息开始换用另一个模型，对话保留 |
-| `/models` | 打开列表选择模型，Enter 切换，Esc 取消；`/models nvidia` 以文字列出一家的模型 |
+| `/models` | 打开列表选择模型，打字可以搜索，Enter 切换，Esc 取消 |
+| `/models <服务商> [词]` | 向服务商询问它现在有哪些模型，例如 `/models openrouter claude` |
+| `/think <等级>` | 让模型多想或少想：`off`、`minimal`、`low`、`medium`、`high`、`xhigh`、`max`，或 `default`（由模型决定） |
 | `/help` | 列出所有命令和 skill |
 | `/trust` | 显示执行前是否会询问；`/trust on`、`once`、`off` 可以改变 |
 | `/compact` | 把较早的对话写成摘要，腾出空间 |
@@ -140,7 +142,7 @@ description: 审查一个文件
 
 对话接近模型的上限时，pinet 会先让模型把较早的内容写成摘要，之后只发送摘要和最近的消息。这会多用一次请求。你看到的对话和会话文件都保持完整，但模型只知道摘要里的内容，细节可能丢失。
 
-pinet 默认按 128000 个 token 计算。使用更小的模型时，请用 `--context-window` 指定，尤其是本地的 Ollama：它的上限由 Ollama 自己的设置决定，常常小得多。
+pinet 会向服务商询问模型的上限，最多使用 200000 个 token；问不到时按 128000 计算。想用更多，或者服务商没有说明时，请用 `--context-window` 指定，尤其是本地的 Ollama：它的上限由 Ollama 自己的设置决定，常常小得多。`/model` 会显示当前的数字。
 
 #### 执行前的确认
 
@@ -210,7 +212,8 @@ pinet -p "总结这个项目" --allowed-tools read,grep,find
 | `--disallowed-tools <名单>` | — | 去掉这些工具，优先于 `--allowed-tools` |
 | `-a`, `--approve` | 关 | 这次会话里执行前不询问 |
 | `--no-skills` | 关 | 不加载 skill |
-| `--context-window <n>` | 128000 | 模型能接受多少 token，接近时压缩较早的对话；`0` 表示从不自动压缩 |
+| `--context-window <n>` | 模型的上限，最多 200000 | 模型能接受多少 token，接近时压缩较早的对话；`0` 表示从不自动压缩 |
+| `--thinking-level <等级>` | 由模型决定 | 与 `/think` 相同。模型没有这个等级时，用低一级的；等级越高越慢、越贵 |
 | `--list-sessions` | — | 列出保存的会话，然后退出 |
 | `--resume <id>` | — | 在交互界面里恢复指定的会话 |
 | `--continue` | — | 在交互界面里恢复最近的会话 |
@@ -229,6 +232,7 @@ pinet -p "总结这个项目" --allowed-tools read,grep,find
 model = "openrouter/free"
 # provider = "nvidia"          # 与 --provider 相同
 # context_window = 32000
+# thinking_level = "high"
 # no_tui = true
 # no_skills = true
 # no_tools = true
@@ -246,7 +250,7 @@ model = "openrouter/free"
 # base_url = "http://localhost:8080/v1"
 ```
 
-- 优先级：命令行参数 > 环境变量 `PINET_MODEL`、`PINET_PROVIDER` > 配置文件 > 默认值。
+- 优先级：命令行参数 > 环境变量 `PINET_MODEL`、`PINET_PROVIDER`、`PINET_THINKING_LEVEL` > 配置文件 > 默认值。
 - 在命令行上换了模型时，文件里的 `provider` 不再起作用。
 - 文字要加引号。写错的设置会报错，pinet 不会启动。
 - key 不能写在这个文件里。

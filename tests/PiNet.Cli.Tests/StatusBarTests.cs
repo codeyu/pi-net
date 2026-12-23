@@ -23,7 +23,7 @@ public sealed class StatusBarTests : IDisposable
     private static ContextMeter Meter(int tokens) => new(new AgentContext { SystemPrompt = new string('x', tokens * 4) });
 
     private static StatusBar Bar(int tokens = 32000, int window = 128000, GitState? git = null) =>
-        new(new ActiveModel("ollama/m"), Meter(tokens), window, "/work/app", "/home/me", () => null) { Git = git };
+        new(new ActiveModel("ollama/m") { FixedWindow = window }, Meter(tokens), "/work/app", "/home/me", () => null) { Git = git };
 
     private string Git(params string[] args)
     {
@@ -83,6 +83,16 @@ public sealed class StatusBarTests : IDisposable
         Assert.StartsWith("ollama/m · context ~32k · ", Bar(window: 0).Render(200));
         Assert.Contains("context 100% of 8k", Bar(window: 8000).Render(200));
         Assert.Contains("context ~999 ", Bar(tokens: 999, window: 0).Render(200));
+    }
+
+    [Fact]
+    public void AThinkingLevelIsShownOnceChosen()
+    {
+        var active = new ActiveModel("ollama/m") { FixedWindow = 0 };
+        var bar = new StatusBar(active, Meter(1), "", "", () => null);
+        Assert.Equal("ollama/m · context ~1", bar.Render(200));
+        active.Thinking = ThinkingLevel.High;
+        Assert.Equal("ollama/m · thinking high · context ~1", bar.Render(200));
     }
 
     [Fact]

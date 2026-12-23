@@ -112,7 +112,8 @@ public sealed record StreamConfig
 {
     public string ApiKey { get; init; } = "";
 
-    public ThinkingLevel ThinkingLevel { get; init; }
+    /// <summary>ThinkingLevel is how much the model should think; null leaves it to the model.</summary>
+    public ThinkingLevel? ThinkingLevel { get; init; }
 
     /// <summary>Extra holds provider-specific options; opaque to the loop.</summary>
     public IReadOnlyDictionary<string, object?>? Extra { get; init; }

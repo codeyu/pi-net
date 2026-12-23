@@ -152,6 +152,10 @@ internal static class AgentLoop
         {
             try
             {
+                if (config.GetContextWindow is not null)
+                {
+                    config.ContextWindow = await config.GetContextWindow(cancellationToken);
+                }
                 await Compaction.CompactAsync(agentContext, config, stream.EmitAsync, cancellationToken);
                 stream.SetResult([]);
             }

@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Implementation Notes — pi-net 第 62、63 篇（路线图第 6 组第 3 部分）</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: #FAF9F6;
+      color: #1a1a1a;
+      padding: 2.5rem 2rem;
+      line-height: 1.7;
+    }
+    .container { max-width: 800px; margin: 0 auto; }
+    h1 { font-size: 1.375rem; font-weight: 700; margin-bottom: 0.25rem; }
+    .meta { color: #8B8680; font-size: 0.8125rem; margin-bottom: 2rem; }
+    h2 {
+      font-size: 1rem;
+      font-weight: 600;
+      margin-top: 2rem;
+      margin-bottom: 0.75rem;
+      padding-bottom: 0.375rem;
+      border-bottom: 1px solid #E8E4DE;
+      display: flex; align-items: center; gap: 0.5rem;
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+    .dot.design { background: #5B8A72; }
+    .dot.deviation { background: #D97757; }
+    .dot.tradeoff { background: #4A6FA5; }
+    .dot.question { background: #D4A843; }
+    .item {
+      background: #FFFFFF;
+      border: 1px solid #E8E4DE;
+      border-radius: 8px;
+      padding: 1rem 1.25rem;
+      margin-bottom: 0.75rem;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.03);
+    }
+    .item h3 { font-size: 0.875rem; font-weight: 600; margin-bottom: 0.375rem; }
+    .item p { font-size: 0.8125rem; color: #4A4540; margin-bottom: 0.375rem; }
+    .label {
+      display: inline-block; font-size: 0.6875rem; font-weight: 500;
+      padding: 0.125rem 0.5rem; border-radius: 4px; margin-right: 0.375rem;
+    }
+    .label-design { background: #F5F8F6; color: #5B8A72; border: 1px solid #5B8A72; }
+    .label-deviation { background: #FFF5F0; color: #D97757; border: 1px solid #D97757; }
+    .label-tradeoff { background: #F0F4F8; color: #4A6FA5; border: 1px solid #4A6FA5; }
+    .label-question { background: #FDF8F0; color: #D4A843; border: 1px solid #D4A843; }
+    .none { color: #B0AAA4; font-style: italic; font-size: 0.8125rem; }
+    code { background: #F0EEE9; padding: 0.05rem 0.3rem; border-radius: 3px; font-size: 0.78rem; }
+    .footer { text-align: center; margin-top: 2.5rem; color: #B0AAA4; font-size: 0.6875rem; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Implementation Notes</h1>
+    <p class="meta">pi-net 第 62、63 篇 &mdash; 路线图第 6 组第 3 部分：在线列出模型、上下文上限、思考等级 &mdash; 2026-12-24</p>
+    <p class="meta">对应 pigo 第 146、273、299、345、352、369 个提交；结构仿照 pigo 的决策记录（MIT, &copy; smallnest），内容是 C# 实现中的决策。</p>
+
+    <h2><span class="dot design"></span> Design Decisions</h2>
+    <div class="item">
+      <h3><span class="label label-design">Design</span> 一份列表，三种用途</h3>
+      <p><code>/models</code>、上下文上限、思考等级都来自同一个请求。只问正在使用的服务商，或者用户点名的。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Design</span> 需要时才问上限</h3>
+      <p><code>LoopConfig.GetContextWindow</code> 是函数。对话不到 4000 token 时不调用，所以短的 <code>-p</code> 不多发请求。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Design</span> 缓存 <code>Task</code></h3>
+      <p>同时来的人共用一个请求；失败后只有用户主动要求才重试。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Design</span> 保存用户选择的等级，发送时才换算</h3>
+      <p>换模型后不会丢掉原来的选择。</p>
+    </div>
+
+    <h2><span class="dot deviation"></span> Deviations</h2>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 思考等级默认不发送</h3>
+      <p>pigo 默认 <code>medium</code>。每个模型有自己的默认值，不应该悄悄改变。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> Anthropic 用等级的名字，不用 token 预算</h3>
+      <p>较新的 Claude 收到预算会返回 400。第 9 篇的换算代码已删除。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 选择器里的字母用来搜索</h3>
+      <p>pigo 的 <code>j</code>、<code>k</code>、<code>q</code> 不再是移动和退出。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 列表在后台取</h3>
+      <p>pigo 在界面线程上等，最多 10 秒。</p>
+    </div>
+
+    <h2><span class="dot tradeoff"></span> Tradeoffs</h2>
+    <div class="item">
+      <h3><span class="label label-tradeoff">Tradeoff</span> 自动使用的上限最多 200000</h3>
+      <p>每次请求都重发整段对话，有的模型超过某个长度还会加价。想用一百万要自己设置。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-tradeoff">Tradeoff</span> 等级没有时用低一级的</h3>
+      <p>不多花钱，并告诉用户。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-tradeoff">Tradeoff</span> 模型不在列表里时只提醒</h3>
+      <p>列表可能不全。</p>
+    </div>
+
+    <h2><span class="dot question"></span> Open Questions</h2>
+    <div class="item">
+      <h3><span class="label label-question">Question</span> OpenRouter 的 Chat Completions 丢掉推理内容</h3>
+      <p>它用 <code>reasoning_details</code>，第 61 篇没有处理。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-question">Question</span> Ollama 的上限</h3>
+      <p>列表里没有，实际值由它自己的设置决定。没有在真实的 Ollama 上试过。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-question">Question</span> 对话中途换等级会让缓存失效</h3>
+      <p>官方有写进消息里的办法，只有部分模型支持。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-question">Question</span> Claude 和 GPT 的等级没有真实试过</h3>
+      <p>需要付费，只按官方文档实现。</p>
+    </div>
+
+    <p class="footer">pi-net implementation notes</p>
+  </div>
+</body>
+</html>

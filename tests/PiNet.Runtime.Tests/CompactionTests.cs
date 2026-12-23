@@ -110,6 +110,34 @@ public sealed class CompactionTests
         Assert.Equal(2, provider.CallCount);
     }
 
+    [Theory]
+    [InlineData(500, 0)]   // no window is that small: not worth a request
+    [InlineData(3000, 1)]
+    public async Task TheWindowIsAskedForOnceItMatters(int tokens, int expected)
+    {
+        var provider = new FauxProvider(expected > 0 ? [TextTurn("SUMMARY"), TextTurn("answer")] : [TextTurn("answer")]);
+        var context = Context(User(tokens), Reply(tokens), User(tokens / 2), Reply(tokens / 6), User(10, "now"));
+        var config = NewRunConfig(provider);
+        var asked = 0;
+        config.Loop.GetContextWindow = _ => ValueTask.FromResult(asked++ is 0 ? Window : 0);
+
+        var events = await Collect(AgentLoop.Start(context, config));
+
+        Assert.Equal(expected, asked);
+        Assert.Equal(expected, events.OfType<CompactionEndEvent>().Count(e => e.Summarized > 0));
+        Assert.Equal(0, config.Loop.ContextWindow); // the caller's own is not touched
+    }
+
+    [Fact]
+    public async Task ACompactionByHandAsksForTheWindow()
+    {
+        var context = Context(User(3000), Reply(3000), User(1500), Reply(500));
+        var config = Config(new FauxProvider(TextTurn("SUMMARY")), 0);
+        config.GetContextWindow = _ => ValueTask.FromResult(Window);
+        await Collect(AgentLoop.Compact(context, config, default));
+        Assert.Equal(2, context.Messages.OfType<CompactionMessage>().Single().KeptCount); // without: nothing to do
+    }
+
     [Fact]
     public async Task ASecondCompactionBuildsOnTheFirst()
     {

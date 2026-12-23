@@ -94,7 +94,7 @@ internal sealed record ModelChoice(string Model, IReadOnlyDictionary<string, Pro
 
     // With writes the provider into an id, unless the id means it already. So the
     // rest of pinet, the session file and /model have one way to say which model it is.
-    private static string With(string provider, string model, IReadOnlyDictionary<string, ProviderSettings> settings) =>
+    internal static string With(string provider, string model, IReadOnlyDictionary<string, ProviderSettings> settings) =>
         Resolve(model, settings).Provider == provider ? model : $"{provider}:{model}";
 
     private static string Qualify(Config config, string baseUrl, Dictionary<string, ProviderSettings> settings)

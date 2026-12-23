@@ -262,7 +262,7 @@ public class TuiAppTests
         var usage = new AssistantMessage([new TextContent("x")]) { StopReason = StopReasons.EndTurn, Usage = new Usage(30000, 2000) };
         var context = new AgentContext();
         var stream = new EventStream<AgentEvent, IReadOnlyList<Message>>(0);
-        var bar = new StatusBar(new ActiveModel("ollama/m"), new ContextMeter(context), 128000, "", "", () => new GitState("main", ++reads));
+        var bar = new StatusBar(new ActiveModel("ollama/m"), new ContextMeter(context), "", "", () => new GitState("main", ++reads));
         var app = new TuiApp((_, _) => new StartedRun(stream, new CancellationTokenSource(), () => context.Messages.Add(usage)), posted.Enqueue, status: bar);
         using var term = new TestTerminal(app, 60, 12, new TerminalOptions());
         Assert.Contains("context 0% of 128k", term.Text);

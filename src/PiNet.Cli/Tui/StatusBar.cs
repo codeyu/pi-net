@@ -3,12 +3,13 @@
 // colored blocks joined by arrows from the private-use area, which show as boxes
 // without a Nerd Font; this is plain text.
 
+using PiNet.Provider;
 using PiNet.Runtime;
 
 namespace PiNet.Cli.Tui;
 
-/// <summary>StatusBar knows what the status line says. window is the model's context window, 0 for unknown.</summary>
-internal sealed class StatusBar(ActiveModel active, ContextMeter meter, int window, string cwd, string home, Func<GitState?> readGit)
+/// <summary>StatusBar knows what the status line says.</summary>
+internal sealed class StatusBar(ActiveModel active, ContextMeter meter, string cwd, string home, Func<GitState?> readGit)
 {
     /// <summary>The model's context, which follows the run's events.</summary>
     public ContextMeter Meter => meter;
@@ -25,7 +26,7 @@ internal sealed class StatusBar(ActiveModel active, ContextMeter meter, int wind
     /// </summary>
     public string Render(int width)
     {
-        string[] parts = [active.Model, ContextText(), Git?.Text() ?? "", ShortPath(cwd, home)]; // by importance
+        string[] parts = [active.Model, active.EffectiveThinking is { } level ? "thinking " + level.ToWire() : "", ContextText(), Git?.Text() ?? "", ShortPath(cwd, home)]; // by importance
         for (var count = parts.Length; count > 0; count--)
         {
             var line = string.Join(" · ", parts.Take(count).Where(p => p.Length > 0));
@@ -37,7 +38,7 @@ internal sealed class StatusBar(ActiveModel active, ContextMeter meter, int wind
         return "";
     }
 
-    private string ContextText() => window > 0
+    private string ContextText() => active.ContextWindow is > 0 and var window
         ? $"context {(int)Math.Min(100, (100L * meter.Tokens + window / 2) / window)}% of {Thousands(window)}"
         : $"context ~{Thousands(meter.Tokens)}";
 

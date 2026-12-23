@@ -12,6 +12,8 @@
 - **长对话**：接近模型上限时自动压缩成摘要，也可以用 `/compact`。
 - **会话**：自动保存，用 `--continue` 或 `--resume` 恢复。
 - **模型**：29 家服务商，包括 OpenRouter、Anthropic、OpenAI、Google、DeepSeek 和本地 Ollama，也可以添加自己的；用 `/model`、`/models` 切换。
+- **在线列出模型**：`/models <服务商> [词]`；自动使用每个模型的上下文上限，最多 200000。
+- **思考等级**：`/think`、`--thinking-level`。
 - **协议**：OpenAI Chat Completions、OpenAI Responses、Anthropic Messages（`--protocol`）。
 - **配置文件**：`~/.pinet/config.toml` 保存常用的设置；`--provider` 和 `--api-key` 用于单次运行。
 - **输入**：多行、历史、长粘贴折叠、鼠标选择和复制。
@@ -20,7 +22,8 @@
 ### 已知的限制
 
 - 不能粘贴或发送图片。
-- 不知道每个模型的上下文上限，默认按 128000 计算。
+- 服务商没有说明上下文上限时按 128000 计算，本地的 Ollama 就是这样。
+- 不显示模型思考的内容。
 - 恢复会话时不恢复当时的模型。
 - 会话文件是明文。
 - 模型不会自己选用 skill；skill 的 `allowed-tools` 不起作用。

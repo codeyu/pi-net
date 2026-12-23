@@ -24,12 +24,12 @@ public sealed class ReplTests : IDisposable
         var session = resume.Length > 0
             ? InteractiveSession.Resume(_store, resume, "system", tools)
             : InteractiveSession.Create(_store, "faux", "faux", "system", tools);
-        var active = new ActiveModel("faux", "faux", provider);
+        var active = new ActiveModel("faux", "faux", provider) { FixedWindow = 8000 };
         var slash = new SlashRegistry();
         var approvals = new Approvals(new TrustStore(Path.Combine(_store.Directory, "trust.json")), _store.Directory, approved);
         SessionCommands.Add(slash, active, approvals);
         slash.AddUser(new SlashCommand("twice", "", SlashCommandSource.User, args => $"{args} {args}"));
-        var setup = new InteractiveSetup(active, tools, new CredentialStore(getEnvironmentVariable: _ => null), session, slash, approvals, ["a startup notice"], ContextWindow: 8000);
+        var setup = new InteractiveSetup(active, tools, new CredentialStore(getEnvironmentVariable: _ => null), session, slash, approvals, ["a startup notice"]);
         return new Repl(setup, Conversation.NewRunFn(setup), input, _out, color);
     }
 

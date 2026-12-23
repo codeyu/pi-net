@@ -37,8 +37,8 @@ public sealed class ConfigFileTests : IDisposable
         return (code, stderr.ToString().Trim(), setup);
     }
 
-    // Receive answers one request with 400, which is not retried, and returns it.
-    private async Task<string> Receive()
+    // Receive answers one request with json, or with 400, which is not retried, and returns it.
+    private async Task<string> Receive(string? json = null)
     {
         using var client = await _server.AcceptTcpClientAsync();
         var (text, buffer) = ("", new byte[65536]);
@@ -46,7 +46,8 @@ public sealed class ConfigFileTests : IDisposable
         {
             text += System.Text.Encoding.UTF8.GetString(buffer, 0, n);
         }
-        await client.GetStream().WriteAsync("HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"u8.ToArray());
+        await client.GetStream().WriteAsync(System.Text.Encoding.UTF8.GetBytes(
+            $"HTTP/1.1 {(json is null ? "400 Bad Request" : "200 OK")}\r\nContent-Length: {json?.Length ?? 0}\r\nConnection: close\r\n\r\n{json}"));
         return text;
     }
 
@@ -54,7 +55,7 @@ public sealed class ConfigFileTests : IDisposable
     {
         var head = request.IndexOf("\r\n\r\n", StringComparison.Ordinal);
         var length = System.Text.RegularExpressions.Regex.Match(request, @"Content-Length: (\d+)");
-        return head > 0 && System.Text.Encoding.UTF8.GetByteCount(request[(head + 4)..]) >= int.Parse(length.Groups[1].Value);
+        return head > 0 && (!length.Success || System.Text.Encoding.UTF8.GetByteCount(request[(head + 4)..]) >= int.Parse(length.Groups[1].Value));
     }
 
     // Request runs one prompt and returns what the server received.
@@ -86,6 +87,38 @@ public sealed class ConfigFileTests : IDisposable
     }
 
     [Fact]
+    public async Task TheThinkingLevelComesFromTheFileTheEnvironmentOrTheFlag()
+    {
+        Config("model = \"ollama/m\"\nthinking_level = \"low\"");
+        Assert.Equal(ThinkingLevel.Low, await Seen());
+        _env["PINET_THINKING_LEVEL"] = "medium";
+        Assert.Equal(ThinkingLevel.Medium, await Seen());
+        Assert.Equal(ThinkingLevel.Max, await Seen("--thinking-level", "max"));
+
+        Assert.Equal((2, "pinet: --thinking-level must be one of: off, minimal, low, medium, high, xhigh, max"), await Fails("--thinking-level", "huge"));
+        _env["PINET_THINKING_LEVEL"] = "High";
+        Assert.StartsWith("pinet: PINET_THINKING_LEVEL must be", (await Fails()).Item2);
+        Config("thinking_level = 3");
+        Assert.EndsWith("thinking_level must be text in quotes", (await Fails()).Item2);
+
+        async Task<ThinkingLevel?> Seen(params string[] args) => (await Run(args)).Setup!.Active.Thinking;
+        async Task<(int, string)> Fails(params string[] args) => await Run(args) is var (code, stderr, _) ? (code, stderr) : default;
+    }
+
+    [Fact]
+    public async Task APromptWithALevelAsksWhichLevelsTheModelHas()
+    {
+        Config($"[providers.box]\nbase_url = \"{Url}\"");
+        var received = Task.Run(async () => (await Receive("""{"data":[{"id":"m","reasoning":{"mandatory":true,"supported_efforts":["high","low"]}}]}"""), await Receive()));
+
+        await Run("-p", "hi", "--model", "box:m", "--thinking-level", "medium");
+
+        var (list, request) = await received.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.StartsWith("GET /v1/models ", list);
+        Assert.Contains("\"reasoning_effort\":\"low\"", request);
+    }
+
+    [Fact]
     public async Task EnvironmentWinsOverTheFileAndFlagsOverBoth()
     {
         Config("model = \"file/m\"\ncontext_window = 1000\nno_tui = true");
@@ -99,7 +132,7 @@ public sealed class ConfigFileTests : IDisposable
         async Task<(string, int, int)> Seen(params string[] args)
         {
             var (code, _, setup) = await Run(args); // 99: the REPL was started
-            return (setup!.Active.Model, setup.ContextWindow, code);
+            return (setup!.Active.Model, setup.Active.ContextWindow, code);
         }
     }
 

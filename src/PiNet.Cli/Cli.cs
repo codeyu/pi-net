@@ -34,6 +34,7 @@ internal sealed record CliOptions
     public string Resume { get; init; } = "";
     public bool Continue { get; init; }
     public int? ContextWindow { get; init; }
+    public string? ThinkingLevel { get; init; }
     public bool Help { get; init; }
     public bool Version { get; init; }
 
@@ -43,6 +44,7 @@ internal sealed record CliOptions
         Model = Model,
         Provider = Provider,
         ContextWindow = ContextWindow,
+        ThinkingLevel = ThinkingLevel is null ? null : Configuration.Thinking("--thinking-level", ThinkingLevel),
         NoTools = NoTools,
         NoTui = NoTui,
         NoSkills = NoSkills,
@@ -82,7 +84,8 @@ internal static class CliApp
           -a, --approve                run tools without asking, for this session (a prompt with -p never asks)
               --base-url string        address to use instead of the provider's own
               --context-window int     how many tokens the model can take; older messages are summarized
-                                       before that, 0 = never (default 128000)
+                                       before that, 0 = never (default: what the provider says, up to
+                                       200000; 128000 when it does not say)
               --continue               resume the most recent interactive session
           -h, --help                   show this help and exit
               --disallowed-tools list  all tools but these; wins over --allowed-tools
@@ -98,6 +101,9 @@ internal static class CliApp
               --provider string        who runs the model: openrouter, anthropic, openai, google, ollama, ...; /models
                                        lists all (default: decided by the model id). --model PROVIDER:ID is the same
               --resume string          resume the interactive session with this id
+              --thinking-level string  how much the model thinks: off | minimal | low | medium | high | xhigh | max;
+                                       a level it does not have becomes the next lower one (default: the
+                                       model's own)
               --version                show the version and exit
         """;
 
@@ -152,8 +158,7 @@ internal static class CliApp
         IReadOnlyList<IAgentTool> tools;
         Config settings;
         ModelChoice choice;
-        IProvider provider;
-        string providerName, wireId;
+        ActiveModel active;
         try
         {
             settings = Configuration.Resolve(
@@ -161,8 +166,13 @@ internal static class CliApp
                 Configuration.EnvLayer(getEnv), options.ToLayer());
             choice = ModelChoice.For(settings, options.BaseUrl,
                 options.Protocol is { } protocol ? Configuration.Protocol("--protocol", protocol) : null);
-            (provider, providerName, wireId) = ModelChoice.Build(choice.Model, choice.Settings);
-            UseKeys(credentials, choice.Settings, options.ApiKey, providerName);
+            active = new ActiveModel(choice.Model, choice.Settings)
+            {
+                Directory = new ModelDirectory(credentials, choice.Settings),
+                FixedWindow = settings.ContextWindow,
+                Thinking = settings.ThinkingLevel,
+            };
+            UseKeys(credentials, choice.Settings, options.ApiKey, active.ProviderName);
             if (options.NoTools == true && (options.AllowedTools ?? options.DisallowedTools) is not null)
             {
                 throw new ArgumentException("--no-tools leaves nothing for --allowed-tools and --disallowed-tools to choose from");
@@ -200,7 +210,6 @@ internal static class CliApp
                 await stderr.WriteLineAsync("pinet: " + e.Message);
                 return ExitFailure;
             }
-            var active = new ActiveModel(choice.Model, choice.Settings);
             var approvals = new Approvals(new TrustStore(Path.Combine(home, "trust.json")), cwd, options.Approve);
             InteractiveSession session;
             try
@@ -227,7 +236,7 @@ internal static class CliApp
             {
                 notices = [asks, .. notices];
             }
-            return await frontEnd(new InteractiveSetup(active, tools, credentials, session, slash, approvals, notices, settings.ContextWindow, cwd));
+            return await frontEnd(new InteractiveSetup(active, tools, credentials, session, slash, approvals, notices, cwd));
         }
 
         HeadlessMode mode;
@@ -261,20 +270,17 @@ internal static class CliApp
             Messages = [new UserMessage([new TextContent(options.Prompt)])],
             Tools = [.. tools],
         };
+        if (settings.ThinkingLevel is not null)
+        {
+            await active.LoadAsync(cancellationToken); // which levels the model has
+        }
         var config = new HeadlessConfig
         {
             Mode = mode,
             Out = stdout,
             Run = new RunConfig
             {
-                Loop = new LoopConfig
-                {
-                    Model = wireId,
-                    Provider = providerName,
-                    Stream = NewStreamFn(provider, providerName, credentials),
-                    GetApiKey = credentials.GetApiKeyAsync,
-                    ContextWindow = settings.ContextWindow,
-                },
+                Loop = active.NewLoop(credentials),
                 Batch = NewBatch(tools, credentials),
             },
         };
@@ -436,7 +442,7 @@ internal static class CliApp
                 };
                 continue;
             }
-            if (name is not ("print" or "model" or "provider" or "api-key" or "base-url" or "protocol" or "output-format" or "resume" or "allowed-tools" or "disallowed-tools" or "context-window"))
+            if (name is not ("print" or "model" or "provider" or "api-key" or "base-url" or "protocol" or "output-format" or "resume" or "allowed-tools" or "disallowed-tools" or "context-window" or "thinking-level"))
             {
                 error = "unknown flag: " + label;
                 return false;
@@ -465,6 +471,7 @@ internal static class CliApp
             options = name switch
             {
                 "context-window" => options with { ContextWindow = window },
+                "thinking-level" => options with { ThinkingLevel = value },
                 "print" => options with { Prompt = value },
                 "model" => options with { Model = value },
                 "provider" => options with { Provider = value },
