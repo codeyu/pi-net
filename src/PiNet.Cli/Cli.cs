@@ -33,6 +33,9 @@ internal sealed record CliOptions
     public bool ListSessions { get; init; }
     public string Resume { get; init; } = "";
     public bool Continue { get; init; }
+    public bool NoSession { get; init; }
+    public string Export { get; init; } = "";
+    public string Output { get; init; } = "";
     public int? ContextWindow { get; init; }
     public string? ThinkingLevel { get; init; }
     public bool Help { get; init; }
@@ -86,21 +89,25 @@ internal static class CliApp
               --context-window int     how many tokens the model can take; older messages are summarized
                                        before that, 0 = never (default: what the provider says, up to
                                        200000; 128000 when it does not say)
-              --continue               resume the most recent interactive session
+              --continue               resume the most recent session
           -h, --help                   show this help and exit
               --disallowed-tools list  all tools but these; wins over --allowed-tools
-              --list-sessions          list stored interactive sessions and exit
+              --export string          write the session with this id as Markdown and exit; secrets are hidden
+              --list-sessions          list the stored sessions and exit
               --model string           model id to run against (default "{Configuration.DefaultModel}")
+              --no-session             do not save this run (with a prompt)
               --no-skills              do not load skills
               --no-tools               disable the built-in file/shell tools
               --no-tui                 use the line-based REPL instead of the full-screen TUI
+              --output string          the file for --export; its ending says what: .md, .html, or .jsonl, which
+                                       is complete, with nothing hidden
               --output-format string   output format: text | stream-json (default "text")
           -p, --print string           prompt to run in headless print mode
               --protocol string        how to talk to it: openai | openai-responses | anthropic |
                                        gemini-interactions (default: what the provider is known to speak)
               --provider string        who runs the model: openrouter, anthropic, openai, google, ollama, ...; /models
                                        lists all (default: decided by the model id). --model PROVIDER:ID is the same
-              --resume string          resume the interactive session with this id
+              --resume string          resume the session with this id
               --thinking-level string  how much the model thinks: off | minimal | low | medium | high | xhigh | max;
                                        a level it does not have becomes the next lower one (default: the
                                        model's own)
@@ -149,10 +156,15 @@ internal static class CliApp
                 return ExitFailure;
             }
         }
-        if (options.Prompt.Length > 0 && (options.Continue || options.Resume.Length > 0))
+        if (options switch
+            {
+                { Export.Length: > 0, Prompt.Length: > 0 } => "--export cannot be combined with a prompt",
+                { Export.Length: 0, Output.Length: > 0 } => "--output is for --export",
+                { NoSession: true, Prompt.Length: 0 } => "--no-session needs a prompt",
+                _ => null,
+            } is { } wrong)
         {
-            // pigo ignores the flag here and answers without the history.
-            await stderr.WriteLineAsync("pinet: --resume and --continue open the interactive UI and cannot be combined with a prompt");
+            await stderr.WriteLineAsync("pinet: " + wrong);
             return ExitUsage;
         }
         IReadOnlyList<IAgentTool> tools;
@@ -186,6 +198,11 @@ internal static class CliApp
             await stderr.WriteLineAsync("pinet: " + e.Message);
             return ExitUsage;
         }
+        if (options.Export.Length > 0)
+        {
+            // Not earlier: config.toml can name variables that hold keys to hide.
+            return await ExportAsync(options, sessionDir, cwd, credentials, stdout, stderr);
+        }
         if (options.Prompt.Length == 0)
         {
             // No prompt + an interactive terminal → the TUI (US-022). Program
@@ -214,16 +231,7 @@ internal static class CliApp
             InteractiveSession session;
             try
             {
-                var store = new SessionStore(sessionDir);
-                var resumeId = options.Resume;
-                if (resumeId.Length == 0 && options.Continue)
-                {
-                    // --continue is --resume with the most recently updated id.
-                    resumeId = store.List() is [var latest, ..] ? latest.Id : throw new SessionException("no sessions to continue");
-                }
-                session = resumeId.Length > 0
-                    ? InteractiveSession.Resume(store, resumeId, interactivePrompt, tools)
-                    : InteractiveSession.Create(store, active.Model, active.ProviderName, interactivePrompt, tools);
+                session = OpenSession(options, sessionDir, active, interactivePrompt, tools);
             }
             catch (SessionException e)
             {
@@ -231,7 +239,8 @@ internal static class CliApp
                 return ExitFailure;
             }
             var (slash, notices) = SessionCommands.Load(
-                Path.Combine(home, "commands"), settings.NoSkills ? null : skills ?? SkillsDirectory(getEnv), active, approvals, session);
+                Path.Combine(home, "commands"), settings.NoSkills ? null : skills ?? SkillsDirectory(getEnv), active, approvals, session,
+                () => SessionExport.For(credentials), cwd);
             if (tools.Count > 0 && approvals.StartNotice is { } asks)
             {
                 notices = [asks, .. notices];
@@ -264,12 +273,29 @@ internal static class CliApp
             return ExitFailure;
         }
 
-        var agentContext = new AgentContext
+        InteractiveSession? saved = null;
+        try
         {
-            SystemPrompt = systemPrompt,
-            Messages = [new UserMessage([new TextContent(options.Prompt)])],
-            Tools = [.. tools],
-        };
+            if (!options.NoSession || options.Continue || options.Resume.Length > 0)
+            {
+                saved = OpenSession(options, sessionDir, active, systemPrompt, tools);
+            }
+        }
+        catch (SessionException e)
+        {
+            await stderr.WriteLineAsync("pinet: " + e.Message);
+            if (options.Continue || options.Resume.Length > 0)
+            {
+                return ExitFailure;
+            }
+            // Where nothing can be written, as in some containers, it still answers.
+        }
+        var agentContext = saved?.Context ?? new AgentContext { SystemPrompt = systemPrompt, Tools = [.. tools] };
+        agentContext.Messages.Add(new UserMessage([new TextContent(options.Prompt)]));
+        if (options.NoSession)
+        {
+            saved = null;
+        }
         if (settings.ThinkingLevel is not null)
         {
             await active.LoadAsync(cancellationToken); // which levels the model has
@@ -278,6 +304,7 @@ internal static class CliApp
         {
             Mode = mode,
             Out = stdout,
+            SessionId = saved?.Header.Id,
             Run = new RunConfig
             {
                 Loop = active.NewLoop(credentials),
@@ -291,6 +318,60 @@ internal static class CliApp
             return ExitOk;
         }
         catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            await stderr.WriteLineAsync("pinet: " + e.Message);
+            return ExitFailure;
+        }
+        finally
+        {
+            // A failed run too, as in the UI: --continue can go on from it. The exit
+            // code is that of the answer.
+            try
+            {
+                saved?.Save(active.Model, active.ProviderName);
+            }
+            catch (SessionException e)
+            {
+                await stderr.WriteLineAsync("pinet: " + e.Message);
+            }
+        }
+    }
+
+    // OpenSession is the session of --resume or --continue, or else a new one.
+    private static InteractiveSession OpenSession(
+        CliOptions options, string directory, ActiveModel active, string systemPrompt, IReadOnlyList<IAgentTool> tools)
+    {
+        var store = new SessionStore(directory);
+        var id = options.Resume;
+        if (id.Length == 0 && options.Continue)
+        {
+            // --continue is --resume with the most recently updated id.
+            id = store.List() is [var latest, ..] ? latest.Id : throw new SessionException("no sessions to continue");
+        }
+        return id.Length > 0
+            ? InteractiveSession.Resume(store, id, systemPrompt, tools)
+            : InteractiveSession.Create(store, active.Model, active.ProviderName, systemPrompt, tools);
+    }
+
+    private static async Task<int> ExportAsync(
+        CliOptions options, string sessions, string cwd, CredentialStore credentials, TextWriter stdout, TextWriter stderr)
+    {
+        try
+        {
+            var (header, tree) = new SessionStore(sessions).LoadTree(options.Export);
+            var export = SessionExport.For(credentials);
+            if (options.Output.Length == 0)
+            {
+                await stdout.WriteAsync(export.Markdown(header, tree));
+            }
+            else
+            {
+                // On stderr, as every word that is not the document.
+                await stderr.WriteLineAsync(export.ToFile(Path.GetFullPath(options.Output, Path.GetFullPath(cwd)), header, tree));
+            }
+            return ExitOk;
+        }
+        catch (Exception e) when (e is SessionException or ArgumentException or IOException or UnauthorizedAccessException or NotSupportedException)
         {
             await stderr.WriteLineAsync("pinet: " + e.Message);
             return ExitFailure;
@@ -326,7 +407,7 @@ internal static class CliApp
         foreach (var h in headers)
         {
             var updated = h.UpdatedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
-            await stdout.WriteLineAsync($"{h.Id}\t{updated}\t{h.Model}");
+            await stdout.WriteLineAsync($"{h.Id}\t{updated}\t{h.Model}\t{Approvals.Visible(h.Title ?? "")}");
         }
     }
 
@@ -424,7 +505,7 @@ internal static class CliApp
                 options = options with { Version = true };
                 return true;
             }
-            if (name is "no-tools" or "no-tui" or "no-skills" or "approve" or "list-sessions" or "continue")
+            if (name is "no-tools" or "no-tui" or "no-skills" or "approve" or "list-sessions" or "continue" or "no-session")
             {
                 if (ParseBool(value ?? "true") is not { } on)
                 {
@@ -437,12 +518,13 @@ internal static class CliApp
                     "no-skills" => options with { NoSkills = on },
                     "approve" => options with { Approve = on },
                     "no-tui" => options with { NoTui = on },
+                    "no-session" => options with { NoSession = on },
                     "list-sessions" => options with { ListSessions = on },
                     _ => options with { Continue = on },
                 };
                 continue;
             }
-            if (name is not ("print" or "model" or "provider" or "api-key" or "base-url" or "protocol" or "output-format" or "resume" or "allowed-tools" or "disallowed-tools" or "context-window" or "thinking-level"))
+            if (name is not ("print" or "model" or "provider" or "api-key" or "base-url" or "protocol" or "output-format" or "resume" or "export" or "output" or "allowed-tools" or "disallowed-tools" or "context-window" or "thinking-level"))
             {
                 error = "unknown flag: " + label;
                 return false;
@@ -479,6 +561,8 @@ internal static class CliApp
                 "api-key" => options with { ApiKey = value },
                 "base-url" => options with { BaseUrl = value.TrimEnd('/') },
                 "resume" => options with { Resume = value },
+                "export" => options with { Export = value },
+                "output" => options with { Output = value },
                 "allowed-tools" => options with { AllowedTools = [.. options.AllowedTools ?? [], value] },
                 "disallowed-tools" => options with { DisallowedTools = [.. options.DisallowedTools ?? [], value] },
                 _ => options with { OutputFormat = value },
@@ -548,12 +632,7 @@ internal static class CliApp
         {
             registry.Register(tool);
         }
-        var secrets = new SecretRegistry();
-        foreach (var (name, value) in credentials.KnownSecrets())
-        {
-            secrets.Register(name, value);
-        }
-        var gate = new SandboxGate { Secrets = secrets };
+        var gate = new SandboxGate { Secrets = SecretsOf(credentials) };
         return new BatchConfig
         {
             Executor = new ToolExecutorConfig
@@ -565,6 +644,17 @@ internal static class CliApp
                 AfterToolCall = gate.AfterToolCallAsync,
             },
         };
+    }
+
+    /// <summary>SecretsOf are the keys in credentials, to be hidden wherever they turn up.</summary>
+    internal static SecretRegistry SecretsOf(CredentialStore credentials)
+    {
+        var secrets = new SecretRegistry();
+        foreach (var (name, value) in credentials.KnownSecrets())
+        {
+            secrets.Register(name, value);
+        }
+        return secrets;
     }
 
     /// <summary>

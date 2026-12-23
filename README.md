@@ -100,6 +100,19 @@ pinet --resume <会话 ID>
 
 会话保存在 `~/.pinet/sessions/`（设置了 `PINET_HOME` 时是 `$PINET_HOME/sessions/`）。文件是**明文**，包含 agent 读过的文件内容，不会自动清理；不需要时直接删除对应的 `.jsonl` 文件。
 
+分享会话，或者带到另一台电脑：
+
+```powershell
+pinet --export <会话 ID> --output chat.html
+```
+
+| 文件 | 用途 |
+|------|------|
+| `.md`、`.html` | 给人看。只有当前的对话；密钥、密码和你的用户目录会被替换 |
+| `.jsonl` | 用 `/import` 接着聊。包含所有内容，**密钥也在里面**，不要分享 |
+
+> 替换只认识常见的写法，不认识人名和内部信息。分享之前请自己看一遍。也不要导入不信任的人给的文件：里面的对话会发给模型。
+
 > 注意：恢复会话时不会恢复当时的模型。之前用了 `--model` 或 `--base-url`，恢复时要再写一次。
 
 #### 斜杠命令
@@ -139,6 +152,8 @@ description: 审查一个文件
 | `/clone` | 把当前对话复制成一个新会话 |
 | `/session` | 显示会话的 ID、文件和大小 |
 | `/copy` | 复制最后一条回复 |
+| `/export [文件]` | 把对话写成文件，`.md`、`.html` 或 `.jsonl`；不会覆盖已有的文件 |
+| `/import <文件>` | 从 `.jsonl` 文件新建一个会话，接着聊 |
 | `/trust` | 显示执行前是否会询问；`/trust on`、`once`、`off` 可以改变 |
 | `/compact` | 把较早的对话写成摘要，腾出空间 |
 | `/exit`、`/quit` | 退出 |
@@ -190,7 +205,15 @@ pinet -p "给 Program.cs 加上注释"
 pinet 列出所有 TODO 注释
 ```
 
-`--output-format stream-json` 会把每个事件输出成一行 JSON，方便脚本或其他程序处理：
+每次运行都会保存成会话，可以接着问：
+
+```powershell
+pinet --continue -p "刚才说的第二点，展开讲讲"
+```
+
+不想保存时，加 `--no-session`。
+
+`--output-format stream-json` 会把每个事件输出成一行 JSON，方便脚本或其他程序处理；第一行里有 `sessionId`，可以交给 `--resume`：
 
 ```powershell
 pinet -p "跑一下测试" --output-format stream-json
@@ -221,9 +244,12 @@ pinet -p "总结这个项目" --allowed-tools read,grep,find
 | `--no-skills` | 关 | 不加载 skill |
 | `--context-window <n>` | 模型的上限，最多 200000 | 模型能接受多少 token，接近时压缩较早的对话；`0` 表示从不自动压缩 |
 | `--thinking-level <等级>` | 由模型决定 | 与 `/think` 相同。模型没有这个等级时，用低一级的；等级越高越慢、越贵 |
-| `--list-sessions` | — | 列出保存的会话，然后退出 |
-| `--resume <id>` | — | 在交互界面里恢复指定的会话 |
-| `--continue` | — | 在交互界面里恢复最近的会话 |
+| `--list-sessions` | — | 列出保存的会话和它们的第一个问题，然后退出 |
+| `--export <id>` | — | 把会话写成 Markdown，然后退出；密钥会被替换 |
+| `--output <文件>` | 标准输出 | `--export` 的文件；扩展名决定格式 |
+| `--no-session` | 关 | 不保存这次运行（仅单次执行） |
+| `--resume <id>` | — | 恢复指定的会话；可以和 `-p` 一起用 |
+| `--continue` | — | 恢复最近的会话；可以和 `-p` 一起用 |
 | `--version` | — | 显示版本，然后退出 |
 | `-h`, `--help` | — | 显示帮助，然后退出 |
 

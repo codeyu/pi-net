@@ -12,6 +12,8 @@
 - **长对话**：接近模型上限时自动压缩成摘要，也可以用 `/compact`。
 - **会话**：自动保存，用 `--continue` 或 `--resume` 恢复。
 - **会话分支**：`/tree` 回到之前的位置，换一种问法；`/fork`、`/clone` 新建会话；`/session`、`/copy`。
+- **导出和分享**：`/export`、`--export` 写成 Markdown 或网页，自动替换密钥；`.jsonl` 可以用 `/import` 接着聊。
+- **单次执行也保存会话**：`--continue` 和 `--resume` 可以和 `-p` 一起用；`--no-session` 不保存。
 - **模型**：29 家服务商，包括 OpenRouter、Anthropic、OpenAI、Google、DeepSeek 和本地 Ollama，也可以添加自己的；用 `/model`、`/models` 切换。
 - **在线列出模型**：`/models <服务商> [词]`；自动使用每个模型的上下文上限，最多 200000。
 - **思考等级**：`/think`、`--thinking-level`。

@@ -105,14 +105,152 @@ public sealed class CliTests : IDisposable
     }
 
     [Theory]
-    [InlineData("--continue", "-p", "hi")]
-    [InlineData("--resume", "a", "hi")]
-    public async Task ResumingWithAPromptIsAUsageError(params string[] args)
+    [InlineData("--export cannot be combined with a prompt", "--export", "a", "hi")]
+    [InlineData("--output is for --export", "--output", "a.md")]
+    [InlineData("--no-session needs a prompt", "--no-session")]
+    public async Task FlagsThatDoNotGoTogetherAreAUsageError(string message, params string[] args)
     {
-        var (code, _, stderr, _) = await RunTui(args);
+        var (code, _, stderr, setup) = await RunTui(args);
 
-        Assert.Equal(CliApp.ExitUsage, code);
-        Assert.Contains("cannot be combined with a prompt", stderr);
+        Assert.Equal((CliApp.ExitUsage, "pinet: " + message, null), (code, stderr.Trim(), setup));
+    }
+
+    // Ask runs a prompt against a server that answers with each of answers in turn;
+    // null is an error of the server. It returns what the server was asked.
+    private async Task<(int Code, string Stdout, string Stderr, List<string> Requests)> Ask(string?[] answers, string home, params string[] args)
+    {
+        using var server = new System.Net.HttpListener();
+        var url = $"http://localhost:{FreePort()}/";
+        server.Prefixes.Add(url);
+        server.Start();
+        var requests = new List<string>();
+        var serving = Task.Run(async () =>
+        {
+            foreach (var answer in answers)
+            {
+                var http = await server.GetContextAsync();
+                using (var body = new StreamReader(http.Request.InputStream))
+                {
+                    requests.Add(await body.ReadToEndAsync());
+                }
+                if (answer is null)
+                {
+                    http.Response.StatusCode = 400;
+                    http.Response.Close();
+                    continue;
+                }
+                http.Response.ContentType = "text/event-stream";
+                await using var reply = new StreamWriter(http.Response.OutputStream);
+                await reply.WriteAsync("data: {\"choices\":[{\"delta\":{\"content\":\"" + answer + "\"}}]}\n\ndata: [DONE]\n\n");
+            }
+        });
+        var (stdout, stderr) = (new StringWriter(), new StringWriter());
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var code = await CliApp.RunAsync(["--base-url", url, .. args], stdout, stderr, Path.GetTempPath(),
+            new CredentialStore(getEnvironmentVariable: n => n == "OPENROUTER_API_KEY" ? "fake-key-123456" : null),
+            timeout.Token, home: home, skills: Skills, getEnv: _ => null);
+        if (code == 0 || answers.Contains(null))
+        {
+            await serving.WaitAsync(timeout.Token);
+        }
+        return (code, stdout.ToString(), stderr.ToString(), requests);
+    }
+
+    private SessionStore Sessions => new(Path.Combine(_home, "sessions"));
+
+    [Fact]
+    public async Task APromptIsSavedAndCanBeContinued()
+    {
+        var (_, stdout, _, _) = await Ask(["first answer"], _home, "--output-format", "stream-json", "-p", "first\nquestion");
+        var header = Assert.Single(Sessions.List());
+        var first = System.Text.Json.Nodes.JsonNode.Parse(stdout.Split('\n')[0])!;
+        Assert.Equal(("agent_start", header.Id), ((string?)first["type"], (string?)first["sessionId"]));
+        Assert.Equal(1, System.Text.RegularExpressions.Regex.Count(stdout, "sessionId"));
+        Assert.Equal("first …", header.Title);
+
+        var (code, answer, _, requests) = await Ask(["second answer"], _home, "--continue", "-p", "more", "--model", "x/y");
+        Assert.Equal((0, "second answer\n"), (code, answer));
+        Assert.Contains("first answer", Assert.Single(requests));
+        Assert.Equal("x/y", Assert.Single(Sessions.List()).Model); // who answered last
+        await Ask(["third answer"], _home, "--resume", header.Id, "and more");
+
+        header = Assert.Single(Sessions.List());
+        Assert.Equal(6, Sessions.Load(header.Id).Messages.Count);
+        Assert.Contains("\tfirst …", (await RunTui("--list-sessions")).Stdout);
+    }
+
+    [Fact]
+    public async Task APromptThatFailedIsSavedToo()
+    {
+        var (code, _, _, _) = await Ask([null], _home, "-p", "hi", "--model", "x/y");
+        Assert.Equal(1, code);
+        var header = Assert.Single(Sessions.List());
+        Assert.Equal("x/y", header.Model);
+        Assert.NotEmpty(Sessions.Load(header.Id).Messages);
+    }
+
+    [Fact]
+    public async Task NoSessionLeavesNoTrace()
+    {
+        var (code, stdout, _, _) = await Ask(["ok"], _home, "--no-session", "--output-format", "stream-json", "hi");
+        Assert.Equal(0, code);
+        Assert.DoesNotContain("sessionId", stdout);
+        Assert.False(Directory.Exists(Path.Combine(_home, "sessions")));
+
+        SaveSession("a", 1);
+        var before = File.ReadAllText(Sessions.FileOf("a"));
+        var (_, _, _, requests) = await Ask(["ok"], _home, "--no-session", "--continue", "hi");
+        Assert.Contains("call-1", Assert.Single(requests)); // reads it all the same
+        Assert.Equal(before, File.ReadAllText(Sessions.FileOf("a")));
+        Assert.Single(Sessions.List());
+    }
+
+    [Fact]
+    public async Task WithoutAPlaceToSaveAPromptIsStillAnswered()
+    {
+        Directory.CreateDirectory(_home);
+        File.WriteAllText(Path.Combine(_home, "sessions"), "in the way");
+        var (code, stdout, stderr, _) = await Ask(["ok"], _home, "hi");
+        Assert.Equal((0, "ok\n"), (code, stdout));
+        Assert.StartsWith("pinet: session: ", stderr);
+
+        // But not without what it was told to go on with.
+        File.Delete(Path.Combine(_home, "sessions"));
+        var (none, _, why, _) = await RunTui("--continue", "-p", "hi");
+        Assert.Equal((1, "pinet: session: no sessions to continue"), (none, why.Trim()));
+
+        SaveSession("a", 1);
+        Directory.CreateDirectory(Sessions.FileOf("a") + ".tmp"); // where it is written first
+        (code, stdout, stderr, _) = await Ask(["ok"], _home, "--continue", "hi");
+        Assert.Equal((0, "ok\n"), (code, stdout));
+        Assert.StartsWith("pinet: session: save a", stderr);
+    }
+
+    [Fact]
+    public async Task ExportWritesASessionAsADocument()
+    {
+        SaveSession("a", 1);
+        Assert.Equal(0, (await RunTui("--export", "a")) is var shown ? shown.Code : -1);
+        Assert.StartsWith("# ", shown.Stdout);
+        Assert.Contains("## You\n", shown.Stdout);
+        Assert.Null(shown.Setup);
+
+        var file = Path.Combine(_home, "a.html");
+        var written = await RunTui("--export", "a", "--output", file);
+        Assert.Equal((0, ""), (written.Code, written.Stdout));
+        Assert.StartsWith("exported to " + file, written.Stderr);
+        Assert.StartsWith("<!DOCTYPE html>", File.ReadAllText(file));
+
+        Assert.Equal(1, (await RunTui("--export", "a", "--output", file)).Code); // never replaced
+        Assert.Equal(1, (await RunTui("--export", "a", "--output", "a.pdf")).Code);
+        Assert.Equal(1, (await RunTui("--export", "nope")).Code);
+
+        // A key in use is known by its value, not only by the words around it.
+        Sessions.Save(new SessionHeader { Id = "k" }, [new PiNet.AgentCore.UserMessage([new PiNet.AgentCore.TextContent("it is fake-key-123456 now")])]);
+        var stdout = new StringWriter();
+        await CliApp.RunAsync(["--export", "k"], stdout, new StringWriter(), _home,
+            new CredentialStore(getEnvironmentVariable: n => n == "OPENROUTER_API_KEY" ? "fake-key-123456" : null), home: _home, getEnv: _ => null);
+        Assert.Contains("it is [REDACTED:OPENROUTER_API_KEY] now", stdout.ToString());
     }
 
     [Fact]

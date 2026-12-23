@@ -128,9 +128,13 @@ internal sealed class InteractiveSession
 {
     private readonly SessionStore _store;
 
-    private InteractiveSession(SessionStore store, SessionHeader header, SessionTree tree, AgentContext context)
+    // What a new session gets today; a resumed one can have another.
+    private readonly string _systemPrompt;
+
+    private InteractiveSession(SessionStore store, SessionHeader header, SessionTree tree, AgentContext context, string systemPrompt)
     {
         _store = store;
+        _systemPrompt = systemPrompt;
         Tree = tree;
         Header = header;
         Context = context;
@@ -166,7 +170,7 @@ internal sealed class InteractiveSession
             Provider = provider,
             SystemPrompt = systemPrompt,
         };
-        return new(store, header, new SessionTree(), new AgentContext { SystemPrompt = systemPrompt, Tools = [.. tools] });
+        return new(store, header, new SessionTree(), new AgentContext { SystemPrompt = systemPrompt, Tools = [.. tools] }, systemPrompt);
     }
 
     /// <summary>
@@ -178,17 +182,19 @@ internal sealed class InteractiveSession
     public static InteractiveSession Resume(SessionStore store, string id, string systemPrompt, IReadOnlyList<IAgentTool> tools)
     {
         var (header, saved) = store.LoadTree(id);
-        // Thinking is only valid after the same tools, and those can be others
-        // today: a newer pinet, other flags. On all branches: the user can go there.
-        var tree = new SessionTree(saved.Entries.Select(e =>
-            e.Message is AssistantMessage { ThinkingNeedsItsPast: true } a ? e with { Message = a.WithoutSignatures() } : e), saved.Leaf);
+        var tree = Unsigned(saved);
         return new(store, header, tree, new AgentContext
         {
             SystemPrompt = header.SystemPrompt is { Length: > 0 } its ? its : systemPrompt,
             Messages = MessagesOf(tree),
             Tools = [.. tools],
-        });
+        }, systemPrompt);
     }
+
+    // Thinking is only valid after the same system prompt and tools, and those can be
+    // others today: a newer pinet, other flags. On all branches: the user can go there.
+    private static SessionTree Unsigned(SessionTree saved) => new(saved.Entries.Select(e =>
+        e.Message is AssistantMessage { ThinkingNeedsItsPast: true } a ? e with { Message = a.WithoutSignatures() } : e), saved.Leaf);
 
     /// <summary>
     /// Save writes the whole session and the model that answered last. Call
@@ -196,7 +202,7 @@ internal sealed class InteractiveSession
     /// </summary>
     public void Save(string model, string provider)
     {
-        Header = Header with { UpdatedAt = DateTime.UtcNow, Model = model, Provider = provider };
+        Header = Header with { UpdatedAt = DateTime.UtcNow, Model = model, Provider = provider, Title = TitleOf(Context.Messages) };
         Tree.Record(Context.Messages, Header.UpdatedAt);
         _store.Save(Header, Tree);
     }
@@ -231,8 +237,11 @@ internal sealed class InteractiveSession
     public string Fork(string id)
     {
         var now = DateTime.UtcNow;
-        var header = Header with { Id = SessionStore.NewId(now), CreatedAt = now, UpdatedAt = now, ParentSession = Header.Id };
         var tree = new SessionTree(Tree.PathTo(id), null);
+        var header = Header with
+        {
+            Id = SessionStore.NewId(now), CreatedAt = now, UpdatedAt = now, ParentSession = Header.Id, Title = TitleOf(MessagesOf(tree)),
+        };
         if (tree.Entries.Count > 0) // as in Create, an empty one is not written
         {
             try
@@ -248,6 +257,36 @@ internal sealed class InteractiveSession
         Show();
         return $"new session {header.Id}, with {tree.Entries.Count} messages of {header.ParentSession}";
     }
+
+    /// <summary>
+    /// Import goes on in a new session with all that is in the file path, and says so.
+    /// Its system prompt is not taken over: it names folders of another computer, and
+    /// whoever made the file could have written anything there. (pigo takes it.)
+    /// </summary>
+    /// <exception cref="SessionException">Nothing has changed.</exception>
+    public string Import(string path)
+    {
+        var (source, read) = SessionStore.ReadFile(path);
+        if (read.Entries.Count == 0)
+        {
+            throw new SessionException("no messages in " + path);
+        }
+        var now = DateTime.UtcNow;
+        var tree = Unsigned(read);
+        var header = source with
+        {
+            Id = SessionStore.NewId(now), CreatedAt = now, UpdatedAt = now, ParentSession = source.Id, SystemPrompt = _systemPrompt,
+            Title = TitleOf(MessagesOf(tree)),
+        };
+        _store.Save(header, tree);
+        (Header, Tree) = (header, tree);
+        Context.SystemPrompt = _systemPrompt;
+        Show();
+        return $"new session {header.Id}, with {tree.Path.Count} messages from {path}";
+    }
+
+    private static string? TitleOf(IEnumerable<Message> messages) => messages.OfType<UserMessage>()
+        .Select(m => RunReader.OneLine(RunReader.ContentText(m.Content))).FirstOrDefault(t => t.Length > 0);
 
     private void Show()
     {
@@ -440,11 +479,13 @@ internal static class SessionCommands
     /// stderr, where the full-screen UI covers it).
     /// </summary>
     internal static (SlashRegistry Registry, IReadOnlyList<string> Notices) Load(
-        string commands, string? skills, ActiveModel active, Approvals approvals, InteractiveSession session)
+        string commands, string? skills, ActiveModel active, Approvals approvals, InteractiveSession session,
+        Func<SessionExport> export, string cwd)
     {
         var registry = new SlashRegistry();
         Add(registry, active, approvals);
         BranchCommands.Add(registry, active, session);
+        SessionExport.Add(registry, session, export, cwd);
         var notices = new List<string>();
         void Notice(string text, IReadOnlyList<string> items)
         {

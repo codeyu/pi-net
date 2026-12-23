@@ -51,7 +51,11 @@ public sealed record SessionHeader
     [JsonPropertyName("leaf"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Leaf { get; init; }
 
-    /// <summary>The session this one was forked from.</summary>
+    /// <summary>The first question, on one line, for a list of sessions.</summary>
+    [JsonPropertyName("title"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Title { get; init; }
+
+    /// <summary>The session this one was forked or imported from.</summary>
     [JsonPropertyName("parentSession"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? ParentSession { get; init; }
 }
@@ -123,12 +127,7 @@ public sealed class SessionStore
             {
                 using (var writer = new StreamWriter(tmp, append: false, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false)))
                 {
-                    writer.NewLine = "\n";
-                    writer.WriteLine(JsonSerializer.Serialize(header with { Version = SchemaVersion, Leaf = tree.Leaf }, Json));
-                    foreach (var entry in tree.Entries)
-                    {
-                        writer.WriteLine(JsonSerializer.Serialize(entry, Json));
-                    }
+                    Write(writer, header, tree);
                 }
                 File.Move(tmp, path, overwrite: true);
             }
@@ -140,6 +139,24 @@ public sealed class SessionStore
         });
     }
 
+    /// <summary>ToText is a session as its file holds it; ReadFile reads it back.</summary>
+    public static string ToText(SessionHeader header, SessionTree tree)
+    {
+        using var writer = new StringWriter();
+        Write(writer, header, tree);
+        return writer.ToString();
+    }
+
+    private static void Write(TextWriter writer, SessionHeader header, SessionTree tree)
+    {
+        writer.NewLine = "\n";
+        writer.WriteLine(JsonSerializer.Serialize(header with { Version = SchemaVersion, Leaf = tree.Leaf }, Json));
+        foreach (var entry in tree.Entries)
+        {
+            writer.WriteLine(JsonSerializer.Serialize(entry, Json));
+        }
+    }
+
     /// <summary>Load reads a session's header and its conversation, without the branches left behind.</summary>
     public (SessionHeader Header, List<Message> Messages) Load(string id)
     {
@@ -148,9 +165,13 @@ public sealed class SessionStore
     }
 
     /// <summary>LoadTree reads a whole session.</summary>
-    public (SessionHeader Header, SessionTree Tree) LoadTree(string id)
+    public (SessionHeader Header, SessionTree Tree) LoadTree(string id) => Read(id, PathFor(id));
+
+    /// <summary>ReadFile reads a session from anywhere.</summary>
+    public static (SessionHeader Header, SessionTree Tree) ReadFile(string path) => Read(Path.GetFileName(path), path);
+
+    private static (SessionHeader Header, SessionTree Tree) Read(string id, string path)
     {
-        var path = PathFor(id);
         return Guard("load " + id, () =>
         {
             using var reader = new StreamReader(path, Encoding.UTF8);
@@ -247,11 +268,11 @@ public sealed class SessionStore
         return header is { Version: > 0 } ? header : throw new SessionException("header has no version");
     }
 
-    // PathFor maps an id to its file. An id can come straight from the command
-    // line (--resume), so one that would leave the directory is refused.
     /// <summary>FileOf is where the session id is, or will be.</summary>
     public string FileOf(string id) => PathFor(id);
 
+    // PathFor maps an id to its file. An id can come straight from the command
+    // line (--resume), so one that would leave the directory is refused.
     private string PathFor(string id)
     {
         if (string.IsNullOrWhiteSpace(id) || id.IndexOfAny(['/', '\\', ':']) >= 0 || id.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)

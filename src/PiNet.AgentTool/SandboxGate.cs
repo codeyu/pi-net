@@ -44,7 +44,7 @@ public sealed class SecretRegistry
 /// SecretRedactor replaces secrets in tool output with "[REDACTED:&lt;label&gt;]".
 /// Overlapping matches merge into one marker, so no part of a secret survives.
 /// </summary>
-internal static class SecretRedactor
+public static class SecretRedactor
 {
     // Each pattern is a distinctive prefix plus a bounded token body, so prose is
     // rarely mangled. anthropic-key precedes openai-key: "sk-ant-…" matches both
@@ -59,7 +59,24 @@ internal static class SecretRedactor
         ("google-api-key", new Regex(@"AIza[0-9A-Za-z_-]{35}", RegexOptions.CultureInvariant)),
         ("slack-token", new Regex(@"xox[baprs]-[A-Za-z0-9-]{10,}", RegexOptions.CultureInvariant)),
         ("bearer-token", new Regex(@"(?i)bearer\s+[A-Za-z0-9._~+/=-]{20,}", RegexOptions.CultureInvariant)),
-        ("private-key-block", new Regex(@"-----BEGIN (?:RSA |EC |OPENSSH |DSA |PGP )?PRIVATE KEY-----", RegexOptions.CultureInvariant)),
+        // With the key itself, which follows as base64, also when read numbers the
+        // lines or JSON escapes them, and when the end is cut off (65; pigo hides the
+        // first line only).
+        ("private-key-block", new Regex(
+            @"-----BEGIN (?:[A-Z]+ )*PRIVATE KEY(?: BLOCK)?-----(?:\s|\\r|\\n|\d+\t|[A-Za-z0-9+/=]{16,}|[A-Za-z0-9+/=]+(?=(?:\s|\\r|\\n|\d+\t)*-----END))*(?:-----END [A-Z ]*-----)?",
+            RegexOptions.CultureInvariant)),
+    ];
+
+    // What only looks like a secret from the words around it. In a file the agent
+    // works on, hiding "token = parseToken" would be in the way, so these are for
+    // sharing only. The group v is the secret, where that is not the whole match.
+    private static readonly (string Label, Regex Pattern)[] SharingPatterns =
+    [
+        ("credential", new Regex(
+            @"(?i)(?:api[_-]?key|access[_-]?key|token|secret|passw(?:or)?d|credentials?)\\?[""']?\s*[:=]\s*\\?[""']?(?<v>(?!\[REDACTED:)[^\s""'(){}<>,;$]{8,}(?<!\\))(?![\w(])",
+            RegexOptions.CultureInvariant)),
+        ("password", new Regex(@"://[^\s/:@]+:(?<v>[^\s/@]+)@", RegexOptions.CultureInvariant)),
+        ("jwt", new Regex(@"eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{5,}", RegexOptions.CultureInvariant)),
     ];
 
     /// <summary>
@@ -75,7 +92,27 @@ internal static class SecretRedactor
     /// Scrub returns text with every registered or recognized secret replaced by
     /// "[REDACTED:&lt;label&gt;]", longest match first.
     /// </summary>
-    public static string Scrub(string text, SecretRegistry? registry)
+    public static string Scrub(string text, SecretRegistry? registry) => Scrub(text, registry, Patterns);
+
+    /// <summary>
+    /// ScrubForSharing is Scrub for a text that leaves this computer: it also replaces
+    /// what is probably a password, and the user's folder home, which has their name in
+    /// it, becomes "~".
+    /// </summary>
+    public static string ScrubForSharing(string text, SecretRegistry? registry, string home)
+    {
+        // As Windows, Git Bash and JSON write it.
+        var folders = home.Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries);
+        if (folders.Length > 1)
+        {
+            var start = folders[0] is [var drive, ':'] ? $"(?:{drive}:|(?<![\\w.])/(?:mnt/)?{drive})" : @"(?<![\w.])/" + Regex.Escape(folders[0]);
+            text = Regex.Replace(text, start + @"[\\/]+" + string.Join(@"[\\/]+", folders[1..].Select(Regex.Escape)) + @"(?![\w.-])", "~",
+                RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        }
+        return Scrub(text, registry, [.. Patterns, .. SharingPatterns]);
+    }
+
+    private static string Scrub(string text, SecretRegistry? registry, IReadOnlyList<(string Label, Regex Pattern)> patterns)
     {
         if (text.Length == 0)
         {
@@ -99,10 +136,11 @@ internal static class SecretRedactor
             }
         }
         // 2. Shape-based matches.
-        foreach (var (label, pattern) in Patterns)
+        foreach (var (label, pattern) in patterns)
         {
-            foreach (Match m in pattern.Matches(text))
+            foreach (Match match in pattern.Matches(text))
             {
+                var m = match.Groups["v"] is { Success: true } value ? value : (Capture)match;
                 spans.Add(new Span(m.Index, m.Index + m.Length, label, spans.Count));
             }
         }

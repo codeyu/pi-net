@@ -118,7 +118,7 @@ public sealed class BranchCommandsTests : IDisposable
         Turn("q3", "a3");
         Assert.Equal("q1 a1 q2 a2", Texts(_store.Load(old.Id).Messages));
         Assert.Equal("q1 a1 q3 a3", Texts(_store.Load(_session.Header.Id).Messages));
-        Assert.Contains($"\nforked from: {old.Id}\n", Type("/session"));
+        Assert.Contains($"\nstarted from: {old.Id}\n", Type("/session"));
         Assert.Equal(2, _store.List().Count);
     }
 
@@ -203,7 +203,7 @@ public sealed class BranchCommandsTests : IDisposable
         var text = Type("/session");
         Assert.Contains($"session: {_session.Header.Id}\nfile: {_session.File}\nmessages: 3, and 1 on other branches\nsummaries: 1\ncontext: about ", text);
         Assert.Contains(" of 8000 tokens\nmodel: m (provider: ", text);
-        Assert.DoesNotContain("forked from", text);
+        Assert.DoesNotContain("started from", text);
     }
 
     [Fact]

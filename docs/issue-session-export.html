@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Implementation Notes — pi-net 第 65 篇（路线图第 7 组第 2 部分）</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: #FAF9F6;
+      color: #1a1a1a;
+      padding: 2.5rem 2rem;
+      line-height: 1.7;
+    }
+    .container { max-width: 800px; margin: 0 auto; }
+    h1 { font-size: 1.375rem; font-weight: 700; margin-bottom: 0.25rem; }
+    .meta { color: #8B8680; font-size: 0.8125rem; margin-bottom: 2rem; }
+    h2 {
+      font-size: 1rem;
+      font-weight: 600;
+      margin-top: 2rem;
+      margin-bottom: 0.75rem;
+      padding-bottom: 0.375rem;
+      border-bottom: 1px solid #E8E4DE;
+      display: flex; align-items: center; gap: 0.5rem;
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+    .dot.design { background: #5B8A72; }
+    .dot.deviation { background: #D97757; }
+    .dot.tradeoff { background: #4A6FA5; }
+    .dot.question { background: #D4A843; }
+    .item {
+      background: #FFFFFF;
+      border: 1px solid #E8E4DE;
+      border-radius: 8px;
+      padding: 1rem 1.25rem;
+      margin-bottom: 0.75rem;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.03);
+    }
+    .item h3 { font-size: 0.875rem; font-weight: 600; margin-bottom: 0.375rem; }
+    .item p { font-size: 0.8125rem; color: #4A4540; margin-bottom: 0.375rem; }
+    .label {
+      display: inline-block; font-size: 0.6875rem; font-weight: 500;
+      padding: 0.125rem 0.5rem; border-radius: 4px; margin-right: 0.375rem;
+    }
+    .label-design { background: #F5F8F6; color: #5B8A72; border: 1px solid #5B8A72; }
+    .label-deviation { background: #FFF5F0; color: #D97757; border: 1px solid #D97757; }
+    .label-tradeoff { background: #F0F4F8; color: #4A6FA5; border: 1px solid #4A6FA5; }
+    .label-question { background: #FDF8F0; color: #D4A843; border: 1px solid #D4A843; }
+    .none { color: #B0AAA4; font-style: italic; font-size: 0.8125rem; }
+    code { background: #F0EEE9; padding: 0.05rem 0.3rem; border-radius: 3px; font-size: 0.78rem; }
+    .footer { text-align: center; margin-top: 2.5rem; color: #B0AAA4; font-size: 0.6875rem; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Implementation Notes</h1>
+    <p class="meta">pi-net 第 65 篇 &mdash; 路线图第 7 组第 2 部分：导出、分享、单次执行的会话 &mdash; 2026-12-24</p>
+    <p class="meta">对应 pigo 第 69、90、373 个提交；结构仿照 pigo 的决策记录（MIT, &copy; smallnest），内容是 C# 实现中的决策。</p>
+
+    <h2><span class="dot design"></span> Design Decisions</h2>
+    <div class="item">
+      <h3><span class="label label-design">Design</span> 扩展名决定用途</h3>
+      <p>给人看的替换密钥，只含当前对话；给 pinet 读的完整保留。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Design</span> 分享时多一层规则</h3>
+      <p><code>ScrubForSharing</code> 在平时的规则之外，按上下文猜密码，并把用户目录写成 <code>~</code>。平时不用，以免遮住普通代码。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Design</span> 两种文档共用一份中间结构</h3>
+      <p><code>Parts</code> 先替换密钥，再由 Markdown 和 HTML 各自排版，不会有一种忘了替换。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Design</span> <code>-p</code> 使用 <code>InteractiveSession</code></h3>
+      <p>保存、恢复、去掉签名都与界面相同。</p>
+    </div>
+
+    <h2><span class="dot deviation"></span> Deviations</h2>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 默认导出 <code>.md</code>，HTML 也替换密钥</h3>
+      <p>pigo 默认 JSONL，HTML 原样输出。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 不覆盖已有的文件</h3>
+      <p>pigo 覆盖。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 导入时使用现在的系统提示</h3>
+      <p>原来的写着另一台电脑的目录，也可能被人改过。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 用 <code>--export</code>，不用 <code>session export</code> 子命令</h3>
+      <p>以 session 开头的 prompt 不应变成命令。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> <code>--no-session</code></h3>
+      <p>pigo 总是保存。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 私钥整个替换</h3>
+      <p>以前和 pigo 一样只替换第一行，密钥本身留了下来。平时的检查也已改正。</p>
+    </div>
+
+    <h2><span class="dot tradeoff"></span> Tradeoffs</h2>
+    <div class="item">
+      <h3><span class="label label-tradeoff">Tradeoff</span> 宁可多遮</h3>
+      <p>分享时遮错一个词没有损失。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-tradeoff">Tradeoff</span> 网页里的回复不渲染 Markdown</h3>
+      <p>链接和图片需要更多检查。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-tradeoff">Tradeoff</span> <code>-p</code> 默认保存</h3>
+      <p><code>--continue</code> 因此可能接上脚本的会话。列表里显示第一个问题，方便辨认。</p>
+    </div>
+
+    <h2><span class="dot question"></span> Open Questions</h2>
+    <div class="item">
+      <h3><span class="label label-question">Question</span> 会话文件越来越多</h3>
+      <p>没有自动清理，也没有删除命令。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-question">Question</span> <code>-p</code> 运行中按 Ctrl+C 不会保存</h3>
+      <p>进程直接结束。以前也不保存。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-question">Question</span> 恢复的会话使用当时的系统提示</h3>
+      <p>在另一个目录里恢复时，里面的工作目录是旧的。以前就是这样。</p>
+    </div>
+
+    <p class="footer">pi-net implementation notes</p>
+  </div>
+</body>
+</html>

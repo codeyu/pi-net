@@ -153,6 +153,15 @@ public class SandboxGateTests
     public void ScrubMorePatterns(string input, string label) =>
         Assert.Contains($"[REDACTED:{label}]", SecretRedactor.Scrub(input, null));
 
+    // The first line alone would leave the key itself (65).
+    [Theory]
+    [InlineData("-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkq\nAbc=\n-----END PRIVATE KEY-----")]
+    [InlineData("-----BEGIN RSA PRIVATE KEY-----\n     2\tMIIEvQIBADANBgkq/+\n     3\tAbc=\n     4\t-----END RSA PRIVATE KEY-----")]
+    [InlineData("-----BEGIN PRIVATE KEY-----\\nMIIEvQIBADANBgkq\\nAbc=\\n-----END PRIVATE KEY-----")]
+    [InlineData("-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkqhkiG9w0BAQEF")]
+    public void AWholePrivateKeyIsHidden(string key) =>
+        Assert.Equal("a [REDACTED:private-key-block]\nand more", SecretRedactor.Scrub("a " + key + "\nand more", null).Replace("]and", "]\nand"));
+
     [Fact]
     public void AnthropicLabelWinsTheTie()
     {

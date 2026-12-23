@@ -39,6 +39,9 @@ public sealed class HeadlessConfig
     /// <summary>Mode selects print vs stream-json output. Defaults to Print.</summary>
     public HeadlessMode Mode { get; init; }
 
+    /// <summary>SessionId goes out with the first event of StreamJson, for a later --resume. Null when nothing is saved.</summary>
+    public string? SessionId { get; init; }
+
     /// <summary>Out receives the run output (final text or JSON lines). Required.</summary>
     public TextWriter? Out { get; init; }
 }
@@ -88,7 +91,7 @@ public static class Headless
             {
                 try
                 {
-                    await WriteEventJsonAsync(output, ev);
+                    await WriteEventJsonAsync(output, ev, config.SessionId);
                 }
                 catch (Exception e) when (e is IOException or ObjectDisposedException)
                 {
@@ -140,9 +143,14 @@ public static class Headless
     // WriteEventJsonAsync serializes one AgentEvent as a single line of JSON,
     // terminated by a newline. The envelope always carries a "type"
     // discriminant so a consumer can dispatch without positional knowledge.
-    private static async Task WriteEventJsonAsync(TextWriter output, AgentEvent ev)
+    private static async Task WriteEventJsonAsync(TextWriter output, AgentEvent ev, string? sessionId)
     {
-        await output.WriteAsync(EventEnvelope(ev).ToJsonString(LineOptions) + "\n");
+        var envelope = EventEnvelope(ev);
+        if (ev is AgentStartEvent && sessionId is not null)
+        {
+            envelope["sessionId"] = sessionId;
+        }
+        await output.WriteAsync(envelope.ToJsonString(LineOptions) + "\n");
         await output.FlushAsync(CancellationToken.None);
     }
 

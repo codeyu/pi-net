@@ -92,7 +92,7 @@ internal static class BranchCommands
         var others = session.Tree.Entries.Count - messages.Count;
         var summaries = messages.Count(m => m is CompactionMessage);
         return $"session: {session.Header.Id}"
-            + (session.Header.ParentSession is { } parent ? $"\nforked from: {parent}" : "")
+            + (session.Header.ParentSession is { } parent ? $"\nstarted from: {parent}" : "")
             + $"\nfile: {session.File}{(System.IO.File.Exists(session.File) ? "" : " (not written yet)")}"
             + $"\nmessages: {messages.Count}{(others > 0 ? $", and {others} on other branches" : "")}"
             + (summaries > 0 ? $"\nsummaries: {summaries}" : "")

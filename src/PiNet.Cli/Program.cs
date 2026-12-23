@@ -5,8 +5,9 @@
 //	pinet -p "..." --output-format stream-json     # line-delimited JSON events
 //	pinet                                          # interactive TUI (stdout is a terminal)
 //	pinet --no-tui                                 # line-based REPL instead
-//	pinet --continue                               # resume the most recent interactive session
+//	pinet --continue                               # resume the most recent session; also with -p
 //	pinet --resume <id>                            # resume a session shown by --list-sessions
+//	pinet --export <id> --output chat.html         # a session to read or share
 //
 // The provider is resolved from the model id or --provider against the built-in
 // OpenAI-compatible gateways (OpenRouter by default, Ollama for local models),
