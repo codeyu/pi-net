@@ -11,6 +11,7 @@
 - **执行前询问**：显示完整的命令或改动，可以信任某个目录，也可以用名单限制工具。
 - **长对话**：接近模型上限时自动压缩成摘要，也可以用 `/compact`。
 - **会话**：自动保存，用 `--continue` 或 `--resume` 恢复。
+- **会话分支**：`/tree` 回到之前的位置，换一种问法；`/fork`、`/clone` 新建会话；`/session`、`/copy`。
 - **模型**：29 家服务商，包括 OpenRouter、Anthropic、OpenAI、Google、DeepSeek 和本地 Ollama，也可以添加自己的；用 `/model`、`/models` 切换。
 - **在线列出模型**：`/models <服务商> [词]`；自动使用每个模型的上下文上限，最多 200000。
 - **思考等级**：`/think`、`--thinking-level`。
@@ -26,5 +27,6 @@
 - 不显示模型思考的内容。
 - 恢复会话时不恢复当时的模型。
 - 会话文件是明文。
+- `/tree` 和 `/fork` 只改变对话，不恢复 agent 改过的文件。
 - 模型不会自己选用 skill；skill 的 `allowed-tools` 不起作用。
 - 旧式的中日文 Windows 控制台里，部分符号的宽度不对。建议使用 Windows Terminal。

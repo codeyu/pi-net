@@ -26,10 +26,11 @@ public enum SlashCommandSource
 /// arguments. What it returns is the prompt sent to the agent or, for an action
 /// (IsAction) such as /model, which does its work itself, the status to show the
 /// user. pigo has a function for each kind and a rule for when both are set; with
-/// one function and a flag that cannot happen.
+/// one function and a flag that cannot happen. NeedsIdle: it reads or changes the
+/// conversation, which belongs to the run while there is one.
 /// </summary>
 public sealed record SlashCommand(
-    string Name, string Description, SlashCommandSource Source, Func<string, string> Run, bool IsAction = false)
+    string Name, string Description, SlashCommandSource Source, Func<string, string> Run, bool IsAction = false, bool NeedsIdle = false)
 {
     private const string Placeholder = "$ARGUMENTS";
 
@@ -172,6 +173,22 @@ public sealed class SlashRegistry
     public bool TryGet(string name, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out SlashCommand? command) =>
         _commands.TryGetValue(name, out command);
 
+    /// <summary>NeedsIdle says whether line is a command that must wait for the end of the run.</summary>
+    public bool NeedsIdle(string line) =>
+        Split(line) is { } typed && TryGet(typed.Name, out var command) && command.NeedsIdle;
+
+    // Split takes "/name arguments" apart; null when line is no command.
+    private static (string Name, string Arguments)? Split(string line)
+    {
+        line = line.TrimStart(' ', '\t');
+        if (!line.StartsWith('/'))
+        {
+            return null;
+        }
+        var space = line.IndexOfAny([' ', '\t']);
+        return space < 0 ? (line[1..], "") : (line[1..space], line[(space + 1)..].Trim());
+    }
+
     /// <summary>
     /// Resolve expands a "/name arguments" line, or carries it out if the command is
     /// an action. Other input comes back unchanged;
@@ -179,14 +196,10 @@ public sealed class SlashRegistry
     /// </summary>
     public SlashResolution Resolve(string input)
     {
-        var line = input.TrimStart(' ', '\t');
-        if (!line.StartsWith('/'))
+        if (Split(input) is not var (name, args))
         {
             return new SlashResolution(input);
         }
-        var space = line.IndexOfAny([' ', '\t']);
-        var name = space < 0 ? line[1..] : line[1..space];
-        var args = space < 0 ? "" : line[(space + 1)..].Trim();
         if (!TryGet(name, out var command))
         {
             return new SlashResolution("", Error: $"unknown command \"/{name}\"");

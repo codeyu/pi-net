@@ -120,15 +120,18 @@ internal sealed record InteractiveSetup(
 
 /// <summary>
 /// InteractiveSession is the conversation the user is having: one AgentContext
-/// that grows across prompts, and the session file it is saved to.
+/// that grows across prompts, the tree of all it went through, and the session file
+/// both are saved to. The user can go to another place in the tree or on to another
+/// session; Context stays the same object, with other messages in it.
 /// </summary>
 internal sealed class InteractiveSession
 {
     private readonly SessionStore _store;
 
-    private InteractiveSession(SessionStore store, SessionHeader header, AgentContext context)
+    private InteractiveSession(SessionStore store, SessionHeader header, SessionTree tree, AgentContext context)
     {
         _store = store;
+        Tree = tree;
         Header = header;
         Context = context;
     }
@@ -136,6 +139,18 @@ internal sealed class InteractiveSession
     public SessionHeader Header { get; private set; }
 
     public AgentContext Context { get; }
+
+    /// <summary>All messages of the session, as of the end of the last run.</summary>
+    public SessionTree Tree { get; private set; }
+
+    /// <summary>The session's file.</summary>
+    public string File => _store.FileOf(Header.Id);
+
+    /// <summary>Moved is called when other messages came into Context, for a front end that shows them.</summary>
+    public Action? Moved { get; set; }
+
+    /// <summary>Clipboard copies a text; false when that failed. The front end knows how.</summary>
+    public Func<string, bool>? Clipboard { get; set; }
 
     /// <summary>Create starts a new session. Nothing is written until the first Save.</summary>
     public static InteractiveSession Create(
@@ -151,7 +166,7 @@ internal sealed class InteractiveSession
             Provider = provider,
             SystemPrompt = systemPrompt,
         };
-        return new(store, header, new AgentContext { SystemPrompt = systemPrompt, Tools = [.. tools] });
+        return new(store, header, new SessionTree(), new AgentContext { SystemPrompt = systemPrompt, Tools = [.. tools] });
     }
 
     /// <summary>
@@ -162,26 +177,85 @@ internal sealed class InteractiveSession
     /// </summary>
     public static InteractiveSession Resume(SessionStore store, string id, string systemPrompt, IReadOnlyList<IAgentTool> tools)
     {
-        var (header, messages) = store.Load(id);
-        return new(store, header, new AgentContext
+        var (header, saved) = store.LoadTree(id);
+        // Thinking is only valid after the same tools, and those can be others
+        // today: a newer pinet, other flags. On all branches: the user can go there.
+        var tree = new SessionTree(saved.Entries.Select(e =>
+            e.Message is AssistantMessage { ThinkingNeedsItsPast: true } a ? e with { Message = a.WithoutSignatures() } : e), saved.Leaf);
+        return new(store, header, tree, new AgentContext
         {
-            SystemPrompt = header.SystemPrompt is { Length: > 0 } saved ? saved : systemPrompt,
-            // Thinking is only valid after the same tools, and those can be others
-            // today: a newer pinet, other flags.
-            Messages = [.. messages.Select(m => m is AssistantMessage { ThinkingNeedsItsPast: true } a ? a.WithoutSignatures() : m)],
+            SystemPrompt = header.SystemPrompt is { Length: > 0 } its ? its : systemPrompt,
+            Messages = MessagesOf(tree),
             Tools = [.. tools],
         });
     }
 
     /// <summary>
-    /// Save writes the whole conversation and the model that answered last. Call
+    /// Save writes the whole session and the model that answered last. Call
     /// it only while no run is using Context.
     /// </summary>
     public void Save(string model, string provider)
     {
         Header = Header with { UpdatedAt = DateTime.UtcNow, Model = model, Provider = provider };
-        _store.Save(Header, Context.Messages);
+        Tree.Record(Context.Messages, Header.UpdatedAt);
+        _store.Save(Header, Tree);
     }
+
+    /// <summary>
+    /// GoTo makes the entry id the end of the conversation ("" for its beginning).
+    /// Nothing is deleted: the next message starts a branch there. It returns what went
+    /// wrong, or null. Call it only while no run is using Context, as Fork.
+    /// </summary>
+    public string? GoTo(string id)
+    {
+        Tree.GoTo(id);
+        Show();
+        try
+        {
+            // So that --resume comes back to here.
+            Header = Header with { UpdatedAt = DateTime.UtcNow };
+            _store.Save(Header, Tree);
+            return null;
+        }
+        catch (SessionException e)
+        {
+            return "moved, but it could not be saved: " + e.Message;
+        }
+    }
+
+    /// <summary>
+    /// Fork goes on in a new session with the conversation up to the entry id ("" for
+    /// none of it), and says so. The old session's file is complete already and is not
+    /// written again.
+    /// </summary>
+    public string Fork(string id)
+    {
+        var now = DateTime.UtcNow;
+        var header = Header with { Id = SessionStore.NewId(now), CreatedAt = now, UpdatedAt = now, ParentSession = Header.Id };
+        var tree = new SessionTree(Tree.PathTo(id), null);
+        if (tree.Entries.Count > 0) // as in Create, an empty one is not written
+        {
+            try
+            {
+                _store.Save(header, tree);
+            }
+            catch (SessionException e)
+            {
+                return "still in the old session: " + e.Message;
+            }
+        }
+        (Header, Tree) = (header, tree);
+        Show();
+        return $"new session {header.Id}, with {tree.Entries.Count} messages of {header.ParentSession}";
+    }
+
+    private void Show()
+    {
+        Context.Messages = MessagesOf(Tree);
+        Moved?.Invoke();
+    }
+
+    private static List<Message> MessagesOf(SessionTree tree) => [.. tree.Path.Select(e => e.Message)];
 }
 
 /// <summary>What an input line asks for.</summary>
@@ -366,10 +440,11 @@ internal static class SessionCommands
     /// stderr, where the full-screen UI covers it).
     /// </summary>
     internal static (SlashRegistry Registry, IReadOnlyList<string> Notices) Load(
-        string commands, string? skills, ActiveModel active, Approvals approvals)
+        string commands, string? skills, ActiveModel active, Approvals approvals, InteractiveSession session)
     {
         var registry = new SlashRegistry();
         Add(registry, active, approvals);
+        BranchCommands.Add(registry, active, session);
         var notices = new List<string>();
         void Notice(string text, IReadOnlyList<string> items)
         {

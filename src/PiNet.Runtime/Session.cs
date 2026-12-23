@@ -1,8 +1,8 @@
 // This file implements local JSONL session persistence and resume (US-024; Go:
 // internal/session). A session is one JSONL file: the first line is a
 // SessionHeader (schema version + metadata) and every following line is one
-// message (user / assistant / toolResult / compaction) in the same "role"-discriminated
-// encoding used everywhere else.
+// SessionEntry: a message (user / assistant / toolResult / compaction) in the same
+// "role"-discriminated encoding used everywhere else, and its place in the tree.
 //
 // The format is pi-net's own: it is versioned through SessionHeader.Version and
 // not meant to be read by pi.
@@ -46,6 +46,14 @@ public sealed record SessionHeader
     /// <summary>The system prompt the session ran under, so a resumed context is faithful.</summary>
     [JsonPropertyName("systemPrompt"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? SystemPrompt { get; init; }
+
+    /// <summary>The entry the conversation is at; "" before the first (<see cref="SessionTree.Leaf"/>).</summary>
+    [JsonPropertyName("leaf"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Leaf { get; init; }
+
+    /// <summary>The session this one was forked from.</summary>
+    [JsonPropertyName("parentSession"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ParentSession { get; init; }
 }
 
 /// <summary>SessionException is any failure to read, write or resume a session.</summary>
@@ -58,7 +66,7 @@ public sealed class SessionStore
     /// SchemaVersion is the version this build writes. A file with a higher one
     /// is rejected, so an older build never silently misreads a newer file.
     /// </summary>
-    public const int SchemaVersion = 2; // 2: CompactionMessage
+    public const int SchemaVersion = 3; // 2: CompactionMessage; 3: a tree of SessionEntry
 
     private const string Extension = ".jsonl";
 
@@ -91,12 +99,21 @@ public sealed class SessionStore
     public static string NewId(DateTime now) =>
         now.ToUniversalTime().ToString("yyyyMMdd-HHmmss-ffffff", CultureInfo.InvariantCulture);
 
+    /// <summary>Save writes a conversation without branches, replacing any existing file with the same id.</summary>
+    public void Save(SessionHeader header, IEnumerable<Message> messages)
+    {
+        PathFor(header.Id);
+        var tree = new SessionTree();
+        Guard("save " + header.Id, () => tree.Record(messages, header.UpdatedAt));
+        Save(header, tree);
+    }
+
     /// <summary>
     /// Save writes the whole session, replacing any existing file with the same
     /// id. It writes a temporary file and renames it over the target, so neither
     /// a reader nor a crash ever sees a half-written session.
     /// </summary>
-    public void Save(SessionHeader header, IEnumerable<Message> messages)
+    public void Save(SessionHeader header, SessionTree tree)
     {
         var path = PathFor(header.Id);
         var tmp = path + ".tmp";
@@ -107,12 +124,10 @@ public sealed class SessionStore
                 using (var writer = new StreamWriter(tmp, append: false, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false)))
                 {
                     writer.NewLine = "\n";
-                    writer.WriteLine(JsonSerializer.Serialize(header with { Version = SchemaVersion }, Json));
-                    foreach (var message in messages)
+                    writer.WriteLine(JsonSerializer.Serialize(header with { Version = SchemaVersion, Leaf = tree.Leaf }, Json));
+                    foreach (var entry in tree.Entries)
                     {
-                        // The static type must be Message: that is what makes the
-                        // serializer write the "role" discriminant.
-                        writer.WriteLine(JsonSerializer.Serialize<Message>(message, Json));
+                        writer.WriteLine(JsonSerializer.Serialize(entry, Json));
                     }
                 }
                 File.Move(tmp, path, overwrite: true);
@@ -125,8 +140,15 @@ public sealed class SessionStore
         });
     }
 
-    /// <summary>Load reads a session's header and messages.</summary>
+    /// <summary>Load reads a session's header and its conversation, without the branches left behind.</summary>
     public (SessionHeader Header, List<Message> Messages) Load(string id)
+    {
+        var (header, tree) = LoadTree(id);
+        return (header, [.. tree.Path.Select(e => e.Message)]);
+    }
+
+    /// <summary>LoadTree reads a whole session.</summary>
+    public (SessionHeader Header, SessionTree Tree) LoadTree(string id)
     {
         var path = PathFor(id);
         return Guard("load " + id, () =>
@@ -137,7 +159,7 @@ public sealed class SessionStore
             {
                 throw new SessionException($"{id}: file schema version {header.Version} is newer than the supported {SchemaVersion}");
             }
-            var messages = new List<Message>();
+            var entries = new List<SessionEntry>();
             for (var line = 2; reader.ReadLine() is { } text; line++)
             {
                 if (string.IsNullOrWhiteSpace(text))
@@ -146,7 +168,11 @@ public sealed class SessionStore
                 }
                 try
                 {
-                    messages.Add(JsonSerializer.Deserialize<Message>(text, Json) ?? throw new JsonException("message is null"));
+                    entries.Add(header.Version >= 3
+                        ? JsonSerializer.Deserialize<SessionEntry>(text, Json) is { Message: not null } entry ? entry : throw new JsonException("no message")
+                        // Before, a line was a message, and each followed the one above.
+                        : new SessionEntry($"{entries.Count + 1}", entries.Count > 0 ? entries[^1].Id : null, header.UpdatedAt,
+                            JsonSerializer.Deserialize<Message>(text, Json) ?? throw new JsonException("message is null")));
                 }
                 catch (Exception e) when (e is JsonException or NotSupportedException)
                 {
@@ -154,7 +180,14 @@ public sealed class SessionStore
                     throw new SessionException($"{id}: parse message on line {line}: {e.Message}", e);
                 }
             }
-            return (header, messages);
+            try
+            {
+                return (header, new SessionTree(entries, header.Leaf));
+            }
+            catch (FormatException e)
+            {
+                throw new SessionException($"{id}: {e.Message}", e);
+            }
         });
     }
 
@@ -202,8 +235,9 @@ public sealed class SessionStore
     /// </summary>
     public void Append(string id, DateTime updatedAt, IEnumerable<Message> messages)
     {
-        var (header, existing) = Load(id);
-        Save(header with { UpdatedAt = updatedAt }, [.. existing, .. messages]);
+        var (header, tree) = LoadTree(id);
+        tree.Record([.. tree.Path.Select(e => e.Message), .. messages], updatedAt);
+        Save(header with { UpdatedAt = updatedAt }, tree);
     }
 
     private static SessionHeader ReadHeader(StreamReader reader)
@@ -215,6 +249,9 @@ public sealed class SessionStore
 
     // PathFor maps an id to its file. An id can come straight from the command
     // line (--resume), so one that would leave the directory is refused.
+    /// <summary>FileOf is where the session id is, or will be.</summary>
+    public string FileOf(string id) => PathFor(id);
+
     private string PathFor(string id)
     {
         if (string.IsNullOrWhiteSpace(id) || id.IndexOfAny(['/', '\\', ':']) >= 0 || id.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)

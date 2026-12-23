@@ -29,11 +29,11 @@ public sealed class TuiMenuTests : IDisposable
         {
             _prompts.Add(prompt!);
             return new StartedRun(_stream = new(0), new CancellationTokenSource(), () => { });
-        }, _ => { }, _slash, picker: new ModelPicker(() => [.. _models], () => "b/two", id =>
+        }, _ => { }, _slash, pickers: new Dictionary<string, Picker> { ["/models"] = new("choose a model", () => [.. _models], () => "b/two", id =>
         {
             _switched.Add(id);
             return "switched to " + id;
-        }));
+        }) });
         _term = new TestTerminal(_app, 50, 14, Interactive.TerminalOptions);
     }
 
@@ -361,7 +361,7 @@ public sealed class TuiMenuTests : IDisposable
 
         Assert.Equal(Presets.All.Select(p => p.Id), picker.Items().Select(i => i.Id));
         Assert.Contains(picker.Items(), i => i.Id == picker.Current());
-        Assert.Equal("model: ollama/llama3.3 (provider: ollama) from your next message", picker.Switch("ollama/llama3.3"));
+        Assert.Equal("model: ollama/llama3.3 (provider: ollama) from your next message", picker.Choose("ollama/llama3.3"));
         Assert.Equal(("ollama/llama3.3", "ollama"), (picker.Current(), active.ProviderName));
     }
 

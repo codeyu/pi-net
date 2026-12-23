@@ -167,7 +167,9 @@ internal sealed class TuiState : IRunView
             return false;
         }
         _transcript.Add(new TranscriptEntry(EntryKind.User, prompt));
-        var line = UserLine.Read(prompt, slash);
+        var line = Running && slash?.NeedsIdle(prompt) == true
+            ? new(UserLineKind.Notice, "a run is in progress: press Ctrl+C to stop it, or wait")
+            : UserLine.Read(prompt, slash);
         prompt = line.Kind == UserLineKind.Compact ? null : line.Text;
         if (Running && line.Kind == UserLineKind.Compact)
         {
@@ -206,6 +208,9 @@ internal sealed class TuiState : IRunView
         Running = true;
         return true;
     }
+
+    /// <summary>Clear empties the transcript. Only while no run is in flight.</summary>
+    public void Clear() => _transcript.Clear();
 
     /// <summary>The inputs of the conversation so far, for the history of a resumed one.</summary>
     public IEnumerable<string> Inputs => _transcript.Where(e => e.Kind == EntryKind.User).Select(e => e.Text);

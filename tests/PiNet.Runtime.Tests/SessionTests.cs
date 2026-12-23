@@ -49,7 +49,7 @@ public sealed class SessionTests : IDisposable
         _store.Save(header, SampleMessages());
         var (gotHeader, got) = _store.Load(header.Id);
 
-        Assert.Equal(header with { Version = SessionStore.SchemaVersion }, gotHeader);
+        Assert.Equal(header with { Version = SessionStore.SchemaVersion, Leaf = "4" }, gotHeader);
         Assert.Equal([Roles.User, Roles.Assistant, Roles.ToolResult, Roles.Assistant], got.Select(m => m.Role));
         var call = Assert.Single(Assert.IsType<AssistantMessage>(got[1]).ToolCalls());
         Assert.Equal(("call-1", "read", "main.go"), (call.Id, call.Name, call.Arguments.GetProperty("path").GetString()));
@@ -106,7 +106,7 @@ public sealed class SessionTests : IDisposable
 
         var e = Assert.Throws<SessionException>(() => _store.Load("future"));
 
-        Assert.Contains("newer than the supported 2", e.Message);
+        Assert.Contains("newer than the supported 3", e.Message);
     }
 
     [Fact]
@@ -124,7 +124,7 @@ public sealed class SessionTests : IDisposable
     // ---- pi-net additions ----
 
     [Fact]
-    public void FileIsOneHeaderLineThenOneLinePerMessage()
+    public void FileIsOneHeaderLineThenOneLinePerEntry()
     {
         _store.Save(Header("shape"), [User("第一行\n第二行"), Reply("好")]);
 
@@ -134,8 +134,9 @@ public sealed class SessionTests : IDisposable
         Assert.DoesNotContain('\r', text);
         var lines = text.Split('\n');
         Assert.Equal(4, lines.Length); // header, two messages, end of file
-        Assert.StartsWith("""{"version":2,"id":"shape","createdAt":"2026-07-10T14:25:30Z",""", lines[0]);
-        Assert.Contains("\"role\":\"user\"", lines[1]);
+        Assert.StartsWith("""{"version":3,"id":"shape","createdAt":"2026-07-10T14:25:30Z",""", lines[0]);
+        Assert.StartsWith("""{"id":"1","timestamp":"2026-07-10T14:25:30Z","message":{"role":"user",""", lines[1]);
+        Assert.StartsWith("""{"id":"2","parentId":"1",""", lines[2]);
         Assert.Contains("第一行\\n第二行", lines[1]); // readable, and the newline is escaped
         Assert.Equal("", lines[3]);
     }

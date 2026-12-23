@@ -35,15 +35,18 @@ public class TuiAppTests
             Active = new ActiveModel("faux", "faux", provider);
             Approvals = new Approvals(new TrustStore(Path.Combine(store.Directory, "trust.json")), store.Directory, approved);
             SessionCommands.Add(Slash, Active, Approvals);
+            BranchCommands.Add(Slash, Active, session);
             var setup = new InteractiveSetup(Active, tools, new CredentialStore(getEnvironmentVariable: n => n == "OPENROUTER_API_KEY" ? FakeKey : null), session, Slash, Approvals, ["a startup notice"]);
             SessionId = session.Header.Id;
-            App = Interactive.NewApp(setup, Post);
+            App = Interactive.NewApp(setup, Post, new Clipboard(text => { Copied.Add(text); return true; }, () => null));
             Term = new TestTerminal(App, 60, 12, new TerminalOptions());
         }
 
         public SessionStore Store { get; }
 
         public string SessionId { get; }
+
+        public List<string> Copied { get; } = [];
 
         public SlashRegistry Slash { get; } = new();
 
@@ -400,6 +403,7 @@ public class TuiAppTests
 
         h.Slash.AddUser(SlashCommand.ParseUser("long", $"---\ndescription: >-\n  two\n  {new string('x', 100)}\n---\nbody"));
 
+        h.Term.Resize(60, 40);
         h.Term.Press("/help\n");
 
         Assert.Contains($"\n/long — two {new string('x', 76)}…\n", h.Slash.Resolve("/help").Status + "\n");
@@ -752,5 +756,85 @@ public class TuiAppTests
         Assert.Contains("you> hello", h.Term.Text);
         Assert.Contains("· error: openrouter: missing API key", h.Term.Text);
         Assert.False(h.App.State.Running);
+    }
+
+    [Fact]
+    public async Task TreeOpensAListAndShowsTheConversationThere()
+    {
+        var wide = new string('w', 78); // just fits, without a scrollbar
+        var provider = new FauxProvider(TextTurn(wide), TextTurn(new string('x', 40_000) + "\nthe end"), TextTurn("a3"), TextTurn("a4"));
+        using var h = new Harness(provider);
+        h.Term.Press("/tree\n");
+        Assert.Contains("nothing here yet", h.Term.Text);
+        h.Term.Press("q1\n");
+        await h.Settle();
+        h.Term.Press("q2\n");
+        await h.Settle();
+        h.Term.Press("/copy\n");
+        Assert.EndsWith("\nthe end", Assert.Single(h.Copied));
+        h.Term.Resize(80, 12);
+        Assert.InRange(Context(h), 5, 10);
+        h.Term.Press("/tree 1\n");
+        Assert.Contains("● " + wide, h.Term.Text); // the scrollbar's column is free again
+        h.Term.Press("/tree 2\n");
+        Assert.Contains("the end", h.Term.Text);
+
+        h.Term.Press("/tree\n");
+        Assert.StartsWith("go to the end of which part? · type to search", h.Term.Text);
+        Assert.Contains("  (the beginning)", h.Term.Text);
+        Assert.Contains("▸ ✓ q2", h.Term.Text);
+        h.Term.Key(KeyCode.Up, Modifiers.None);
+        h.Term.Press("\n");
+
+        Assert.Equal([EntryKind.User, EntryKind.Assistant, EntryKind.System], h.App.State.Transcript.Select(e => e.Kind));
+        Assert.Contains("● " + wide, h.Term.Text);
+        Assert.Contains("· at the end of 1: q1", h.Term.Text);
+        Assert.DoesNotContain("the end\n", h.Term.Text);
+        Assert.Equal(0, Context(h));
+        h.Term.Press("q3\n");
+        await h.Settle();
+        Assert.Equal(["q1", wide, "q3"], Texts(provider.RequestAt(2).Context.Messages));
+
+        h.Term.Press("/fork\n");
+        Assert.StartsWith("a new session from before which message?", h.Term.Text);
+        Assert.DoesNotContain("q2", h.Term.Text);
+        h.Term.Key(KeyCode.Down, Modifiers.None);
+        h.Term.Press("\n");
+        Assert.Contains("· new session ", h.Term.Text);
+        h.Term.Press("q4\n");
+        await h.Settle();
+        Assert.Equal(["q1", wide, "q4"], Texts(provider.RequestAt(3).Context.Messages));
+        Assert.Equal(["q1", wide, "q3", "a3"], Texts(h.Store.Load(h.SessionId).Messages));
+    }
+
+    // The number in the status bar.
+    private static int Context(Harness h) =>
+        int.Parse(System.Text.RegularExpressions.Regex.Match(h.Term.Text, @"context (\d+)%").Groups[1].Value);
+
+    [Fact]
+    public async Task ACommandThatMovesWaitsForTheRun()
+    {
+        var gate = new TaskCompletionSource();
+        using var h = new Harness(new FauxProvider(TextTurn("a1"), ToolCallTurn("1", "wait", "{}"), TextTurn("done")), new ExecTool("wait", async _ =>
+        {
+            await gate.Task;
+            return new AgentToolResult([]);
+        }));
+        h.Term.Press("q1\n");
+        await h.Settle();
+        h.Term.Press("q2\n");
+
+        foreach (var command in new[] { "/tree", " /tree", "/tree 1", "/fork", "/clone", "/copy" })
+        {
+            h.Term.Press(command + "\n");
+            Assert.Equal("a run is in progress: press Ctrl+C to stop it, or wait", h.App.State.Transcript[^1].Text);
+        }
+        h.Term.Press("/model\n"); // this one need not wait
+        Assert.StartsWith("model: ", h.App.State.Transcript[^1].Text);
+        gate.SetResult();
+        await h.Settle();
+
+        Assert.Contains("done", h.Term.Text);
+        Assert.Equal("done", Texts(h.Store.Load(h.SessionId).Messages)[^1]);
     }
 }

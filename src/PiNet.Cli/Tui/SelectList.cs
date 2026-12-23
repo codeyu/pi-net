@@ -23,17 +23,17 @@ internal sealed class SelectList<T>(IReadOnlyList<T> items, int index = 0)
     public int First(int height) => Math.Clamp(Index - height / 2, 0, Math.Max(0, Items.Count - height));
 }
 
-/// <summary>PickerItem is one model to choose: the id to switch to, and what the row says.</summary>
+/// <summary>PickerItem is one row to choose, such as a model: its id, and what the row says.</summary>
 internal sealed record PickerItem(string Id, string Label);
 
 /// <summary>
-/// ModelPicker is what the TUI needs to let the user choose a model, injected so
-/// that the TUI knows nothing of providers: the models, the id in use, and the
-/// switch, which returns the status to show.
+/// Picker is a full-screen list that a command opens, injected so that the TUI knows
+/// nothing of providers and sessions: what to choose, the rows, the id in use, and the
+/// choice, which returns the status to show.
 /// </summary>
-internal sealed record ModelPicker(Func<IReadOnlyList<PickerItem>> Items, Func<string> Current, Func<string, string> Switch);
+internal sealed record Picker(string Title, Func<IReadOnlyList<PickerItem>> Items, Func<string> Current, Func<string, string> Choose);
 
-/// <summary>PickerList is the model picker's list, narrowed by the words typed so far.</summary>
+/// <summary>PickerList is a picker's rows, narrowed by the words typed so far.</summary>
 internal sealed class PickerList
 {
     private IReadOnlyList<PickerItem> _all;

@@ -231,7 +231,7 @@ internal static class CliApp
                 return ExitFailure;
             }
             var (slash, notices) = SessionCommands.Load(
-                Path.Combine(home, "commands"), settings.NoSkills ? null : skills ?? SkillsDirectory(getEnv), active, approvals);
+                Path.Combine(home, "commands"), settings.NoSkills ? null : skills ?? SkillsDirectory(getEnv), active, approvals, session);
             if (tools.Count > 0 && approvals.StartNotice is { } asks)
             {
                 notices = [asks, .. notices];

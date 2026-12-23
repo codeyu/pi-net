@@ -32,7 +32,7 @@ internal sealed record ModelsMessage;
 
 /// <summary>TuiApp is the interactive UI: a transcript above; a hint, the input line and the status bar below.</summary>
 internal sealed class TuiApp(
-    RunFn run, Action<object> post, SlashRegistry? slash = null, TuiTheme? theme = null, ModelPicker? picker = null,
+    RunFn run, Action<object> post, SlashRegistry? slash = null, TuiTheme? theme = null, IReadOnlyDictionary<string, Picker>? pickers = null,
     StatusBar? status = null, Clipboard? clipboard = null) : IApp
 {
     private readonly TuiTheme _theme = theme ?? TuiTheme.Build(ThemeMode.Dark);
@@ -44,8 +44,11 @@ internal sealed class TuiApp(
     // The slash commands that match what is being typed; null when closed.
     private SelectList<SlashCommand>? _menu;
 
-    // The models to choose from; while open, it takes all keys and the screen.
+    // The rows to choose from; while open, they take all keys and the screen.
     private PickerList? _picker;
+
+    // What they are of. Set whenever _picker is.
+    private Picker? _choosing;
 
     // The transcript's size in the last frame, without the scrollbar: how far a page is.
     private (int Width, int Height) _view;
@@ -98,6 +101,16 @@ internal sealed class TuiApp(
         return this;
     }
 
+    /// <summary>ShowConversation shows other messages than before, when a command went elsewhere.</summary>
+    public void ShowConversation(IEnumerable<Message> messages)
+    {
+        State.Clear();
+        State.Replay(messages);
+        _layouts.Clear();
+        _overflows = null;
+        status?.Meter.Refresh();
+    }
+
     /// <summary>Handle applies one event; returning false quits.</summary>
     public bool Handle(Event ev, long nowMs)
     {
@@ -133,7 +146,7 @@ internal sealed class TuiApp(
                 State.AddNotice(notice.Text);
                 return true;
             case EventKind.Message when ev.Message is ModelsMessage:
-                _picker?.Replace(picker!.Items());
+                _picker?.Replace(_choosing!.Items());
                 return true;
             case EventKind.Paste:
                 Paste(ev.Paste ?? "");
@@ -249,10 +262,12 @@ internal sealed class TuiApp(
             // "/models nvidia" still lists as text. Checked before Submit, so it
             // leaves no trace in the transcript and works during a run (pigo sends
             // "/models" to the model then).
-            if (text.Trim() == "/models" && picker?.Items() is { Count: > 0 } models)
+            if (pickers?.GetValueOrDefault(text.Trim()) is { } picker
+                && !(State.Running && slash?.NeedsIdle(text) == true) && picker.Items() is { Count: > 0 } choices)
             {
                 State.DisarmCtrlC();
-                _picker = new(models, picker.Current());
+                _choosing = picker;
+                _picker = new(choices, picker.Current());
                 return true;
             }
             // What was typed decides, not a paste: "/usr/bin …" in one is no command.
@@ -495,7 +510,7 @@ internal sealed class TuiApp(
 
     // Letters search. pigo has j, k and q for keys here, but a list of 400 models
     // needs the search more.
-    private void HandlePickerKey(PickerList models, KeyEvent key)
+    private void HandlePickerKey(PickerList list, KeyEvent key)
     {
         var move = ListMove(key) is var one and not 0 ? one
             : key.Modifiers != Modifiers.None ? 0
@@ -509,14 +524,14 @@ internal sealed class TuiApp(
             };
         if (move != 0)
         {
-            models.Shown?.Move(move);
+            list.Shown?.Move(move);
         }
         else if (key.Is(KeyCode.Enter, Modifiers.None))
         {
-            if (models.Shown is { } shown)
+            if (list.Shown is { } shown)
             {
                 _picker = null;
-                State.AddNotice(picker!.Switch(shown.Current.Id));
+                State.AddNotice(_choosing!.Choose(shown.Current.Id));
             }
         }
         else if (key.Is(KeyCode.Escape, Modifiers.None) || key.IsCtrl('c'))
@@ -525,11 +540,11 @@ internal sealed class TuiApp(
         }
         else if (key.Is(KeyCode.Backspace, Modifiers.None))
         {
-            models.Erase();
+            list.Erase();
         }
         else if (key.Code == KeyCode.Char && (key.Modifiers & ~Modifiers.Shift) == Modifiers.None)
         {
-            models.Type(key.Rune.ToString());
+            list.Type(key.Rune.ToString());
         }
     }
 
@@ -572,8 +587,8 @@ internal sealed class TuiApp(
         }
         if (_picker is not null)
         {
-            frame.SetString(area.X, area.Y, TextLayout.Truncate(PickerTitle, area.Width), _theme.Accent, area.Width, default);
-            var current = picker!.Current();
+            frame.SetString(area.X, area.Y, TextLayout.Truncate(_choosing!.Title + PickerKeys, area.Width), _theme.Accent, area.Width, default);
+            var current = _choosing.Current();
             frame.SetString(area.X, area.Y + 1, TextLayout.Truncate("search: " + _picker.Search, area.Width), _theme.System, area.Width, default);
             if (_picker.Shown is not { } shown)
             {
@@ -727,7 +742,7 @@ internal sealed class TuiApp(
             : (Math.Clamp((int)((long)above * room / hidden), 1, room - 1), size);
     }
 
-    internal const string PickerTitle = "choose a model · type to search · ↑↓ to move · Enter to switch · Esc to cancel";
+    private const string PickerKeys = " · type to search · ↑↓ to move · Enter to choose · Esc to cancel";
 
     // RenderList draws the part of list around its highlight, one row each. The
     // marker shows the highlight without color.

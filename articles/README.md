@@ -87,3 +87,4 @@
 | 61.2 | .NET 专属 | 用 Gemini 的新接口发请求 | [0061-2-gemini-interactions-driver.md](0061-2-gemini-interactions-driver.md) |
 | 62 | [路线图](roadmap.md)第 6 组 | 在线列出模型，每个模型的上下文上限 | [0062-model-directory.md](0062-model-directory.md) |
 | 63 | [路线图](roadmap.md)第 6 组 | 思考等级：`/think` | [0063-thinking-levels.md](0063-thinking-levels.md) |
+| 64 | [路线图](roadmap.md)第 7 组 | 会话树：`/tree`、`/fork`、`/clone` | [0064-session-tree.md](0064-session-tree.md) |

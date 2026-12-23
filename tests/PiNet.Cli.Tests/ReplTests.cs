@@ -28,6 +28,7 @@ public sealed class ReplTests : IDisposable
         var slash = new SlashRegistry();
         var approvals = new Approvals(new TrustStore(Path.Combine(_store.Directory, "trust.json")), _store.Directory, approved);
         SessionCommands.Add(slash, active, approvals);
+        BranchCommands.Add(slash, active, session);
         slash.AddUser(new SlashCommand("twice", "", SlashCommandSource.User, args => $"{args} {args}"));
         var setup = new InteractiveSetup(active, tools, new CredentialStore(getEnvironmentVariable: _ => null), session, slash, approvals, ["a startup notice"]);
         return new Repl(setup, Conversation.NewRunFn(setup), input, _out, color);
@@ -289,5 +290,19 @@ public sealed class ReplTests : IDisposable
             InteractiveSession.Create(_store, "faux", "faux", "s", []), new SlashRegistry(), new Approvals(new TrustStore("none"), "."), []);
 
         Assert.Equal(CliApp.ExitFailure, await new Repl(setup, Conversation.NewRunFn(setup), new StringReader("hi\n"), new ClosedWriter()).RunAsync());
+    }
+
+    [Fact]
+    public async Task TreeChangesWhatTheModelSees()
+    {
+        var provider = new FauxProvider(TextTurn("a1"), TextTurn("a2"), TextTurn("a3"));
+
+        var text = await Run(provider, "q1\nq2\n/tree 1\nq3\n/tree\n/fork 1\n/session\n");
+
+        Assert.Contains("at the end of 1: q1\n", text);
+        Assert.Equal(["q1", "q3"], provider.RequestAt(2).Context.Messages.OfType<UserMessage>().Select(m => RunReader.ContentText(m.Content)));
+        Assert.Contains("1. q1\n2. ├─ q2\n3. └─ q3  ← here\n", text);
+        Assert.Contains("messages: 0\n", text);
+        Assert.Equal(6, _store.LoadTree(Assert.Single(_store.List()).Id).Tree.Entries.Count);
     }
 }

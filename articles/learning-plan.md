@@ -184,6 +184,8 @@ pigo 有不少提交只改文档（如 112～135 写电子书，314～329 建网
 | `openai-go` 的类型化事件，`AsAny()` 加类型 `switch` | `switch` 事件名；条目用 `JsonElement` 保留原样 | 第 61 篇 |
 | `sync.Once` 或 `singleflight`：同时来的请求只做一次 | 字典里放 `Task<T>`，后来的人等同一个 | 第 62 篇 |
 | 空字符串 `""` 表示没有选择 | 可空的枚举 `ThinkingLevel?` | 第 63 篇 |
+| `map[*T]` 按指针查找；接口值按内容比较 | `ReferenceEqualityComparer.Instance`：让 `record` 按引用比较 | 第 64 篇 |
+| 递归很深也没关系，栈会增长 | 栈溢出不能捕获，用 `Stack<T>` 代替递归 | 第 64 篇 |
 | `glamour`（内部用 `goldmark`） | `Markdig` 解析，`MarkdownView` 显示 | 第 44 篇 |
 | `spinner.Tick` 消息循环 | `IApp.NextDueMs` 加 `Spinner.Frame(…, nowMs, …)` | 第 43 篇 |
 | `bool` 加位置两个字段 | 可空元组 `(int, int)?`，`null` 表示跟随 | 第 42 篇 |
@@ -287,6 +289,7 @@ pigo 有不少提交只改文档（如 112～135 写电子书，314～329 建网
 | 61.2 | .NET 专属：用 Gemini 的新接口发请求 | [0061-2](0061-2-gemini-interactions-driver.md) | [ ] | [ ] | [ ] | [ ] |
 | 62 | 第 6 组：问服务商有哪些模型 | [0062](0062-model-directory.md) | [ ] | [ ] | [ ] | [ ] |
 | 63 | 第 6 组：思考等级 | [0063](0063-thinking-levels.md) | [ ] | [ ] | [ ] | [ ] |
+| 64 | 第 7 组：会话树 | [0064](0064-session-tree.md) | [ ] | [ ] | [ ] | [ ] |
 
 ### 薄弱点清单
 

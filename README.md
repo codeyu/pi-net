@@ -134,9 +134,16 @@ description: 审查一个文件
 | `/models <服务商> [词]` | 向服务商询问它现在有哪些模型，例如 `/models openrouter claude` |
 | `/think <等级>` | 让模型多想或少想：`off`、`minimal`、`low`、`medium`、`high`、`xhigh`、`max`，或 `default`（由模型决定） |
 | `/help` | 列出所有命令和 skill |
+| `/tree` | 列出整个会话，回到之前的位置；从那里继续问，就是一条新的分支，原来的内容还在 |
+| `/fork` | 从你之前的某个问题之前开始，新建一个会话 |
+| `/clone` | 把当前对话复制成一个新会话 |
+| `/session` | 显示会话的 ID、文件和大小 |
+| `/copy` | 复制最后一条回复 |
 | `/trust` | 显示执行前是否会询问；`/trust on`、`once`、`off` 可以改变 |
 | `/compact` | 把较早的对话写成摘要，腾出空间 |
 | `/exit`、`/quit` | 退出 |
+
+> 注意：`/tree` 和 `/fork` 只改变对话。agent 已经改过的文件不会恢复，请用 git。
 
 #### 很长的对话
 
@@ -172,7 +179,7 @@ pinet --no-tui
 - 运行中按 Ctrl+C 停止当前任务；在提示符处按 Ctrl+C 直接退出。
 - 执行前的确认用 `y`、`a`、`n` 回答，直接按 Enter 表示不允许。
 - 没有插话：运行中输入的内容会成为下一条消息。
-- `/models` 以文字列出模型，用 `/model <模型>` 切换。
+- `/models`、`/tree`、`/fork` 以文字列出，用 `/model <模型>`、`/tree <数字>`、`/fork <数字>` 选择。
 
 ### 单次执行（headless）
 

@@ -39,6 +39,8 @@ internal static class Interactive
     public static async Task<int> RunRepl(InteractiveSetup setup)
     {
         _ = setup.Active.LoadAsync();
+        // Where only the terminal could copy, /copy prints: nobody could tell whether it worked.
+        setup.Session.Clipboard = Clipboard.For(_ => false).Write;
         // Windows reads the console through a legacy code page by default, where a
         // character that is not in it arrives as "?". A pipe has UTF-8.
         if (Console.IsInputRedirected)
@@ -83,8 +85,10 @@ internal static class Interactive
         var status = new StatusBar(setup.Active, new ContextMeter(setup.Session.Context), setup.Cwd,
             Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
             () => setup.Cwd.Length > 0 ? GitState.Read(setup.Cwd, setup.Approvals.IsTrusted) : null);
-        var app = new TuiApp(Conversation.NewRunFn(setup), post, setup.Slash, picker: NewModelPicker(setup.Active), status: status, clipboard: clipboard)
+        var app = new TuiApp(Conversation.NewRunFn(setup), post, setup.Slash, pickers: NewPickers(setup.Active, setup.Session), status: status, clipboard: clipboard)
             .WithHistory(setup.Session.Context.Messages);
+        setup.Session.Moved = () => app.ShowConversation(setup.Session.Context.Messages);
+        setup.Session.Clipboard = clipboard?.Write;
         setup.Active.Later = text => post(new NoticeMessage(text));
         if (setup.Active.Directory is { } directory)
         {
@@ -98,11 +102,27 @@ internal static class Interactive
         return app;
     }
 
+    /// <summary>NewPickers are the commands that open a list when they are typed without arguments.</summary>
+    internal static IReadOnlyDictionary<string, Picker> NewPickers(ActiveModel active, InteractiveSession session)
+    {
+        static IReadOnlyList<PickerItem> Rows(IReadOnlyList<BranchCommands.Place> places) => [.. places.Select(p => new PickerItem(p.Number, p.Label))];
+        return new Dictionary<string, Picker>
+        {
+            ["/models"] = NewModelPicker(active),
+            ["/tree"] = new("go to the end of which part?",
+                () => session.Tree.Entries.Count == 0 ? [] : Rows(BranchCommands.Places(session)),
+                () => BranchCommands.Places(session).FirstOrDefault(p => p.Current)?.Number ?? "",
+                number => BranchCommands.GoTo(session, number)),
+            ["/fork"] = new("a new session from before which message?",
+                () => Rows(BranchCommands.Questions(session)), () => "", number => BranchCommands.Fork(session, number)),
+        };
+    }
+
     /// <summary>
     /// NewModelPicker offers the catalog for /models (Go: presetPickerItems and
     /// SetModelPicker), then all models of the provider in use, if it has told.
     /// </summary>
-    internal static ModelPicker NewModelPicker(ActiveModel active) => new(
+    internal static Picker NewModelPicker(ActiveModel active) => new("choose a model",
         () => [.. Presets.All.Select(p => new PickerItem(p.Id, $"{p.Provider} · {p.Id} — {p.DisplayName}"))
             .Concat((active.Directory?.Known(active.ProviderName) ?? []).Where(m => m.SupportsTools)
                 .Select(m => new PickerItem(SessionCommands.IdOf(m, active.Settings), $"{m.Provider} · {SessionCommands.Row(m, active.Settings)}")))
