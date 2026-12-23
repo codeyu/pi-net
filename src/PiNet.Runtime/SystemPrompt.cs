@@ -60,7 +60,8 @@ public static class SystemPrompt
 
     /// <summary>DefaultBaseInstruction leads the prompt when no base instruction is given.</summary>
     public const string DefaultBaseInstruction = "You are pi-net, a helpful coding agent. " +
-        "Use the available tools to inspect files and accomplish the user's request precisely and concisely.";
+        "Use the available tools to inspect files and accomplish the user's request precisely and concisely. " +
+        "Answer in the language the user writes in, without mixing in words of another one, except code, names and technical terms.";
 
     /// <summary>
     /// Build assembles the prompt: base instruction, environment block, then the

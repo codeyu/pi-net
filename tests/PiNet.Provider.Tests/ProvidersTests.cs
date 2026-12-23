@@ -127,7 +127,7 @@ public class ProvidersTests
         var e = await Assert.ThrowsAsync<ProviderConfigException>(() =>
             Providers.Nvidia("", null).StreamCompletionAsync(Request("m"), CancellationToken.None));
 
-        Assert.Equal("nvidia: missing API key", e.Message);
+        Assert.StartsWith("nvidia: missing API key: set the environment variable NVIDIA_API_KEY. ", e.Message);
     }
 
     [Fact]
@@ -275,7 +275,8 @@ public class ProvidersTests
         var e = await Assert.ThrowsAsync<ProviderConfigException>(() =>
             Providers.OpenRouter("", null).StreamCompletionAsync(Request("m", apiKey: key), CancellationToken.None));
 
-        Assert.Equal("openrouter: missing API key", e.Message);
+        Assert.Equal("openrouter: missing API key: set the environment variable OPENROUTER_API_KEY. "
+            + "If you have set it already, open a new terminal: one that was open before does not see it.", e.Message);
     }
 
     [Fact]

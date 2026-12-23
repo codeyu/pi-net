@@ -79,3 +79,4 @@
 | 57 | [路线图](roadmap.md)第 5 组 | 多行输入、历史和长粘贴 | [0057-input-box.md](0057-input-box.md) |
 | 58 | [路线图](roadmap.md)第 5 组 | 鼠标、选择和剪贴板 | [0058-mouse-and-clipboard.md](0058-mouse-and-clipboard.md) |
 | 58.1 | .NET 专属 | 准备发布 0.1 | [0058-1-prepare-release.md](0058-1-prepare-release.md) |
+| 58.2 | .NET 专属 | 报错要说怎么办 | [0058-2-say-what-to-do.md](0058-2-say-what-to-do.md) |

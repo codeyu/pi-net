@@ -113,6 +113,15 @@ public static class Providers
             authHeader: (request, apiKey) => request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey),
             client);
 
+    /// <summary>
+    /// MissingApiKey says what to do, not only what is wrong. A new variable is
+    /// not seen by a terminal that is already open, which looks as if setting it
+    /// had not worked (58.2). variable is given when the user chose another name.
+    /// </summary>
+    public static ProviderConfigException MissingApiKey(string provider, string? variable = null) =>
+        new($"{provider}: missing API key: set the environment variable {variable ?? CredentialStore.EnvironmentVariablesFor(provider)[0]}. " +
+            "If you have set it already, open a new terminal: one that was open before does not see it.");
+
     // NewPost builds one POST of a pre-encoded JSON body that accepts SSE. It is
     // called once per connection attempt, so a retry never reuses a consumed
     // body (the bytes are shared, the HttpContent is not).
@@ -160,7 +169,7 @@ internal sealed class OpenAICompatDriver(
         if (requiresAuth && string.IsNullOrWhiteSpace(request.Config.ApiKey))
         {
             // Early "cannot build the stream": reference the provider, never a value.
-            throw new ProviderConfigException($"{name}: missing API key");
+            throw Providers.MissingApiKey(name);
         }
         byte[] body;
         try
@@ -342,7 +351,7 @@ internal sealed class AnthropicCompatDriver(
     {
         if (string.IsNullOrWhiteSpace(request.Config.ApiKey))
         {
-            throw new ProviderConfigException($"{name}: missing API key");
+            throw Providers.MissingApiKey(name);
         }
         byte[] body;
         try
