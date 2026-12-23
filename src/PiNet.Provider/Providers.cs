@@ -279,7 +279,19 @@ internal sealed class OpenAICompatDriver(
                 return new JsonObject { ["role"] = "user", ["content"] = user.Content.ContentToText() };
             case AssistantMessage assistant:
                 var entry = new JsonObject { ["role"] = "assistant", ["content"] = assistant.Content.ContentToText() };
-                if (Providers.IsFrom(assistant, Protocols.OpenAI, provider, model)
+                var replay = Providers.IsFrom(assistant, Protocols.OpenAI, provider, model);
+                if (replay && assistant.Content.OfType<ThinkingContent>().FirstOrDefault(t => t.ThinkingSignature is { Length: > 0 }) is { } signed)
+                {
+                    // openrouter/free and openrouter/auto are not models: another one
+                    // answers next time. It can use what it can read, but not what is
+                    // signed or encrypted for the one before (61.1).
+                    var details = JsonNode.Parse(signed.ThinkingSignature!)!;
+                    if (!model.StartsWith("openrouter/", StringComparison.Ordinal) || ReasoningDetails.AnyoneCanRead(details))
+                    {
+                        entry["reasoning_details"] = details;
+                    }
+                }
+                else if (replay && provider != "openrouter"
                     && string.Concat(assistant.Content.OfType<ThinkingContent>().Select(t => t.Thinking)) is { Length: > 0 } reasoning)
                 {
                     // Only those who sent it get it back, and some of them (DeepSeek,

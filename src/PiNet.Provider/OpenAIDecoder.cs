@@ -37,6 +37,7 @@ public sealed class OpenAIDecoder : IDecoder
 
     private readonly StringBuilder _text = new();
     private readonly StringBuilder _reasoning = new();
+    private readonly ReasoningDetails _details = new(); // OpenRouter
 
     // Tool calls keyed by their delta index (see InferIndex for a missing one),
     // enumerated in index order.
@@ -100,6 +101,18 @@ public sealed class OpenAIDecoder : IDecoder
             {
                 _text.Append(content);
                 events.Add(new StreamTextEvent(Partial()));
+            }
+            if (choice.Delta?.ReasoningDetails is { } details)
+            {
+                // The same in two forms: "reasoning" for people, the details to send
+                // back. Others (Groq, Ollama) send only "reasoning"; that is left
+                // out, as before: not all of them take it back.
+                _details.Add(details);
+                if (choice.Delta is { ReasoningContent: null or "", Reasoning: { Length: > 0 } words })
+                {
+                    _reasoning.Append(words);
+                    events.Add(new StreamThinkingEvent(Partial()));
+                }
             }
             foreach (var delta in choice.Delta?.ToolCalls ?? [])
             {
@@ -190,9 +203,11 @@ public sealed class OpenAIDecoder : IDecoder
     private AssistantMessage Partial()
     {
         var content = new List<Content>(_toolCalls.Count + 2);
-        if (_reasoning.Length > 0)
+        // The details only once they are complete: they are of no use before.
+        var details = _done && !_details.IsEmpty ? _details.ToJson() : null;
+        if (_reasoning.Length > 0 || details is not null)
         {
-            content.Add(new ThinkingContent(_reasoning.ToString()));
+            content.Add(new ThinkingContent(_reasoning.ToString()) { ThinkingSignature = details });
         }
         if (_text.Length > 0)
         {
@@ -241,7 +256,8 @@ public sealed class OpenAIDecoder : IDecoder
 
     private sealed record WireChoice(WireDelta? Delta, string? FinishReason);
 
-    private sealed record WireDelta(string? Content, string? ReasoningContent, List<WireToolDelta>? ToolCalls);
+    private sealed record WireDelta(
+        string? Content, string? ReasoningContent, string? Reasoning, JsonElement? ReasoningDetails, List<WireToolDelta>? ToolCalls);
 
     private sealed record WireToolDelta(int? Index, string? Id, string? Type, WireFunction? Function, WireExtraContent? ExtraContent);
 

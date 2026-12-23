@@ -49,13 +49,16 @@ public class ContextRepairTests
     }
 
     [Theory]
+    [InlineData("openai", "end_turn", true)]
+    [InlineData("openai", "end_turn", false, "anthropic/claude-opus-5.6")] // Claude through OpenRouter
+    [InlineData("openai-responses", "end_turn", false, "x", "Claude-Opus-5.6")] // a router chose Claude
     [InlineData("anthropic", "end_turn", false)] // what came before is gone, and the provider checks that
     [InlineData("openai-responses", "end_turn", true)]
     [InlineData("openai-responses", "aborted", false)] // may lack the item it belongs to
-    public void ThinkingThatWouldBeRefusedIsNotSentSigned(string api, string stopReason, bool signed)
+    public void ThinkingThatWouldBeRefusedIsNotSentSigned(string api, string stopReason, bool signed, string model = "x", string? answeredBy = null)
     {
         static bool Signed(Message m) => ((AssistantMessage)m).Content.OfType<ThinkingContent>().Single().ThinkingSignature is not null;
-        var reply = Reply(stopReason, new ThinkingContent("t") { ThinkingSignature = "S" }, Text("ok")) with { Api = api };
+        var reply = Reply(stopReason, new ThinkingContent("t") { ThinkingSignature = "S" }, Text("ok")) with { Api = api, Model = model, ResponseModel = answeredBy };
 
         // The first reply was kept by the compaction, the second came after it.
         var sent = ContextRepair.ForRequest([User("old"), new CompactionMessage("sum") { KeptCount = 2 }, reply, User("q"), reply]);

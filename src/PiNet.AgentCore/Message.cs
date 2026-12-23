@@ -94,6 +94,16 @@ public sealed record AssistantMessage([property: JsonPropertyName("content")] IR
     public string? ResponseId { get; init; }
 
     /// <summary>
+    /// ThinkingNeedsItsPast says whether the thinking is only accepted after exactly
+    /// what came before it. Claude's models since Opus 5.5 check that, also when they
+    /// are asked through OpenRouter, in whatever protocol (61.1).
+    /// </summary>
+    [JsonIgnore]
+    public bool ThinkingNeedsItsPast =>
+        Api == "anthropic" // Protocols.Anthropic, which is not known here
+        || $"{Model} {ResponseModel}".Contains("claude", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
     /// WithoutSignatures is this message with its thinking no longer fit to be sent
     /// back: the text stays for people to read, but a provider only takes thinking
     /// that it signed.

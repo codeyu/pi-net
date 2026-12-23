@@ -54,7 +54,7 @@ internal static class ContextRepair
             var answered = results.Select(r => r.ToolCallId).ToHashSet();
             var unanswered = assistant.ToolCalls().Where(c => !answered.Contains(c.Id)).ToList();
 
-            if (WasCutOff(assistant) || (i <= keptUntil && assistant.Api == Protocols.Anthropic))
+            if (WasCutOff(assistant) || (i <= keptUntil && assistant.ThinkingNeedsItsPast))
             {
                 assistant = assistant.WithoutSignatures();
             }

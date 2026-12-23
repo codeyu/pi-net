@@ -117,7 +117,7 @@ Anthropic 的 `max_tokens` 包括思考。等级是 `xhigh` 或 `max` 时，3200
 | `/models openrouter opus`、`/models google flash-lite` | 列出 12 个和 7 个，都有上限 |
 | `/model gemini-9` | 提醒名字不在列表里 |
 
-Claude 和 GPT 需要付费，没有试。检查会话文件时还发现了第 61 篇的一个缺口，见那一篇的说明。
+Claude 和 GPT 需要付费，没有试。检查会话文件时还发现了第 61 篇的一个缺口，见[第 61.1 篇](0061-1-openrouter-reasoning.md)。
 
 ## 9. 动手实验
 

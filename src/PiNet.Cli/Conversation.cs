@@ -168,7 +168,7 @@ internal sealed class InteractiveSession
             SystemPrompt = header.SystemPrompt is { Length: > 0 } saved ? saved : systemPrompt,
             // Thinking is only valid after the same tools, and those can be others
             // today: a newer pinet, other flags.
-            Messages = [.. messages.Select(m => m is AssistantMessage { Api: Protocols.Anthropic } a ? a.WithoutSignatures() : m)],
+            Messages = [.. messages.Select(m => m is AssistantMessage { ThinkingNeedsItsPast: true } a ? a.WithoutSignatures() : m)],
             Tools = [.. tools],
         });
     }

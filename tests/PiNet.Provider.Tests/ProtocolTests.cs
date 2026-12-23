@@ -175,6 +175,76 @@ public class ProtocolTests
         Assert.False(Encode(Protocols.OpenAI, [reply], "other")["messages"]![1]!.AsObject().ContainsKey("reasoning_content"));
     }
 
+    private static AssistantMessage OpenRouterTurn(string model, params string[] deltas)
+    {
+        var (_, reply) = SseFixtures.FeedSse(new OpenAIDecoder { Provider = "openrouter", Model = model },
+            Sse([.. deltas.Select(d => $$"""{"choices":[{"delta":{{d}}}]}""")]));
+        return reply!;
+    }
+
+    private static JsonNode? Details(AssistantMessage reply, string provider = "openrouter", string model = "m") =>
+        Encode(Protocols.OpenAI, [reply], provider, model)["messages"]![1]!["reasoning_details"];
+
+    [Fact]
+    public void OpenRoutersReasoningIsPutTogetherAndGoesBack()
+    {
+        var reply = OpenRouterTurn("m",
+            """{"content":"","reasoning":"The ","reasoning_details":[{"type":"reasoning.text","text":"The ","format":"f","index":0}]}""",
+            """{"reasoning":"file","reasoning_details":[{"type":"reasoning.text","text":"file","format":"f","index":0}]}""",
+            """{"reasoning_details":[{"type":"reasoning.text","signature":"SIG","index":0}]}""",
+            """{"reasoning":"B","reasoning_details":[{"type":"reasoning.text","text":"B","index":0}]}""", // signed: a new block, whatever the index
+            """{"reasoning":"C","reasoning_details":[{"type":"reasoning.summary","summary":"C","index":0},{"type":"reasoning.summary","summary":"D","index":2}]}""",
+            """{"reasoning_details":[{"type":"reasoning.encrypted","data":"X","id":"call_1","index":3},{"type":"reasoning.encrypted","data":"Y","index":3}]}""",
+            """{"reasoning":null,"content":"ok"}""");
+
+        Assert.Equal(["thinking", "text"], reply.Content.Select(c => c.Type));
+        Assert.Equal("The fileBC", ((ThinkingContent)reply.Content[0]).Thinking);
+        var expected = JsonNode.Parse("""
+            [{"type":"reasoning.text","text":"The file","format":"f","index":0,"signature":"SIG"},
+             {"type":"reasoning.text","text":"B","index":0},
+             {"type":"reasoning.summary","summary":"C","index":0},
+             {"type":"reasoning.summary","summary":"D","index":2},
+             {"type":"reasoning.encrypted","data":"X","id":"call_1","index":3},
+             {"type":"reasoning.encrypted","data":"Y","index":3}]
+            """);
+        Assert.True(JsonNode.DeepEquals(expected, Details(reply)), Details(reply)?.ToJsonString());
+        Assert.Null(Encode(Protocols.OpenAI, [reply], "openrouter")["messages"]![1]!["reasoning_content"]);
+        Assert.Null(Details(reply, model: "other"));
+        Assert.Null(Details(reply, "other"));
+        // What is left of a reply that was cut off is for people only.
+        Assert.False(Encode(Protocols.OpenAI, [reply.WithoutSignatures()], "openrouter")["messages"]![1]!.AsObject().ContainsKey("reasoning_content"));
+    }
+
+    [Fact]
+    public void EncryptedReasoningHasNoWordsButGoesBack()
+    {
+        var reply = OpenRouterTurn("m", """{"reasoning_details":[{"type":"reasoning.encrypted","data":"X","index":0}]}""", """{"content":"ok"}""");
+
+        Assert.Equal("", ((ThinkingContent)reply.Content[0]).Thinking);
+        Assert.Equal("X", (string?)Details(reply)![0]!["data"]);
+    }
+
+    [Theory] // openrouter/free: the next request may go to another model
+    [InlineData("""{"type":"reasoning.text","text":"hm","signature":null}""", true)]
+    [InlineData("""{"type":"reasoning.summary","summary":"hm"}""", true)]
+    [InlineData("""{"type":"reasoning.text","text":"hm","signature":"SIG"}""", false)]
+    [InlineData("""{"type":"reasoning.encrypted","data":"X"}""", false)]
+    public void ARouterGetsOnlyWhatAnyModelCanRead(string block, bool sent)
+    {
+        var reply = OpenRouterTurn("openrouter/free", $$"""{"reasoning":"hm","reasoning_details":[{{block}}]}""", """{"content":"ok"}""");
+
+        Assert.Equal("hm", ((ThinkingContent)reply.Content[0]).Thinking);
+        Assert.Equal(sent, Details(reply, model: "openrouter/free") is not null);
+    }
+
+    [Fact]
+    public void TheReasoningOfOthersIsLeftOutAsBefore()
+    {
+        var reply = OpenRouterTurn("m", """{"reasoning":"hm"}""", """{"reasoning_details":null,"content":"ok"}""", """{"reasoning_details":"?"}""");
+
+        Assert.IsType<TextContent>(Assert.Single(reply.Content));
+    }
+
     // --- Responses --------------------------------------------------------------
 
     private const string Created = """{"type":"response.created","response":{"id":"r1","model":"m-1"}}""";

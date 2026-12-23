@@ -348,13 +348,14 @@ public sealed class ConfigFileTests : IDisposable
     [Theory]
     [InlineData("anthropic", null)] // valid only after the very same tools, which can have changed
     [InlineData("openai-responses", "SIG")]
-    public void AResumedSessionKeepsTheThinkingButNotItsSignature(string api, string? expected)
+    [InlineData("openai", null, "anthropic/claude-opus-5.6")]
+    public void AResumedSessionKeepsTheThinkingButNotItsSignature(string api, string? expected, string model = "m")
     {
         var store = new SessionStore(Path.Combine(_home, "sessions"));
         var session = InteractiveSession.Create(store, "m", "p", "sys", []);
         session.Context.Messages.Add(new PiNet.AgentCore.UserMessage([new PiNet.AgentCore.TextContent("hi")]));
         session.Context.Messages.Add(new PiNet.AgentCore.AssistantMessage(
-            [new PiNet.AgentCore.ThinkingContent("hm") { ThinkingSignature = "SIG" }, new PiNet.AgentCore.TextContent("yes")]) { Api = api });
+            [new PiNet.AgentCore.ThinkingContent("hm") { ThinkingSignature = "SIG" }, new PiNet.AgentCore.TextContent("yes")]) { Api = api, Model = model });
         session.Save("m", "p");
 
         var resumed = InteractiveSession.Resume(store, session.Header.Id, "sys", []);
