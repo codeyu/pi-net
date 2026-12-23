@@ -22,19 +22,22 @@ internal sealed class ActiveModel
     private readonly string _baseUrl;
     private readonly string _baseUrlProvider;
 
-    /// <summary>Starts with the model and base URL of the command line.</summary>
-    public ActiveModel(string model, string baseUrl)
+    /// <summary>Starts with the model and base URL of the command line, and the provider settings of config.toml.</summary>
+    public ActiveModel(string model, string baseUrl, IReadOnlyDictionary<string, ProviderSettings>? settings = null)
     {
-        _baseUrl = BaseUrl = baseUrl;
+        _baseUrl = baseUrl;
+        Settings = settings ?? new Dictionary<string, ProviderSettings>();
         Model = model;
-        (Provider, ProviderName, WireId) = CliApp.ResolveProvider(model, baseUrl);
+        (Provider, ProviderName, WireId) = CliApp.ResolveProvider(model, baseUrl, Settings);
         _baseUrlProvider = ProviderName;
+        BaseUrl = CliApp.AddressOf(ProviderName, baseUrl, Settings);
     }
 
     /// <summary>For tests: starts with a given provider. Its credentials are looked up under providerName.</summary>
     internal ActiveModel(string model, string providerName, IProvider provider)
     {
         _baseUrl = BaseUrl = "";
+        Settings = new Dictionary<string, ProviderSettings>();
         Model = model;
         (Provider, ProviderName, WireId) = (provider, providerName, model);
         _baseUrlProvider = ProviderName;
@@ -53,16 +56,20 @@ internal sealed class ActiveModel
     /// <summary>The server in use; empty for the provider's default.</summary>
     public string BaseUrl { get; private set; }
 
+    /// <summary>The settings of each provider in config.toml.</summary>
+    public IReadOnlyDictionary<string, ProviderSettings> Settings { get; }
+
     /// <summary>
     /// Switch changes the model. --base-url names a server of the provider pinet
-    /// was started with; another provider gets its own default address. Otherwise
-    /// its API key would be sent to that server, as pigo does.
+    /// was started with; another provider gets its own address. Otherwise its API
+    /// key would be sent to that server, as pigo does.
     /// </summary>
     public void Switch(string model)
     {
-        BaseUrl = CliApp.ResolveProvider(model, _baseUrl).Name == _baseUrlProvider ? _baseUrl : "";
+        var baseUrl = CliApp.ResolveProvider(model, _baseUrl).Name == _baseUrlProvider ? _baseUrl : "";
         Model = model;
-        (Provider, ProviderName, WireId) = CliApp.ResolveProvider(model, BaseUrl);
+        (Provider, ProviderName, WireId) = CliApp.ResolveProvider(model, baseUrl, Settings);
+        BaseUrl = CliApp.AddressOf(ProviderName, baseUrl, Settings);
     }
 }
 
@@ -70,7 +77,7 @@ internal sealed class ActiveModel
 internal sealed record InteractiveSetup(
     ActiveModel Active, IReadOnlyList<IAgentTool> Tools,
     CredentialStore Credentials, InteractiveSession Session, SlashRegistry Slash, Approvals Approvals, IReadOnlyList<string> Notices,
-    int ContextWindow = CliApp.DefaultContextWindow, string Cwd = "")
+    int ContextWindow = Configuration.DefaultContextWindow, string Cwd = "")
 {
     /// <summary>Welcome is the first line a front end shows.</summary>
     public string Welcome => $"pinet {CliApp.Version} · session {Session.Header.Id}"
@@ -283,7 +290,7 @@ internal static class Conversation
             {
                 Model = setup.Active.WireId,
                 Provider = providerName,
-                Stream = setup.Active.Provider.AsStreamFn(),
+                Stream = CliApp.NewStreamFn(setup.Active.Provider, providerName, setup.Credentials),
                 GetApiKey = setup.Credentials.GetApiKeyAsync,
                 ContextWindow = setup.ContextWindow,
             };
@@ -376,7 +383,7 @@ internal static class SessionCommands
             return SwitchModel(active, args);
         }, IsAction: true));
         registry.AddBuiltin(new SlashCommand("models", "choose a model; /models <provider> lists one provider's", SlashCommandSource.Builtin,
-            ListPresets, IsAction: true));
+            filter => ListPresets(filter, active.Settings), IsAction: true));
         registry.AddBuiltin(new SlashCommand("help", "list the commands", SlashCommandSource.Builtin, _ =>
             "commands:" + string.Concat(registry.List().Select(c => $"\n/{c.Name}" + (c.Description.Length > 0 ? " — " + Brief(c.Description) : ""))),
             IsAction: true));
@@ -407,7 +414,7 @@ internal static class SessionCommands
 
     // ListPresets is the text of /models: the catalog by provider, each with the
     // name of the variable its API key is read from, never the value.
-    internal static string ListPresets(string filter)
+    internal static string ListPresets(string filter, IReadOnlyDictionary<string, ProviderSettings>? settings = null)
     {
         var providers = filter.Length == 0
             ? CliApp.ProviderNames
@@ -419,7 +426,7 @@ internal static class SessionCommands
         var lines = new List<string> { "some models; /model <model-id> switches, other ids work too" };
         foreach (var name in providers)
         {
-            var key = name == "ollama" ? "local, no API key" : "API key: " + CredentialStore.EnvironmentVariablesFor(name)[0];
+            var key = name == "ollama" ? "local, no API key" : "API key: " + (settings?.GetValueOrDefault(name)?.ApiKeyEnv ?? CredentialStore.EnvironmentVariablesFor(name)[0]);
             lines.Add($"{name} ({key})");
             lines.AddRange(Presets.All.Where(p => p.Provider == name).Select(p => $"  {p.Id} — {p.DisplayName}"));
         }

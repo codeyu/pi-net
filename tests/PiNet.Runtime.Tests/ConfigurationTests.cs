@@ -1,8 +1,5 @@
-// Tests for the layered configuration system (US-023; Go:
-// internal/agent/config_test.go): precedence default < global < project <
-// env/CLI, per-provider credential merge, and the hard-error paths. The first
-// six are ported from pigo; the rest are pi-net additions.
-
+// Tests for the layered configuration (US-023) and config.toml. The first three
+// follow pigo's internal/agent/config_test.go and internal/cli/config/config_test.go.
 
 namespace PiNet.Runtime.Tests;
 
@@ -14,277 +11,173 @@ public sealed class ConfigurationTests : IDisposable
 
     public void Dispose() => Directory.Delete(_dir, recursive: true);
 
-    private string Write(string name, string json)
-    {
-        var path = Path.Combine(_dir, name);
-        File.WriteAllText(path, json);
-        return path;
-    }
-
-    // --- ported from pigo ------------------------------------------------------------
+    private static Config Resolve(params ConfigLayer?[] layers) => Configuration.Resolve([Configuration.DefaultLayer(), .. layers]);
 
     [Fact]
-    public void ResolvePrecedence()
+    public void TheHighestLayerThatSetsAFieldWins()
     {
-        // The acceptance-critical test: the highest layer that sets a field wins.
-        var global = new ConfigLayer { Model = "global/model", ThinkingLevel = "low" };
-        var project = new ConfigLayer { Model = "project/model" };
-        var env = new ConfigLayer { Model = "env/model", Provider = "bedrock" };
+        var file = new ConfigLayer { Model = "file/model", ContextWindow = 1000, NoTui = true };
+        var env = new ConfigLayer { Model = "env/model" };
+        var flags = new ConfigLayer { NoTui = false };
 
-        var config = Configuration.Resolve(Configuration.DefaultLayer(), global, project, env);
+        var config = Resolve(file, env, flags);
 
-        Assert.Equal("env/model", config.Model);                          // set in all four → env
-        Assert.Equal("bedrock", config.Provider);                         // set only in env
-        Assert.Equal(ThinkingLevel.Low, config.ThinkingLevel);             // global shows through
-        Assert.Equal(ToolExecutionMode.Parallel, config.ToolExecutionMode); // default shows through
+        Assert.Equal(("env/model", 1000, false, false), (config.Model, config.ContextWindow, config.NoTui, config.NoSkills));
     }
 
     [Fact]
-    public void ResolveCredentialMerge()
+    public void AMissingFileIsNoLayer()
     {
-        var global = new ConfigLayer { Credentials = new() { ["openrouter"] = "or-low", ["ollama"] = "ol-key" } };
-        var project = new ConfigLayer { Credentials = new() { ["openrouter"] = "or-high" } };
+        Assert.Null(Configuration.LoadFile(Path.Combine(_dir, "nope.toml")));
+        Assert.Null(Configuration.LoadFile(Path.Combine(_dir, "no-directory", "config.toml")));
 
-        var config = Configuration.Resolve(Configuration.DefaultLayer(), global, project);
+        var config = Resolve([null]);
 
-        Assert.Equal("or-high", config.Credentials["openrouter"]); // project overrides global
-        Assert.Equal("ol-key", config.Credentials["ollama"]);      // retained from global
-    }
-
-    [Theory]
-    [InlineData("bad mode", null, "concurrent", null)]
-    [InlineData("bad thinking", null, null, "ultra")]
-    [InlineData("empty model", "", null, null)]
-    public void ResolveInvalidValues(string name, string? model, string? mode, string? level)
-    {
-        var layer = new ConfigLayer { Model = model, ToolExecutionMode = mode, ThinkingLevel = level };
-
-        var e = Record.Exception(() => Configuration.Resolve(Configuration.DefaultLayer(), layer));
-
-        Assert.True(e is ConfigException, $"{name} must be a hard error");
+        Assert.Equal((Configuration.DefaultModel, "", 128000), (config.Model, config.Provider, config.ContextWindow));
+        Assert.Null(config.AllowedTools);
+        Assert.Empty(config.Providers);
     }
 
     [Fact]
-    public void LoadLayerMissingAndMalformed()
+    public void EverySettingIsRead()
     {
-        Assert.Null(Configuration.LoadLayer(Path.Combine(_dir, "nope.json")));
+        var path = Path.Combine(_dir, "config.toml");
+        File.WriteAllText(path, """
+            # a comment
+            model = "a/b"
+            provider = "nvidia"
+            context_window = 32_000
+            no_tools = false
+            no_skills = true
+            no_tui = true
+            allowed_tools = ["read", "grep"]
+            disallowed_tools = ["bash"]
 
-        Assert.Throws<FormatException>(() => Configuration.LoadLayer(Write("bad.json", "{not json")));
+            [providers.openrouter]
+            base_url = "https://gateway.example/v1/"
+            api_key_env = "WORK_KEY_2"
 
-        var layer = Configuration.LoadLayer(Write("good.json", """{"model":"m","provider":"p"}"""));
-        Assert.Equal("m", layer?.Model);
-        Assert.Equal("p", layer?.Provider);
-    }
-
-    [Fact]
-    public void EnvLayer()
-    {
-        var env = new Dictionary<string, string>
-        {
-            ["PINET_MODEL"] = "env/m",
-            ["PINET_THINKING_LEVEL"] = "high",
-            ["PINET_TOOL_EXECUTION_MODE"] = "sequential",
-        };
-
-        var layer = Configuration.EnvLayer(name => env.GetValueOrDefault(name));
-
-        Assert.Equal("env/m", layer.Model);
-        Assert.Equal("high", layer.ThinkingLevel);
-        Assert.Equal("sequential", layer.ToolExecutionMode);
-        Assert.Null(layer.Provider); // unset → null, lower layers show through
-    }
-
-    [Fact]
-    public void ResolveDefaultsAlone()
-    {
-        var config = Configuration.Resolve(Configuration.DefaultLayer());
-
-        Assert.Equal("openrouter/free", config.Model);
-        Assert.Equal("openrouter", config.Provider);
-        Assert.Equal(ToolExecutionMode.Parallel, config.ToolExecutionMode);
-        Assert.Equal(ThinkingLevel.Medium, config.ThinkingLevel);
-        Assert.Empty(config.Credentials);
-    }
-
-    // --- pi-net additions ----------------------------------------------------------------
-
-    [Fact]
-    public void NullLayersAreSkipped()
-    {
-        // LoadLayer's "missing file" result goes straight into Resolve.
-        var missing = Configuration.LoadLayer(Path.Combine(_dir, "nope.json"));
-
-        var config = Configuration.Resolve(Configuration.DefaultLayer(), missing, new ConfigLayer { Model = "m" }, null);
-
-        Assert.Equal("m", config.Model);
-    }
-
-    [Fact]
-    public void EmptyStringIsAnExplicitValue()
-    {
-        // null = not set; "" = set to empty. An explicit empty provider
-        // overrides the default (it is not validated, as in pigo).
-        var config = Configuration.Resolve(Configuration.DefaultLayer(), new ConfigLayer { Provider = "" });
-
-        Assert.Equal("", config.Provider);
-    }
-
-    [Fact]
-    public void AnOverriddenBadValueIsNotAnError()
-    {
-        // Validation runs on the merged result, not on each layer.
-        var config = Configuration.Resolve(
-            Configuration.DefaultLayer(),
-            new ConfigLayer { ThinkingLevel = "ultra" },
-            new ConfigLayer { ThinkingLevel = "xhigh" });
-
-        Assert.Equal(ThinkingLevel.XHigh, config.ThinkingLevel);
-    }
-
-    [Theory]
-    [InlineData("High")]
-    [InlineData("4")]
-    [InlineData("999")]
-    [InlineData(" high")]
-    public void OnlyExactLevelNamesAreAccepted(string level)
-    {
-        // Enum.TryParse would take all of these.
-        var e = Assert.Throws<ConfigException>(() =>
-            Configuration.Resolve(Configuration.DefaultLayer(), new ConfigLayer { ThinkingLevel = level }));
-
-        Assert.Equal($"config: invalid thinkingLevel \"{level}\"", e.Message);
-    }
-
-    [Theory]
-    [InlineData("off", ThinkingLevel.Off)]
-    [InlineData("minimal", ThinkingLevel.Minimal)]
-    [InlineData("low", ThinkingLevel.Low)]
-    [InlineData("medium", ThinkingLevel.Medium)]
-    [InlineData("high", ThinkingLevel.High)]
-    [InlineData("xhigh", ThinkingLevel.XHigh)]
-    public void EveryLevelNameResolves(string text, ThinkingLevel expected)
-    {
-        var config = Configuration.Resolve(Configuration.DefaultLayer(), new ConfigLayer { ThinkingLevel = text });
-
-        Assert.Equal(expected, config.ThinkingLevel);
-    }
-
-    [Fact]
-    public void ErrorMessagesNameTheField()
-    {
-        var mode = Assert.Throws<ConfigException>(() =>
-            Configuration.Resolve(Configuration.DefaultLayer(), new ConfigLayer { ToolExecutionMode = "concurrent" }));
-        var model = Assert.Throws<ConfigException>(() => Configuration.Resolve(new ConfigLayer()));
-
-        Assert.Equal("config: invalid toolExecutionMode \"concurrent\" (want parallel|sequential)", mode.Message);
-        Assert.Equal("config: model must not be empty", model.Message);
-    }
-
-    [Fact]
-    public void ResolvedCredentialsAreACopy()
-    {
-        var layer = new ConfigLayer { Credentials = new() { ["openrouter"] = "k1" } };
-        var config = Configuration.Resolve(Configuration.DefaultLayer(), layer);
-
-        layer.Credentials["openrouter"] = "changed";
-        layer.Credentials["ollama"] = "added";
-
-        Assert.Equal("k1", config.Credentials["openrouter"]);
-        Assert.False(config.Credentials.ContainsKey("ollama"));
-    }
-
-    [Fact]
-    public void SecretsNeverReachToString()
-    {
-        var layer = new ConfigLayer { Credentials = new() { ["openrouter"] = "sk-secret" } };
-        var config = Configuration.Resolve(Configuration.DefaultLayer(), layer);
-
-        Assert.DoesNotContain("sk-secret", config.ToString());
-        Assert.DoesNotContain("sk-secret", layer.ToString());
-    }
-
-    [Fact]
-    public void EnvLayerTreatsEmptyAsUnsetAndIgnoresKeys()
-    {
-        var env = new Dictionary<string, string>
-        {
-            ["PINET_MODEL"] = "",
-            ["OPENROUTER_API_KEY"] = "sk-env",
-        };
-
-        var layer = Configuration.EnvLayer(name => env.GetValueOrDefault(name));
-
-        Assert.Null(layer.Model);
-        Assert.Null(layer.Credentials);
-    }
-
-    [Fact]
-    public void LoadLayerReadsEveryFieldLikeGo()
-    {
-        // Go's encoding/json: case-insensitive keys, unknown keys ignored.
-        var path = Write("full.json", """
-            {
-              "Model": "m",
-              "PROVIDER": "p",
-              "credentials": {"openrouter": "k"},
-              "toolExecutionMode": "sequential",
-              "thinkingLevel": "high",
-              "unknownField": 42
-            }
+            [providers.nvidia]
             """);
 
-        var layer = Configuration.LoadLayer(path)!;
+        var layer = Configuration.LoadFile(path)!;
 
-        Assert.Equal(("m", "p", "sequential", "high"), (layer.Model, layer.Provider, layer.ToolExecutionMode, layer.ThinkingLevel));
-        Assert.Equal("k", layer.Credentials!["openrouter"]);
+        Assert.Equal(("a/b", "nvidia", 32000), (layer.Model, layer.Provider, layer.ContextWindow));
+        Assert.Equal((false, true, true), (layer.NoTools, layer.NoSkills, layer.NoTui));
+        Assert.Equal(["read", "grep"], layer.AllowedTools!);
+        Assert.Equal(["bash"], layer.DisallowedTools!);
+        Assert.Equal(new ProviderSettings("https://gateway.example/v1", "WORK_KEY_2"), layer.Providers!["openrouter"]);
+        Assert.Equal(new ProviderSettings(), layer.Providers["nvidia"]);
     }
 
     [Fact]
-    public void LoadLayerOfNullIsAnEmptyLayer()
-    {
-        var layer = Configuration.LoadLayer(Write("null.json", "null"));
+    public void AnEmptyFileSetsNothing() => Assert.Equal(new ConfigLayer(), Configuration.Parse("# nothing yet\n"));
 
-        Assert.NotNull(layer);
-        Assert.Null(layer.Model);
+    [Theory]
+    [InlineData("modle = \"x\"", "unknown setting \"modle\"")]
+    [InlineData("model = 5", "model must be text in quotes")]
+    [InlineData("no_tui = \"yes\"", "no_tui must be true or false, without quotes")]
+    [InlineData("context_window = -1", "context_window must be a number of tokens, such as 32000")]
+    [InlineData("context_window = 9999999999", "context_window must be a number of tokens, such as 32000")]
+    [InlineData("disallowed_tools = \"bash\"", "disallowed_tools must be a list of names, as in [\"read\", \"grep\"]")]
+    [InlineData("disallowed_tools = [1]", "disallowed_tools must be a list of names, as in [\"read\", \"grep\"]")]
+    [InlineData("providers = \"x\"", "providers must be a table, as in [providers.openrouter]")]
+    [InlineData("[providers]\nopenrouter = \"x\"", "providers.openrouter must be a table, as in [providers.openrouter]")]
+    [InlineData("[providers.openrouter]\nurl = \"x\"", "unknown setting \"providers.openrouter.url\"")]
+    [InlineData("[providers.openrouter]\nbase_url = \"gateway/v1\"", "providers.openrouter.base_url must be an address that starts with https:// or http://")]
+    [InlineData("[providers.openrouter]\nbase_url = \"file:///etc\"", "providers.openrouter.base_url must be an address that starts with https:// or http://")]
+    [InlineData("approve = true", "approve cannot be set for every directory: use /trust on in the directories you trust, or --approve for one session")]
+    public void AWrongSettingIsAnErrorThatNamesIt(string toml, string expected) =>
+        Assert.Equal(expected, Assert.Throws<ConfigException>(() => Configuration.Parse(toml)).Message);
+
+    [Theory]
+    [InlineData("api_key = \"SECRET\"")]
+    [InlineData("api_key = SECRET")]
+    [InlineData("context_window = \"SECRET\"")]
+    [InlineData("[providers.openrouter]\napi_key = \"SECRET\"")]
+    [InlineData("[providers.openrouter]\napi_key_env = \"SECRET\"")]
+    [InlineData("[providers.openrouter]\napi_key_env = SECRET")]
+    [InlineData("[providers.openrouter]\nbase_url = \"SECRET\"")]
+    public void AKeyInTheFileIsRefusedAndNeverShown(string toml)
+    {
+        foreach (var key in new[] { "sk-or-v1-0123456789", "gsk_abcDEF0123", "AIzaSyFAKE", "0123456789ABCDEF" })
+        {
+            var e = Assert.Throws<ConfigException>(() => Configuration.Parse(toml.Replace("SECRET", key)));
+
+            for (Exception? at = e; at is not null; at = at.InnerException)
+            {
+                Assert.DoesNotContain(key, at.Message);
+                Assert.DoesNotContain(key.Split('-', '_')[^1], at.Message); // nor the token Tomlyn stopped at
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData("model = \"a\"\nmodel = \"b\"", "line 2, column ")]
+    [InlineData("[providers.nvidia]\nbase_url = \"http://x\"\n[providers.nvidia.base_url]", "not valid TOML")] // Tomlyn gives no position
+    public void ANameCanBeSetOnlyOnce(string toml, string expected) =>
+        Assert.StartsWith(expected, Assert.Throws<ConfigException>(() => Configuration.Parse(toml)).Message);
+
+    [Fact]
+    public void AFileProblemSaysWhichFileAndWhere()
+    {
+        var path = Path.Combine(_dir, "config.toml");
+        File.WriteAllText(path, "no_tui = true\nmodel = a\n");
+        Assert.StartsWith($"{path}: line 2, column ", Assert.Throws<ConfigException>(() => Configuration.LoadFile(path)).Message);
+
+        File.WriteAllText(path, "nope = 1");
+        Assert.Equal($"{path}: unknown setting \"nope\"", Assert.Throws<ConfigException>(() => Configuration.LoadFile(path)).Message);
+
+        // A directory exists but cannot be read.
+        Assert.StartsWith(_dir + ": ", Assert.Throws<ConfigException>(() => Configuration.LoadFile(_dir)).Message);
+    }
+
+    [Fact]
+    public void AModelBringsItsOwnProvider()
+    {
+        var file = new ConfigLayer { Model = "z-ai/glm", Provider = "nvidia" };
+
+        Assert.Equal("nvidia", Resolve(file).Provider);
+        // --model ollama/x: the provider in the file was for the file's model.
+        Assert.Equal(("ollama/x", ""), (Resolve(file, new ConfigLayer { Model = "ollama/x" }) is var c ? (c.Model, c.Provider) : default));
+        // --provider alone keeps the model.
+        Assert.Equal(("z-ai/glm", "openrouter"), (Resolve(file, new ConfigLayer { Provider = "openrouter" }) is var d ? (d.Model, d.Provider) : default));
+    }
+
+    [Fact]
+    public void AskingForToolsTurnsOffNoTools()
+    {
+        var file = new ConfigLayer { NoTools = true };
+
+        Assert.True(Resolve(file).NoTools);
+        Assert.False(Resolve(file, new ConfigLayer { AllowedTools = ["read"] }).NoTools);
+        Assert.True(Resolve(file, new ConfigLayer { DisallowedTools = ["bash"] }).NoTools);
+        Assert.True(Resolve(new ConfigLayer { AllowedTools = ["read"] }, file).NoTools);
+    }
+
+    [Fact]
+    public void ToolListsAreReplacedOnTheirOwn()
+    {
+        var file = new ConfigLayer { AllowedTools = ["read"], DisallowedTools = ["bash"] };
+
+        var config = Resolve(file, new ConfigLayer { AllowedTools = ["bash", "grep"] });
+
+        Assert.Equal(["bash", "grep"], config.AllowedTools!);
+        Assert.Equal(["bash"], config.DisallowedTools!); // still forbidden
     }
 
     [Theory]
     [InlineData("")]
-    [InlineData("""{"model": 5}""")]
-    [InlineData("""{"model": "m",}""")]
-    public void LoadLayerRejectsBadJson(string json)
-    {
-        var path = Write("bad.json", json);
-
-        var e = Assert.Throws<FormatException>(() => Configuration.LoadLayer(path));
-
-        Assert.StartsWith($"parse config {path}: ", e.Message);
-    }
+    [InlineData(" ")]
+    public void TheModelMustNotBeEmpty(string model) =>
+        Assert.Equal("the model must not be empty", Assert.Throws<ConfigException>(() => Resolve(new ConfigLayer { Model = model })).Message);
 
     [Fact]
-    public void LoadLayerOfADirectoryIsAReadError()
+    public void TheEnvironmentSetsModelAndProvider()
     {
-        var path = Path.Combine(_dir, "config.json");
-        Directory.CreateDirectory(path);
+        var env = new Dictionary<string, string> { ["PINET_MODEL"] = "env/m", ["PINET_PROVIDER"] = "", ["OPENROUTER_API_KEY"] = "fake" };
 
-        var e = Assert.Throws<IOException>(() => Configuration.LoadLayer(path));
-
-        Assert.StartsWith($"read config {path}: ", e.Message);
-    }
-
-    [Fact]
-    public void GlobalAndProjectFilesEndToEnd()
-    {
-        // Real files through the whole chain: default < global < project < env.
-        var global = Configuration.LoadLayer(Write("global.json", """{"model":"g","credentials":{"openrouter":"g-key","ollama":"o-key"}}"""));
-        var project = Configuration.LoadLayer(Write("project.json", """{"thinkingLevel":"low","credentials":{"openrouter":"p-key"}}"""));
-        var env = Configuration.EnvLayer(name => name == "PINET_TOOL_EXECUTION_MODE" ? "sequential" : null);
-
-        var config = Configuration.Resolve(Configuration.DefaultLayer(), global, project, env);
-
-        Assert.Equal("g", config.Model);
-        Assert.Equal(ThinkingLevel.Low, config.ThinkingLevel);
-        Assert.Equal(ToolExecutionMode.Sequential, config.ToolExecutionMode);
-        Assert.Equal(new Dictionary<string, string> { ["openrouter"] = "p-key", ["ollama"] = "o-key" }, config.Credentials);
+        Assert.Equal(new ConfigLayer { Model = "env/m" }, Configuration.EnvLayer(env.GetValueOrDefault)); // "" is not set
+        Assert.Equal("nvidia", Configuration.EnvLayer(name => name == "PINET_PROVIDER" ? "nvidia" : null).Provider);
     }
 }

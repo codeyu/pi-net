@@ -11,36 +11,55 @@ using PiNet.Runtime;
 
 namespace PiNet.Cli;
 
-/// <summary>CliOptions are the parsed command-line flags.</summary>
+/// <summary>
+/// CliOptions are the parsed command-line flags. Those that config.toml can also
+/// set are null when they were not given, see <see cref="ToLayer"/>.
+/// </summary>
 internal sealed record CliOptions
 {
     public string Prompt { get; init; } = "";
-    public string Model { get; init; } = Configuration.DefaultModel;
+    public string? Model { get; init; }
+    public string? Provider { get; init; }
     public string BaseUrl { get; init; } = "";
+    public string? ApiKey { get; init; }
     public string OutputFormat { get; init; } = "text";
-    public bool NoTools { get; init; }
-    public bool NoTui { get; init; }
-    public bool NoSkills { get; init; }
+    public bool? NoTools { get; init; }
+    public bool? NoTui { get; init; }
+    public bool? NoSkills { get; init; }
     public bool Approve { get; init; }
     public IReadOnlyList<string>? AllowedTools { get; init; }
     public IReadOnlyList<string>? DisallowedTools { get; init; }
     public bool ListSessions { get; init; }
     public string Resume { get; init; } = "";
     public bool Continue { get; init; }
-    public int ContextWindow { get; init; } = CliApp.DefaultContextWindow;
+    public int? ContextWindow { get; init; }
     public bool Help { get; init; }
     public bool Version { get; init; }
+
+    /// <summary>ToLayer is the top layer of the configuration: what this command line sets.</summary>
+    public ConfigLayer ToLayer() => new()
+    {
+        Model = Model,
+        Provider = Provider,
+        ContextWindow = ContextWindow,
+        NoTools = NoTools,
+        NoTui = NoTui,
+        NoSkills = NoSkills,
+        AllowedTools = AllowedTools,
+        DisallowedTools = DisallowedTools,
+    };
+
+    // A record prints all its properties, and one of them is a key.
+    private bool PrintMembers(System.Text.StringBuilder builder)
+    {
+        builder.Append(ToLayer());
+        return true;
+    }
 }
 
 /// <summary>CliApp runs the pinet command.</summary>
 internal static class CliApp
 {
-    /// <summary>
-    /// What most hosted models can take at least. pinet does not look up the real
-    /// number yet; a smaller model needs --context-window.
-    /// </summary>
-    internal const int DefaultContextWindow = 128000;
-
     /// <summary>The version of this build, without the commit the SDK adds to it.</summary>
     internal static string Version =>
         (typeof(CliApp).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "?").Split('+')[0];
@@ -52,10 +71,13 @@ internal static class CliApp
     internal const string Usage = $"""
         Usage: pinet [flags] [prompt]
 
-        Without a prompt, pinet starts the interactive UI.
+        Without a prompt, pinet starts the interactive UI. The settings you always use
+        can be kept in ~/.pinet/config.toml; flags win over it.
 
         Flags:
               --allowed-tools list     only these tools, separated by commas; can be repeated
+              --api-key string         API key for this run; an environment variable is safer, because
+                                       the shell keeps the command line in its history
           -a, --approve                run tools without asking, for this session (a prompt with -p never asks)
               --base-url string        OpenAI-compatible endpoint to use instead of the provider's own
               --context-window int     how many tokens the model can take; older messages are summarized
@@ -70,6 +92,8 @@ internal static class CliApp
               --no-tui                 use the line-based REPL instead of the full-screen TUI
               --output-format string   output format: text | stream-json (default "text")
           -p, --print string           prompt to run in headless print mode
+              --provider string        who runs the model: openrouter | nvidia | ollama (default: decided by the
+                                       model id)
               --resume string          resume the interactive session with this id
               --version                show the version and exit
         """;
@@ -81,7 +105,7 @@ internal static class CliApp
     internal static async Task<int> RunAsync(
         string[] args, TextWriter stdout, TextWriter stderr, string cwd, CredentialStore credentials,
         CancellationToken cancellationToken = default, Func<InteractiveSetup, int>? interactive = null, string? home = null,
-        string? skills = null, Func<InteractiveSetup, Task<int>>? repl = null)
+        string? skills = null, Func<InteractiveSetup, Task<int>>? repl = null, Func<string, string?>? getEnv = null)
     {
         if (!TryParse(args, out var options, out var usageError))
         {
@@ -99,7 +123,8 @@ internal static class CliApp
             await stdout.WriteLineAsync("pinet " + Version);
             return ExitOk;
         }
-        home ??= HomeDirectory(Environment.GetEnvironmentVariable);
+        getEnv ??= Environment.GetEnvironmentVariable;
+        home ??= HomeDirectory(getEnv);
         var sessionDir = Path.Combine(home, "sessions");
         if (options.ListSessions)
         {
@@ -122,20 +147,29 @@ internal static class CliApp
             return ExitUsage;
         }
         IReadOnlyList<IAgentTool> tools;
-        var (provider, providerName, wireId) = ResolveProvider(options.Model, options.BaseUrl);
+        Config settings;
+        IProvider provider;
+        string model, providerName, wireId;
         try
         {
-            if (options.NoTools && (options.AllowedTools ?? options.DisallowedTools) is not null)
+            settings = Configuration.Resolve(
+                Configuration.DefaultLayer(), Configuration.LoadFile(Path.Combine(home, "config.toml")),
+                Configuration.EnvLayer(getEnv), options.ToLayer());
+            model = QualifyModel(settings, options.BaseUrl);
+            (provider, providerName, wireId) = ResolveProvider(model, options.BaseUrl, settings.Providers);
+            UseKeys(credentials, settings.Providers, options.ApiKey, providerName);
+            if (options.NoTools == true && (options.AllowedTools ?? options.DisallowedTools) is not null)
             {
                 throw new ArgumentException("--no-tools leaves nothing for --allowed-tools and --disallowed-tools to choose from");
             }
             // /model can change the provider later, so an interactive session keeps the
             // keys of all of them from commands, not only the one in use now.
             tools = ToolPolicy.Apply(
-                BuiltinTools(cwd, options.NoTools, options.Prompt.Length == 0 ? ProviderNames : [providerName]),
-                options.AllowedTools, options.DisallowedTools);
+                BuiltinTools(cwd, settings.NoTools,
+                    [.. (options.Prompt.Length == 0 ? ProviderNames : [providerName]).SelectMany(credentials.VariablesFor)]),
+                settings.NoTools ? null : settings.AllowedTools, settings.NoTools ? null : settings.DisallowedTools);
         }
-        catch (ArgumentException e)
+        catch (Exception e) when (e is ArgumentException or ConfigException)
         {
             await stderr.WriteLineAsync("pinet: " + e.Message);
             return ExitUsage;
@@ -146,7 +180,7 @@ internal static class CliApp
             // passes `interactive` only when stdout is a terminal; with a pipe or
             // in CI there is nothing to run and nothing to interact with. The REPL
             // needs no terminal, but only runs when asked for.
-            Func<InteractiveSetup, Task<int>>? frontEnd = options.NoTui ? repl
+            Func<InteractiveSetup, Task<int>>? frontEnd = settings.NoTui ? repl
                 : interactive is null ? null
                 : setup => Task.FromResult(interactive(setup));
             if (frontEnd is null)
@@ -164,7 +198,7 @@ internal static class CliApp
                 await stderr.WriteLineAsync("pinet: " + e.Message);
                 return ExitFailure;
             }
-            var active = new ActiveModel(options.Model, options.BaseUrl);
+            var active = new ActiveModel(model, options.BaseUrl, settings.Providers);
             var approvals = new Approvals(new TrustStore(Path.Combine(home, "trust.json")), cwd, options.Approve);
             InteractiveSession session;
             try
@@ -178,7 +212,7 @@ internal static class CliApp
                 }
                 session = resumeId.Length > 0
                     ? InteractiveSession.Resume(store, resumeId, interactivePrompt, tools)
-                    : InteractiveSession.Create(store, options.Model, active.ProviderName, interactivePrompt, tools);
+                    : InteractiveSession.Create(store, model, active.ProviderName, interactivePrompt, tools);
             }
             catch (SessionException e)
             {
@@ -186,12 +220,12 @@ internal static class CliApp
                 return ExitFailure;
             }
             var (slash, notices) = SessionCommands.Load(
-                Path.Combine(home, "commands"), options.NoSkills ? null : skills ?? SkillsDirectory(Environment.GetEnvironmentVariable), active, approvals);
+                Path.Combine(home, "commands"), settings.NoSkills ? null : skills ?? SkillsDirectory(getEnv), active, approvals);
             if (tools.Count > 0 && approvals.StartNotice is { } asks)
             {
                 notices = [asks, .. notices];
             }
-            return await frontEnd(new InteractiveSetup(active, tools, credentials, session, slash, approvals, notices, options.ContextWindow, cwd));
+            return await frontEnd(new InteractiveSetup(active, tools, credentials, session, slash, approvals, notices, settings.ContextWindow, cwd));
         }
 
         HeadlessMode mode;
@@ -235,9 +269,9 @@ internal static class CliApp
                 {
                     Model = wireId,
                     Provider = providerName,
-                    Stream = provider.AsStreamFn(),
+                    Stream = NewStreamFn(provider, providerName, credentials),
                     GetApiKey = credentials.GetApiKeyAsync,
-                    ContextWindow = options.ContextWindow,
+                    ContextWindow = settings.ContextWindow,
                 },
                 Batch = NewBatch(tools, credentials),
             },
@@ -400,7 +434,7 @@ internal static class CliApp
                 };
                 continue;
             }
-            if (name is not ("print" or "model" or "base-url" or "output-format" or "resume" or "allowed-tools" or "disallowed-tools" or "context-window"))
+            if (name is not ("print" or "model" or "provider" or "api-key" or "base-url" or "output-format" or "resume" or "allowed-tools" or "disallowed-tools" or "context-window"))
             {
                 error = "unknown flag: " + label;
                 return false;
@@ -414,6 +448,12 @@ internal static class CliApp
                 }
                 value = args[++i];
             }
+            if (name == "api-key" && string.IsNullOrWhiteSpace(value))
+            {
+                // Mostly --api-key "$KEY" with a variable that is not set.
+                error = "the value of --api-key is empty";
+                return false;
+            }
             var window = 0;
             if (name == "context-window" && !int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out window))
             {
@@ -425,7 +465,9 @@ internal static class CliApp
                 "context-window" => options with { ContextWindow = window },
                 "print" => options with { Prompt = value },
                 "model" => options with { Model = value },
-                "base-url" => options with { BaseUrl = value },
+                "provider" => options with { Provider = value },
+                "api-key" => options with { ApiKey = value },
+                "base-url" => options with { BaseUrl = value.TrimEnd('/') },
                 "resume" => options with { Resume = value },
                 "allowed-tools" => options with { AllowedTools = [.. options.AllowedTools ?? [], value] },
                 "disallowed-tools" => options with { DisallowedTools = [.. options.DisallowedTools ?? [], value] },
@@ -462,8 +504,11 @@ internal static class CliApp
     /// <item>any id, when the base URL has Ollama's port, is a model there;</item>
     /// <item>everything else is on OpenRouter.</item>
     /// </list>
+    /// baseUrl is --base-url. Without it the provider's own base_url from
+    /// config.toml is used, which has no part in the choice of the provider.
     /// </summary>
-    internal static (IProvider Provider, string Name, string WireId) ResolveProvider(string model, string baseUrl)
+    internal static (IProvider Provider, string Name, string WireId) ResolveProvider(
+        string model, string baseUrl, IReadOnlyDictionary<string, ProviderSettings>? settings = null)
     {
         const string ollama = "ollama/", nvidia = "nvidia/";
         if (model.StartsWith(ollama, StringComparison.Ordinal))
@@ -473,16 +518,104 @@ internal static class CliApp
         if (model.StartsWith(nvidia, StringComparison.Ordinal) && model.IndexOf('/', nvidia.Length) > 0)
         {
             var id = model[nvidia.Length..];
-            return (Providers.Nvidia(baseUrl, [new Model { Provider = "nvidia", Id = id }]), "nvidia", id);
+            return (Providers.Nvidia(AddressOf("nvidia", baseUrl, settings), [new Model { Provider = "nvidia", Id = id }]), "nvidia", id);
         }
         if (baseUrl.Contains("11434", StringComparison.Ordinal))
         {
             return Ollama(model);
         }
-        return (Providers.OpenRouter(baseUrl, [new Model { Provider = "openrouter", Id = model }]), "openrouter", model);
+        return (Providers.OpenRouter(AddressOf("openrouter", baseUrl, settings), [new Model { Provider = "openrouter", Id = model }]), "openrouter", model);
 
         (IProvider, string, string) Ollama(string id) =>
-            (Providers.Ollama(baseUrl, [new Model { Provider = "ollama", Id = id }]), "ollama", id);
+            (Providers.Ollama(AddressOf("ollama", baseUrl, settings), [new Model { Provider = "ollama", Id = id }]), "ollama", id);
+    }
+
+    /// <summary>AddressOf is the server to use for a provider; empty means its default.</summary>
+    internal static string AddressOf(string provider, string baseUrl, IReadOnlyDictionary<string, ProviderSettings>? settings) =>
+        baseUrl.Length > 0 ? baseUrl : settings?.GetValueOrDefault(provider)?.BaseUrl ?? "";
+
+    /// <summary>
+    /// QualifyModel is the model id with the chosen provider written into it, in
+    /// the notation of <see cref="ResolveProvider"/>: --provider nvidia --model
+    /// z-ai/glm-5.3-flash is nvidia/z-ai/glm-5.3-flash. So the rest of pinet, the
+    /// session file and /model have one way to say which model it is.
+    /// </summary>
+    /// <exception cref="ConfigException">The provider is unknown or cannot run the model.</exception>
+    internal static string QualifyModel(Config config, string baseUrl)
+    {
+        foreach (var name in config.Providers.Keys)
+        {
+            RequireKnown(name);
+        }
+        var (model, provider) = (config.Model, config.Provider);
+        if (provider.Length == 0)
+        {
+            return model;
+        }
+        RequireKnown(provider);
+        if (model == Configuration.DefaultModel && provider != "openrouter")
+        {
+            throw new ConfigException($"provider {provider} needs a model: add --model, or model = \"...\" to config.toml");
+        }
+        if (ResolveProvider(model, baseUrl).Name == provider)
+        {
+            return model;
+        }
+        var qualified = provider + "/" + model;
+        return provider != "openrouter" && ResolveProvider(qualified, baseUrl).Name == provider
+            ? qualified
+            : throw new ConfigException($"\"{model}\" is not a model id of provider {provider}"
+                + (provider == "nvidia" ? ": they look like maker/name" : baseUrl.Length > 0 ? $" at {baseUrl}" : ""));
+
+        static void RequireKnown(string name)
+        {
+            if (!ProviderNames.Contains(name))
+            {
+                throw new ConfigException($"unknown provider \"{name}\" (there are: {string.Join(", ", ProviderNames)})");
+            }
+        }
+    }
+
+    // UseKeys tells the store about --api-key, which is for the provider pinet
+    // starts with, and about the variables named in config.toml.
+    private static void UseKeys(
+        CredentialStore credentials, IReadOnlyDictionary<string, ProviderSettings> settings, string? apiKey, string providerName)
+    {
+        foreach (var (name, provider) in settings)
+        {
+            if (provider.ApiKeyEnv is { } variable)
+            {
+                RequireKeys(name, "api_key_env");
+                credentials.UseVariable(name, variable);
+            }
+        }
+        if (apiKey is not null)
+        {
+            RequireKeys(providerName, "--api-key");
+            credentials.UseKey(providerName, apiKey.Trim());
+        }
+
+        static void RequireKeys(string name, string setting)
+        {
+            if (name == "ollama")
+            {
+                throw new ConfigException($"{setting} has no effect with ollama: pinet sends it no key");
+            }
+        }
+    }
+
+    /// <summary>
+    /// NewStreamFn is the provider's stream, with an error of its own when the
+    /// variable named in config.toml is not set: the provider only knows the usual
+    /// names and would tell the user to set the wrong one.
+    /// </summary>
+    internal static StreamFn NewStreamFn(IProvider provider, string providerName, CredentialStore credentials)
+    {
+        var stream = provider.AsStreamFn();
+        return (model, context, config, cancellationToken) =>
+            config.ApiKey.Length == 0 && credentials.ChosenVariable(providerName) is { } variable
+                ? throw Providers.MissingApiKey(providerName, variable)
+                : stream(model, context, config, cancellationToken);
     }
 
     /// <summary>
@@ -500,7 +633,7 @@ internal static class CliApp
             registry.Register(tool);
         }
         var secrets = new SecretRegistry();
-        foreach (var (name, value) in credentials.EnvironmentSecrets())
+        foreach (var (name, value) in credentials.KnownSecrets())
         {
             secrets.Register(name, value);
         }
@@ -520,10 +653,10 @@ internal static class CliApp
 
     /// <summary>
     /// BuiltinTools returns the default file/shell tool set rooted at cwd, or
-    /// none when tools are disabled. Commands do not inherit the API key of
-    /// providerName, the provider in use.
+    /// none when tools are disabled. Commands do not inherit hiddenVariables, which
+    /// hold API keys.
     /// </summary>
-    internal static IReadOnlyList<IAgentTool> BuiltinTools(string cwd, bool disabled, params string[] providerNames) =>
+    internal static IReadOnlyList<IAgentTool> BuiltinTools(string cwd, bool disabled, params string[] hiddenVariables) =>
         disabled
             ? []
             :
@@ -533,6 +666,6 @@ internal static class CliApp
                 new EditTool { Root = cwd },
                 new GrepTool { Root = cwd },
                 new FindTool { Root = cwd },
-                new BashTool { Dir = cwd, HiddenEnvironment = [.. providerNames.SelectMany(CredentialStore.EnvironmentVariablesFor)] },
+                new BashTool { Dir = cwd, HiddenEnvironment = [.. hiddenVariables] },
             ];
 }

@@ -37,7 +37,7 @@ public sealed class CliTests : IDisposable
         var stderr = new StringWriter();
         InteractiveSetup? setup = null;
         var code = await CliApp.RunAsync(args, stdout, stderr, Path.GetTempPath(), NoKeys(),
-            interactive: s => { setup = s; return 0; }, home: _home, skills: Skills);
+            interactive: s => { setup = s; return 0; }, home: _home, skills: Skills, getEnv: _ => null);
         return (code, stdout.ToString(), stderr.ToString(), setup);
     }
 
@@ -221,11 +221,14 @@ public sealed class CliTests : IDisposable
     // An empty environment: no API key is ever found.
     private static CredentialStore NoKeys() => new(getEnvironmentVariable: _ => null);
 
+    // Never the real ~/.pinet: its config.toml would change what these tests do.
+    private static readonly string NoHome = Path.Combine(Path.GetTempPath(), "pinet-no-home-" + Guid.NewGuid().ToString("N"));
+
     private static async Task<(int Code, string Stdout, string Stderr)> Run(params string[] args)
     {
         var stdout = new StringWriter();
         var stderr = new StringWriter();
-        var code = await CliApp.RunAsync(args, stdout, stderr, Path.GetTempPath(), NoKeys());
+        var code = await CliApp.RunAsync(args, stdout, stderr, Path.GetTempPath(), NoKeys(), home: NoHome, getEnv: _ => null);
         return (code, stdout.ToString(), stderr.ToString());
     }
 
@@ -252,10 +255,10 @@ public sealed class CliTests : IDisposable
     public void FlagsAndDefaults()
     {
         Assert.True(CliApp.TryParse(["-p", "x"], out var defaults, out _));
-        Assert.Equal(("openrouter/free", "", "text", false), (defaults.Model, defaults.BaseUrl, defaults.OutputFormat, defaults.NoTools));
+        Assert.Equal(("text", "", new ConfigLayer()), (defaults.OutputFormat, defaults.BaseUrl, defaults.ToLayer()));
 
         Assert.True(CliApp.TryParse(["--model", "ollama/llama3", "--base-url=http://h:11434/v1", "--output-format", "stream-json", "--no-tools", "-p", "x"], out var set, out _));
-        Assert.Equal(("ollama/llama3", "http://h:11434/v1", "stream-json", true), (set.Model, set.BaseUrl, set.OutputFormat, set.NoTools));
+        Assert.Equal(("ollama/llama3", "http://h:11434/v1", "stream-json", (bool?)true), (set.Model, set.BaseUrl, set.OutputFormat, set.NoTools));
     }
 
     [Theory]
@@ -327,7 +330,7 @@ public sealed class CliTests : IDisposable
         InteractiveSetup? seen = null;
 
         var code = await CliApp.RunAsync(["--model", "ollama/llama3"], new StringWriter(), new StringWriter(), cwd, NoKeys(),
-            interactive: setup => { seen = setup; return 7; }, home: _home, skills: Skills);
+            interactive: setup => { seen = setup; return 7; }, home: _home, skills: Skills, getEnv: _ => null);
 
         Assert.Equal(7, code);
         Assert.NotNull(seen);
@@ -344,7 +347,7 @@ public sealed class CliTests : IDisposable
         InteractiveSetup? seen = null;
 
         var code = await CliApp.RunAsync(["--no-tui", "--model", "ollama/llama3"], new StringWriter(), new StringWriter(), Path.GetTempPath(), NoKeys(),
-            interactive: terminal ? _ => 1 : null, home: _home, skills: Skills, repl: setup => { seen = setup; return Task.FromResult(7); });
+            interactive: terminal ? _ => 1 : null, home: _home, skills: Skills, getEnv: _ => null, repl: setup => { seen = setup; return Task.FromResult(7); });
 
         Assert.Equal(7, code);
         Assert.Equal("ollama/llama3", seen?.Active.Model);
@@ -438,7 +441,7 @@ public sealed class CliTests : IDisposable
         var started = false;
 
         var code = await CliApp.RunAsync(["-p", "hi"], new StringWriter(), new StringWriter(), Path.GetTempPath(), NoKeys(),
-            interactive: _ => { started = true; return 0; }, home: _home, skills: Skills);
+            interactive: _ => { started = true; return 0; }, home: _home, skills: Skills, getEnv: _ => null);
 
         Assert.False(started);
         Assert.Equal(CliApp.ExitFailure, code); // headless, missing key
@@ -454,7 +457,7 @@ public sealed class CliTests : IDisposable
             var started = false;
             var stderr = new StringWriter();
 
-            var code = await CliApp.RunAsync([], new StringWriter(), stderr, cwd, NoKeys(), interactive: _ => { started = true; return 0; }, home: _home, skills: Skills);
+            var code = await CliApp.RunAsync([], new StringWriter(), stderr, cwd, NoKeys(), interactive: _ => { started = true; return 0; }, home: _home, skills: Skills, getEnv: _ => null);
 
             Assert.False(started);
             Assert.Equal(CliApp.ExitFailure, code);
@@ -541,7 +544,7 @@ public sealed class CliTests : IDisposable
 
         await CliApp.RunAsync(["--no-tools", "--model", model, "--base-url", url, "-p", "hi"],
             new StringWriter(), new StringWriter(), Directory.GetCurrentDirectory(),
-            new CredentialStore(getEnvironmentVariable: _ => "fake-key"), home: _home, skills: Skills);
+            new CredentialStore(getEnvironmentVariable: _ => "fake-key"), home: _home, skills: Skills, getEnv: _ => null);
 
         Assert.Contains($"\"model\":\"{expected}\"", await received.WaitAsync(TimeSpan.FromSeconds(10)));
     }
@@ -588,12 +591,13 @@ public sealed class CliTests : IDisposable
     [Fact]
     public void BuiltinToolsAreRootedAtTheWorkingDirectory()
     {
-        var tools = CliApp.BuiltinTools("C:/work", disabled: false, "openrouter");
+        var tools = CliApp.BuiltinTools("C:/work", disabled: false, "SOME_KEY");
 
         Assert.Equal(["read", "write", "edit", "grep", "find", "bash"], tools.Select(t => t.Name));
         Assert.Equal("C:/work", tools.OfType<ReadTool>().Single().Root);
         Assert.Equal("C:/work", tools.OfType<BashTool>().Single().Dir);
-        Assert.Empty(CliApp.BuiltinTools("C:/work", disabled: true, "openrouter"));
+        Assert.Equal(["SOME_KEY"], tools.OfType<BashTool>().Single().HiddenEnvironment);
+        Assert.Empty(CliApp.BuiltinTools("C:/work", disabled: true, "SOME_KEY"));
     }
 
     [Fact]
@@ -630,7 +634,7 @@ public sealed class CliTests : IDisposable
         {
             var stderr = new StringWriter();
 
-            var code = await CliApp.RunAsync(["-p", "hi"], new StringWriter(), stderr, cwd, NoKeys());
+            var code = await CliApp.RunAsync(["-p", "hi"], new StringWriter(), stderr, cwd, NoKeys(), home: NoHome, getEnv: _ => null);
 
             Assert.Equal(CliApp.ExitFailure, code);
             Assert.StartsWith("pinet: read " + Path.Combine(cwd, "AGENTS.md"), stderr.ToString());
@@ -686,7 +690,7 @@ public sealed class CliTests : IDisposable
         var stderr = new StringWriter();
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
 
-        var code = await CliApp.RunAsync(["--base-url", url, "-p", "go"], stdout, stderr, _home, credentials, timeout.Token, home: _home, skills: Skills);
+        var code = await CliApp.RunAsync(["--base-url", url, "-p", "go"], stdout, stderr, _home, credentials, timeout.Token, home: _home, skills: Skills, getEnv: _ => null);
 
         Assert.True(code == 0, stderr.ToString());
         await serving.WaitAsync(timeout.Token);

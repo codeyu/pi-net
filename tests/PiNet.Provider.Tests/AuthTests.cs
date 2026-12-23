@@ -243,10 +243,41 @@ public class AuthTests
     }
 
     [Fact]
-    public void EnvironmentSecretsAreTheKeysThatAreSet()
+    public void KnownSecretsAreTheKeysThatAreSet()
     {
         var env = new FakeEnv { ["GEMINI_API_KEY"] = "fake-gemini", ["OPENAI_API_KEY"] = "", ["HOME"] = "/home/x" };
 
-        Assert.Equal([KeyValuePair.Create("GEMINI_API_KEY", "fake-gemini")], new CredentialStore(null, env.Get).EnvironmentSecrets());
+        Assert.Equal([KeyValuePair.Create("GEMINI_API_KEY", "fake-gemini")], new CredentialStore(null, env.Get).KnownSecrets());
+    }
+
+    [Fact]
+    public async Task AKeyForThisRunComesFirstAndIsASecret()
+    {
+        var env = new FakeEnv { ["OPENROUTER_API_KEY"] = "fake-env" };
+        var store = new CredentialStore(null, env.Get);
+        store.RegisterOAuth("openrouter", new TokenSource(new OAuthToken("fake-oauth"), null));
+
+        store.UseKey("openrouter", "fake-given");
+
+        Assert.Equal("fake-given", await store.GetApiKeyAsync("openrouter", default));
+        Assert.Equal("", await store.GetApiKeyAsync("nvidia", default)); // only for the provider it was given for
+        Assert.Equal(["fake-env", "fake-given"], store.KnownSecrets().Select(s => s.Value));
+    }
+
+    [Fact]
+    public async Task AChosenVariableIsTheOnlyOneRead()
+    {
+        var env = new FakeEnv { ["OPENROUTER_API_KEY"] = "fake-private" };
+        var store = new CredentialStore(null, env.Get);
+        store.UseVariable("openrouter", "WORK_KEY");
+
+        // Not the usual variable: it may be the key of another account.
+        Assert.Equal("", await store.GetApiKeyAsync("openrouter", default));
+
+        env["WORK_KEY"] = "fake-work";
+        Assert.Equal("fake-work", await store.GetApiKeyAsync("openrouter", default));
+        Assert.Equal(["WORK_KEY", "OPENROUTER_API_KEY"], store.VariablesFor("openrouter"));
+        Assert.Equal(["fake-private", "fake-work"], store.KnownSecrets().Select(s => s.Value).Order());
+        Assert.Equal(["NVIDIA_API_KEY", "NVIDIA_NIM_API_KEY"], store.VariablesFor("nvidia"));
     }
 }

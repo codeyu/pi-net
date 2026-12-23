@@ -1,108 +1,115 @@
-// This file implements the layered configuration system (US-023; Go:
-// internal/agent/config.go). A resolved Config is produced by merging partial
-// layers in precedence order:
+// This file implements the layered configuration (US-023). A resolved Config is
+// produced by merging partial layers in precedence order:
 //
-//     default < global < project < environment/CLI
+//     default < config.toml < environment < command line
 //
 // Each field of a ConfigLayer is nullable, so "not set in this layer" (null) is
-// distinct from "set to a value" — only set fields override lower layers
-// (field-level replacement, no deep merge), except Credentials, which merges per
-// provider. The result is validated: an empty model, an unknown thinking level
-// or tool-execution mode, and a malformed layer file are hard errors.
+// distinct from "set to a value": only set fields override lower layers.
+//
+// pigo has two of these: internal/agent/config.go merges JSON layers and is
+// never used, and internal/cli/config reads config.toml. pi-net has one.
+//
+// There is no project layer on purpose. A file in a cloned repository could name
+// another server, and the API key would be sent there.
 
-using System.Text.Json;
-using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
+using Tomlyn;
+using Tomlyn.Model;
 
 namespace PiNet.Runtime;
 
-/// <summary>
-/// Config is the fully resolved configuration a run operates under. It is a
-/// class, not a record, so it has no generated ToString that could print the
-/// credentials.
-/// </summary>
-public sealed class Config
+/// <summary>Config is the fully resolved configuration a run operates under. It holds no secrets.</summary>
+public sealed record Config
 {
-    /// <summary>The default model id.</summary>
+    /// <summary>The model id.</summary>
     public required string Model { get; init; }
 
-    /// <summary>The default provider name.</summary>
+    /// <summary>The provider asked for by name; empty means the model id decides.</summary>
     public required string Provider { get; init; }
 
-    /// <summary>Provider name → API key, merged per provider across layers. Secrets: never log.</summary>
-    public required IReadOnlyDictionary<string, string> Credentials { get; init; }
+    /// <summary>How many tokens the model can take; 0 = never summarize.</summary>
+    public required int ContextWindow { get; init; }
 
-    /// <summary>The default execution mode for tools that do not pin their own.</summary>
-    public required ToolExecutionMode ToolExecutionMode { get; init; }
+    public required bool NoTools { get; init; }
 
-    /// <summary>The default reasoning-effort level.</summary>
-    public required ThinkingLevel ThinkingLevel { get; init; }
+    public required bool NoSkills { get; init; }
+
+    public required bool NoTui { get; init; }
+
+    public required IReadOnlyList<string>? AllowedTools { get; init; }
+
+    public required IReadOnlyList<string>? DisallowedTools { get; init; }
+
+    /// <summary>Provider name → its settings.</summary>
+    public required IReadOnlyDictionary<string, ProviderSettings> Providers { get; init; }
 }
 
-/// <summary>
-/// ConfigLayer is one partial layer, as read from a JSON file or built from the
-/// environment or flags. Null means "not set here", so a higher layer only
-/// overrides what it actually sets. The enum-like fields stay strings until
-/// <see cref="Configuration.Resolve"/> validates the merged result, so a bad
-/// value in a layer that is later overridden is not an error (as in pigo).
-/// </summary>
-public sealed class ConfigLayer
+/// <summary>ProviderSettings is one [providers.NAME] table.</summary>
+/// <param name="BaseUrl">The server to use instead of the provider's own.</param>
+/// <param name="ApiKeyEnv">The name of the environment variable that holds the key, never the key.</param>
+public sealed record ProviderSettings(string? BaseUrl = null, string? ApiKeyEnv = null);
+
+/// <summary>ConfigLayer is one partial layer. Null means "not set here".</summary>
+public sealed record ConfigLayer
 {
-    [JsonPropertyName("model")]
-    public string? Model { get; set; }
+    public string? Model { get; init; }
 
-    [JsonPropertyName("provider")]
-    public string? Provider { get; set; }
+    public string? Provider { get; init; }
 
-    [JsonPropertyName("credentials")]
-    public Dictionary<string, string>? Credentials { get; set; }
+    public int? ContextWindow { get; init; }
 
-    [JsonPropertyName("toolExecutionMode")]
-    public string? ToolExecutionMode { get; set; }
+    public bool? NoTools { get; init; }
 
-    [JsonPropertyName("thinkingLevel")]
-    public string? ThinkingLevel { get; set; }
+    public bool? NoSkills { get; init; }
+
+    public bool? NoTui { get; init; }
+
+    public IReadOnlyList<string>? AllowedTools { get; init; }
+
+    public IReadOnlyList<string>? DisallowedTools { get; init; }
+
+    public IReadOnlyDictionary<string, ProviderSettings>? Providers { get; init; }
 }
 
-/// <summary>ConfigException reports an invalid resolved configuration.</summary>
-public sealed class ConfigException(string message) : Exception(message);
+/// <summary>ConfigException reports an invalid configuration.</summary>
+public sealed class ConfigException(string message, Exception? inner = null) : Exception(message, inner);
 
 /// <summary>Configuration loads and merges <see cref="ConfigLayer"/>s.</summary>
-public static class Configuration
+public static partial class Configuration
 {
-    // Go's encoding/json matches keys case-insensitively and ignores unknown
-    // ones; System.Text.Json is case-sensitive unless told otherwise.
-    private static readonly JsonSerializerOptions LayerOptions = new() { PropertyNameCaseInsensitive = true };
-
     /// <summary>
     /// DefaultModel is the model used when nothing else is asked for: OpenRouter's
-    /// router over the free models, so that a new key works without credits. The
-    /// command line and <see cref="DefaultLayer"/> share it (pigo writes it twice).
+    /// router over the free models, so that a new key works without credits.
     /// </summary>
     public const string DefaultModel = "openrouter/free";
+
+    /// <summary>
+    /// What most hosted models can take at least. pinet does not look up the real
+    /// number yet; a smaller model needs --context-window or context_window.
+    /// </summary>
+    public const int DefaultContextWindow = 128000;
 
     /// <summary>DefaultLayer is the base layer applied before all others: a usable configuration out of the box.</summary>
     public static ConfigLayer DefaultLayer() => new()
     {
         Model = DefaultModel,
-        Provider = "openrouter",
-        ToolExecutionMode = "parallel",
-        ThinkingLevel = "medium",
+        ContextWindow = DefaultContextWindow,
     };
 
     /// <summary>
-    /// LoadLayer reads one JSON layer. A missing file returns null — an absent
-    /// layer is not a failure, and null layers are skipped by
-    /// <see cref="Resolve"/>. A file that exists but cannot be read or parsed
-    /// throws.
+    /// LoadFile reads config.toml. A missing file returns null, which
+    /// <see cref="Resolve"/> skips. Anything pinet does not understand is an
+    /// error: pigo ignores a misspelled setting and, when the file cannot be
+    /// parsed, runs with the defaults, so that a tool the user had forbidden is
+    /// available again.
     /// </summary>
-    /// <exception cref="IOException">"read config &lt;path&gt;: …"</exception>
-    /// <exception cref="FormatException">"parse config &lt;path&gt;: …"</exception>
-    public static ConfigLayer? LoadLayer(string path)
+    /// <exception cref="ConfigException">The file cannot be read, is not TOML, or has a wrong setting.</exception>
+    public static ConfigLayer? LoadFile(string path)
     {
-        string json;
+        string text;
         try
         {
-            json = File.ReadAllText(path);
+            text = File.ReadAllText(path);
         }
         catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException)
         {
@@ -110,104 +117,180 @@ public static class Configuration
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            throw new IOException($"read config {path}: {e.Message}", e);
+            throw new ConfigException($"{path}: {e.Message}", e);
         }
         try
         {
-            // The literal null decodes to no layer object; like Go's
-            // Unmarshal into a struct, treat it as an empty layer.
-            return JsonSerializer.Deserialize<ConfigLayer>(json, LayerOptions) ?? new ConfigLayer();
+            return Parse(text);
         }
-        catch (JsonException e)
+        catch (ConfigException e)
         {
-            throw new FormatException($"parse config {path}: {e.Message}", e);
+            throw new ConfigException($"{path}: {e.Message}", e.InnerException);
         }
     }
 
+    /// <summary>Parse reads the text of a config.toml.</summary>
+    /// <exception cref="ConfigException">The text is not TOML or has a wrong setting.</exception>
+    public static ConfigLayer Parse(string toml)
+    {
+        TomlTable table;
+        try
+        {
+            table = TomlSerializer.Deserialize<TomlTable>(toml) ?? [];
+        }
+        catch (TomlException e)
+        {
+            // Tomlyn's message quotes the text it stumbled on, and that may be a
+            // key somebody pasted without quotes. The position is enough.
+            var at = e.Line is null ? "" : $"line {e.Line}, column {e.Column}: ";
+            throw new ConfigException(at + "not valid TOML (text needs quotes, as in model = \"openrouter/free\", and a name can be set only once)");
+        }
+
+        var layer = new ConfigLayer();
+        foreach (var (name, value) in table)
+        {
+            layer = name switch
+            {
+                "model" => layer with { Model = Text(name, value) },
+                "provider" => layer with { Provider = Text(name, value) },
+                "context_window" => layer with { ContextWindow = Tokens(name, value) },
+                "no_tools" => layer with { NoTools = Flag(name, value) },
+                "no_skills" => layer with { NoSkills = Flag(name, value) },
+                "no_tui" => layer with { NoTui = Flag(name, value) },
+                "allowed_tools" => layer with { AllowedTools = List(name, value) },
+                "disallowed_tools" => layer with { DisallowedTools = List(name, value) },
+                "providers" => layer with { Providers = ReadProviders(value) },
+                "api_key" => throw new ConfigException("api_key does not belong in this file: set an environment variable, and name it with api_key_env under [providers.NAME] if it is not the usual one"),
+                "approve" => throw new ConfigException("approve cannot be set for every directory: use /trust on in the directories you trust, or --approve for one session"),
+                _ => throw new ConfigException($"unknown setting \"{name}\""),
+            };
+        }
+        return layer;
+    }
+
     /// <summary>
-    /// Resolve merges layers in ascending precedence (later overrides earlier)
-    /// and validates the result. Null layers are skipped, so LoadLayer's output
-    /// can be passed straight in. The credentials are copied: changing a layer
-    /// afterwards does not change the Config.
+    /// Resolve merges layers in ascending precedence (later overrides earlier).
+    /// Null layers are skipped, so LoadFile's output can be passed straight in.
+    /// Settings that belong together are replaced together:
+    /// <list type="bullet">
+    /// <item>a layer that sets the model also decides the provider, so that
+    /// --model ollama/x is not sent to the provider of the file's model;</item>
+    /// <item>a layer that lists allowed tools turns off a lower no_tools.</item>
+    /// </list>
     /// </summary>
     /// <exception cref="ConfigException">The merged configuration is invalid.</exception>
     public static Config Resolve(params ConfigLayer?[] layers)
     {
-        string model = "", provider = "", mode = "", level = "";
-        var credentials = new Dictionary<string, string>();
+        var merged = new ConfigLayer();
+        var providers = new Dictionary<string, ProviderSettings>();
         foreach (var layer in layers)
         {
             if (layer is null)
             {
                 continue;
             }
-            model = layer.Model ?? model;
-            provider = layer.Provider ?? provider;
-            mode = layer.ToolExecutionMode ?? mode;
-            level = layer.ThinkingLevel ?? level;
-            foreach (var (name, key) in layer.Credentials ?? [])
+            merged = new ConfigLayer
             {
-                credentials[name] = key;
+                Model = layer.Model ?? merged.Model,
+                Provider = layer.Provider ?? (layer.Model is null ? merged.Provider : null),
+                ContextWindow = layer.ContextWindow ?? merged.ContextWindow,
+                NoTools = layer.NoTools ?? (layer.AllowedTools is null ? merged.NoTools : null),
+                NoSkills = layer.NoSkills ?? merged.NoSkills,
+                NoTui = layer.NoTui ?? merged.NoTui,
+                AllowedTools = layer.AllowedTools ?? merged.AllowedTools,
+                DisallowedTools = layer.DisallowedTools ?? merged.DisallowedTools,
+            };
+            foreach (var (name, settings) in layer.Providers ?? new Dictionary<string, ProviderSettings>())
+            {
+                providers[name] = settings;
             }
         }
-
-        if (model.Length == 0)
+        if (string.IsNullOrWhiteSpace(merged.Model))
         {
-            throw new ConfigException("config: model must not be empty");
-        }
-        var toolMode = mode switch
-        {
-            "parallel" => ToolExecutionMode.Parallel,
-            "sequential" => ToolExecutionMode.Sequential,
-            _ => throw new ConfigException($"config: invalid toolExecutionMode \"{mode}\" (want parallel|sequential)"),
-        };
-        if (!TryParseThinkingLevel(level, out var thinking))
-        {
-            throw new ConfigException($"config: invalid thinkingLevel \"{level}\"");
+            throw new ConfigException("the model must not be empty");
         }
         return new Config
         {
-            Model = model,
-            Provider = provider,
-            Credentials = credentials,
-            ToolExecutionMode = toolMode,
-            ThinkingLevel = thinking,
+            Model = merged.Model,
+            Provider = merged.Provider ?? "",
+            ContextWindow = merged.ContextWindow ?? DefaultContextWindow,
+            NoTools = merged.NoTools ?? false,
+            NoSkills = merged.NoSkills ?? false,
+            NoTui = merged.NoTui ?? false,
+            AllowedTools = merged.AllowedTools,
+            DisallowedTools = merged.DisallowedTools,
+            Providers = providers,
         };
     }
 
     /// <summary>
-    /// EnvLayer builds a layer from PINET_MODEL, PINET_PROVIDER,
-    /// PINET_TOOL_EXECUTION_MODE and PINET_THINKING_LEVEL (pigo: PIGO_*). Unset
-    /// or empty variables leave the field null. Credential variables are
-    /// deliberately not read: keys are resolved lazily by CredentialStore and
-    /// never copied into a structure that might be logged (US-012).
+    /// EnvLayer builds a layer from PINET_MODEL and PINET_PROVIDER (pigo: PIGO_*).
+    /// Unset or empty variables leave the field null. API keys are not read here:
+    /// CredentialStore looks them up when they are needed (US-012).
     /// </summary>
-    public static ConfigLayer EnvLayer(Func<string, string?>? getEnvironmentVariable = null)
+    public static ConfigLayer EnvLayer(Func<string, string?> getEnvironmentVariable)
     {
-        var getenv = getEnvironmentVariable ?? Environment.GetEnvironmentVariable;
-        string? Read(string name) => getenv(name) is { Length: > 0 } value ? value : null;
-        return new ConfigLayer
-        {
-            Model = Read("PINET_MODEL"),
-            Provider = Read("PINET_PROVIDER"),
-            ToolExecutionMode = Read("PINET_TOOL_EXECUTION_MODE"),
-            ThinkingLevel = Read("PINET_THINKING_LEVEL"),
-        };
+        string? Read(string name) => getEnvironmentVariable(name) is { Length: > 0 } value ? value : null;
+        return new ConfigLayer { Model = Read("PINET_MODEL"), Provider = Read("PINET_PROVIDER") };
     }
 
-    // Exact lowercase names only, as Go's switch does. Enum.TryParse would also
-    // accept "High", "4" or "999", none of which is a level.
-    private static bool TryParseThinkingLevel(string text, out ThinkingLevel level)
+    private static Dictionary<string, ProviderSettings> ReadProviders(object value)
     {
-        foreach (var candidate in Enum.GetValues<ThinkingLevel>())
+        var providers = new Dictionary<string, ProviderSettings>();
+        foreach (var (name, entry) in Table("providers", value))
         {
-            if (candidate.ToWire() == text)
+            var where = "providers." + name;
+            var settings = new ProviderSettings();
+            foreach (var (key, setting) in Table(where, entry))
             {
-                level = candidate;
-                return true;
+                var field = $"{where}.{key}";
+                settings = key switch
+                {
+                    "base_url" => settings with { BaseUrl = Url(field, setting) },
+                    "api_key_env" => settings with { ApiKeyEnv = Variable(field, setting) },
+                    "api_key" => throw new ConfigException($"{field} is not supported: put the key in an environment variable, and its name in api_key_env"),
+                    _ => throw new ConfigException($"unknown setting \"{field}\""),
+                };
             }
+            providers[name] = settings;
         }
-        level = default;
-        return false;
+        return providers;
     }
+
+    // The errors below never show the value: it may be a key in the wrong place.
+
+    private static TomlTable Table(string name, object value) =>
+        value as TomlTable ?? throw new ConfigException($"{name} must be a table, as in [providers.openrouter]");
+
+    private static string Text(string name, object value) =>
+        value as string ?? throw new ConfigException($"{name} must be text in quotes");
+
+    private static bool Flag(string name, object value) =>
+        value is bool on ? on : throw new ConfigException($"{name} must be true or false, without quotes");
+
+    private static int Tokens(string name, object value) =>
+        value is long and >= 0 and <= int.MaxValue and var tokens
+            ? (int)tokens
+            : throw new ConfigException($"{name} must be a number of tokens, such as 32000");
+
+    private static List<string> List(string name, object value) =>
+        value is TomlArray array && array.All(item => item is string)
+            ? [.. array.Cast<string>()]
+            : throw new ConfigException($"{name} must be a list of names, as in [\"read\", \"grep\"]");
+
+    private static string Url(string name, object value) =>
+        Uri.TryCreate(Text(name, value), UriKind.Absolute, out var url) && url.Scheme is "http" or "https"
+            ? ((string)value).TrimEnd('/')
+            : throw new ConfigException($"{name} must be an address that starts with https:// or http://");
+
+    // Keys have lowercase letters or hyphens in them, names of variables by
+    // convention do not. So a key given instead of a name is caught here, before
+    // it can end up in a message such as "the variable … is not set".
+    private static string Variable(string name, object value) =>
+        VariableName().IsMatch(Text(name, value))
+            ? (string)value
+            : throw new ConfigException($"{name} must be the name of an environment variable in capitals, such as OPENROUTER_API_KEY, not the key itself");
+
+    [GeneratedRegex(@"\A[A-Z_][A-Z0-9_]*\z")]
+    private static partial Regex VariableName();
 }

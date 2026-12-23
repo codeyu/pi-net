@@ -177,6 +177,8 @@ pigo 有不少提交只改文档（如 112～135 写电子书，314～329 建网
 | `regexp.ReplaceAllStringFunc` | `Regex.Replace` 加 `MatchEvaluator`；`[GeneratedRegex]` 在编译时生成代码 | 第 57 篇 |
 | 自己写 `Less` 比较位置 | `IComparable<T>`，用元组的 `CompareTo` 按顺序比较 | 第 58 篇 |
 | `syscall.NewLazyDLL("user32.dll")` | `[DllImport("user32.dll")]` | 第 58 篇 |
+| `flag.Changed("model")`：用户写了这个参数吗 | 可空类型：`null` 表示没有写，用 `??` 合并 | 第 59 篇 |
+| `toml:"base_url"` 标签，`toml.Unmarshal` | Tomlyn 的 `TomlTable`，用 `switch` 逐项检查 | 第 59 篇 |
 | `glamour`（内部用 `goldmark`） | `Markdig` 解析，`MarkdownView` 显示 | 第 44 篇 |
 | `spinner.Tick` 消息循环 | `IApp.NextDueMs` 加 `Spinner.Frame(…, nowMs, …)` | 第 43 篇 |
 | `bool` 加位置两个字段 | 可空元组 `(int, int)?`，`null` 表示跟随 | 第 42 篇 |
@@ -273,6 +275,7 @@ pigo 有不少提交只改文档（如 112～135 写电子书，314～329 建网
 | 58 | 第 5 组：鼠标、选择和剪贴板 | [0058](0058-mouse-and-clipboard.md) | [ ] | [ ] | [ ] | [ ] |
 | 58.1 | .NET 专属：准备发布 0.1 | [0058-1](0058-1-prepare-release.md) | [ ] | [ ] | [ ] | [ ] |
 | 58.2 | .NET 专属：报错要说怎么办 | [0058-2](0058-2-say-what-to-do.md) | [ ] | [ ] | [ ] | [ ] |
+| 59 | 第 6 组：配置文件 | [0059](0059-config-file.md) | [ ] | [ ] | [ ] | [ ] |
 
 ### 薄弱点清单
 

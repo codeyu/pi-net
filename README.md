@@ -199,7 +199,9 @@ pinet -p "总结这个项目" --allowed-tools read,grep,find
 |------|--------|------|
 | `-p`, `--print <prompt>` | — | 单次执行的 prompt；也可以写成位置参数 |
 | `--model <id>` | `openrouter/free` | 模型 ID；`ollama/<模型>` 使用本地 Ollama，`nvidia/<作者>/<模型>` 使用 NVIDIA |
+| `--provider <名字>` | 由模型 ID 决定 | `openrouter`、`nvidia` 或 `ollama`；例如 `--provider nvidia --model z-ai/glm-5.3-flash` |
 | `--base-url <url>` | 见下表 | OpenAI 兼容接口的地址 |
+| `--api-key <key>` | 环境变量 | 只用于这一次运行。shell 会把它写进历史记录，平时请用环境变量 |
 | `--output-format <fmt>` | `text` | `text` 或 `stream-json`（仅单次执行） |
 | `--no-tui` | 关 | 使用行式 REPL，而不是全屏界面 |
 | `--no-tools` | 关 | 不提供任何工具，只聊天 |
@@ -216,7 +218,34 @@ pinet -p "总结这个项目" --allowed-tools read,grep,find
 
 长参数用两个横线，值可以写成 `--model x` 或 `--model=x`；`-p` 是 `--print` 的短写。参数写在 prompt 前后都可以。prompt 里有 `--` 开头的词时，请加引号，或者在前面写一个单独的 `--`。
 
-退出码：`0` 成功，`1` 运行失败（如缺少 API key、模型返回错误），`2` 参数错误。
+退出码：`0` 成功，`1` 运行失败（如缺少 API key、模型返回错误），`2` 参数或配置文件错误。
+
+## 配置文件
+
+常用的设置可以写进 `~/.pinet/config.toml`（设置了 `PINET_HOME` 时是 `$PINET_HOME/config.toml`）。所有设置都可以省略：
+
+```toml
+model = "openrouter/free"
+# provider = "nvidia"          # 与 --provider 相同
+# context_window = 32000
+# no_tui = true
+# no_skills = true
+# no_tools = true
+# allowed_tools = ["read", "grep", "find"]
+# disallowed_tools = ["bash"]
+
+# 每个服务商可以有自己的地址和环境变量
+# [providers.openrouter]
+# base_url = "https://gateway.example/v1"
+# api_key_env = "WORK_OPENROUTER_KEY"   # 变量的名字，不是 key 本身
+```
+
+- 优先级：命令行参数 > 环境变量 `PINET_MODEL`、`PINET_PROVIDER` > 配置文件 > 默认值。
+- 在命令行上换了模型时，文件里的 `provider` 不再起作用。
+- 文字要加引号。写错的设置会报错，pinet 不会启动。
+- key 不能写在这个文件里。
+- 设置了 `api_key_env` 时只读这个变量，不会改用平时的变量。
+- 不读取项目目录里的配置文件：别人的仓库不应该决定你的 key 发到哪里。
 
 ## 模型与服务商
 
@@ -241,9 +270,9 @@ $env:OPENROUTER_API_KEY = "<你的 Gemini key>"
 pinet --base-url https://generativelanguage.googleapis.com/v1beta/openai --model gemini-3.5-flash-lite
 ```
 
-> 除了 `ollama/` 和 `nvidia/<作者>/` 开头的模型，其他地址都按 OpenRouter 处理，所以 key 统一从 `OPENROUTER_API_KEY` 读取。
+> 除了 `ollama/` 和 `nvidia/<作者>/` 开头的模型，其他地址都按 OpenRouter 处理，所以 key 从 `OPENROUTER_API_KEY` 读取。想用别的变量，在配置文件的 `[providers.openrouter]` 里写 `api_key_env`。
 
-API key 只从环境变量读取，pinet 自己不会把它写入会话文件或日志：
+API key 只从环境变量或 `--api-key` 读取，pinet 自己不会把它写入会话文件或日志：
 
 - `bash` 执行的命令拿不到 pinet 正在使用的 key；其他环境变量照常可用。
 - 工具结果里出现已知 provider 的 key 或常见格式的密钥时，会替换成 `[REDACTED:名称]`，再发给模型和写入会话文件。

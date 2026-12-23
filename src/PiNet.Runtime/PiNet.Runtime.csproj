@@ -27,6 +27,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <PackageReference Include="Tomlyn" Version="2.11.6" />
     <PackageReference Include="YamlDotNet" Version="18.1.2" />
   </ItemGroup>
 

@@ -8,9 +8,10 @@
 //	pinet --continue                               # resume the most recent interactive session
 //	pinet --resume <id>                            # resume a session shown by --list-sessions
 //
-// The provider is resolved from --model against the built-in OpenAI-compatible
-// gateways (OpenRouter by default, Ollama for local models), with the API key
-// taken from the environment. The process exit code reflects success (0),
+// The provider is resolved from the model id or --provider against the built-in
+// OpenAI-compatible gateways (OpenRouter by default, Ollama for local models),
+// with the API key taken from the environment. ~/.pinet/config.toml holds the
+// user's own defaults. The process exit code reflects success (0),
 // failure (1) or a usage error (2), so the command composes cleanly in pipelines.
 
 using System.Text;

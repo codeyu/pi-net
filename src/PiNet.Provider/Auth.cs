@@ -193,9 +193,9 @@ public sealed class TokenSource(
 }
 
 /// <summary>
-/// CredentialStore resolves API keys per provider from three layers, in order:
-/// OAuth token source (if registered), environment variable, config file. It is
-/// safe for concurrent use.
+/// CredentialStore resolves API keys per provider, in order: a key given for
+/// this run (--api-key), OAuth token source (if registered), environment
+/// variable, config file. It is safe for concurrent use.
 /// </summary>
 /// <param name="config">The config-file keys; null is treated as empty.</param>
 /// <param name="getEnvironmentVariable">
@@ -225,6 +225,45 @@ public sealed class CredentialStore(
     private readonly ApiKeyConfig config = config ?? new ApiKeyConfig();
     private readonly Func<string, string?> getEnv = getEnvironmentVariable ?? Environment.GetEnvironmentVariable;
     private readonly Dictionary<string, TokenSource> sources = [];  // provider → OAuth token source
+    private readonly Dictionary<string, string> given = [];         // provider → key for this run
+    private readonly Dictionary<string, string> variables = [];     // provider → variable to read instead of the usual ones
+
+    /// <summary>UseKey sets the key of a provider for this run, before all other sources.</summary>
+    public void UseKey(string provider, string key)
+    {
+        lock (gate)
+        {
+            given[provider] = key;
+        }
+    }
+
+    /// <summary>
+    /// UseVariable makes variable the only one that is read for a provider. The
+    /// usual ones are not a fallback: they may hold the key of another account.
+    /// </summary>
+    public void UseVariable(string provider, string variable)
+    {
+        lock (gate)
+        {
+            variables[provider] = variable;
+        }
+    }
+
+    /// <summary>ChosenVariable is the variable set with <see cref="UseVariable"/>, or null.</summary>
+    public string? ChosenVariable(string provider)
+    {
+        lock (gate)
+        {
+            return variables.GetValueOrDefault(provider);
+        }
+    }
+
+    /// <summary>
+    /// VariablesFor lists every environment variable that can hold the API key of
+    /// a provider, so callers can keep them from child processes.
+    /// </summary>
+    public IReadOnlyList<string> VariablesFor(string provider) =>
+        ChosenVariable(provider) is { } chosen ? [chosen, .. EnvironmentVariablesFor(provider)] : EnvironmentVariablesFor(provider);
 
     /// <summary>
     /// EnvApiKey returns the API key for a provider from the environment,
@@ -251,21 +290,27 @@ public sealed class CredentialStore(
     private static string GenericEnvVar(string provider) => provider.ToUpperInvariant() + "_API_KEY";
 
     /// <summary>
-    /// EnvironmentVariablesFor lists every environment variable that can hold the
-    /// API key of a provider, so callers can keep them from child processes.
+    /// EnvironmentVariablesFor lists the environment variables that hold the API
+    /// key of a provider unless the user chose another one, the usual one first.
     /// </summary>
     public static IReadOnlyList<string> EnvironmentVariablesFor(string provider) =>
         [.. ProviderEnvVars.GetValueOrDefault(provider, []).Append(GenericEnvVar(provider)).Distinct()];
 
     /// <summary>
-    /// EnvironmentSecrets returns the API keys of all known providers that are set
-    /// in the environment, by variable name. The values are secrets: they are
-    /// meant for a redactor, never for output.
+    /// KnownSecrets returns the API keys of all known providers that are set in
+    /// the environment, by variable name, and those given for this run. The
+    /// values are secrets: they are meant for a redactor, never for output.
     /// </summary>
-    public IReadOnlyList<KeyValuePair<string, string>> EnvironmentSecrets() =>
-        [.. ProviderEnvVars.Values.SelectMany(names => names)
-            .Select(name => KeyValuePair.Create(name, getEnv(name) ?? ""))
-            .Where(secret => secret.Value.Length > 0)];
+    public IReadOnlyList<KeyValuePair<string, string>> KnownSecrets()
+    {
+        lock (gate)
+        {
+            return [.. ProviderEnvVars.Values.SelectMany(names => names).Concat(variables.Values).Distinct()
+                .Select(name => KeyValuePair.Create(name, getEnv(name) ?? ""))
+                .Concat(given.Select(key => KeyValuePair.Create(key.Key + "-api-key", key.Value)))
+                .Where(secret => secret.Value.Length > 0)];
+        }
+    }
 
     /// <summary>
     /// RegisterOAuth registers an OAuth TokenSource for a provider. Once
@@ -281,8 +326,9 @@ public sealed class CredentialStore(
     }
 
     /// <summary>
-    /// GetApiKeyAsync resolves the API key for a provider. Resolution order: OAuth
-    /// token (refreshed on expiry) → environment variable → config file. Returns
+    /// GetApiKeyAsync resolves the API key for a provider. Resolution order: key
+    /// given for this run → OAuth token (refreshed on expiry) → environment
+    /// variable → config file. Returns
     /// "" when no credential is available. Matches LoopConfig.GetApiKey so it can
     /// be assigned directly.
     /// <para>
@@ -296,8 +342,14 @@ public sealed class CredentialStore(
     {
         TokenSource? source;
         string configKey;
+        string? chosen;
         lock (gate)
         {
+            if (given.TryGetValue(provider, out var key))
+            {
+                return key;
+            }
+            chosen = variables.GetValueOrDefault(provider);
             sources.TryGetValue(provider, out source);
             configKey = config.Keys.GetValueOrDefault(provider, "");
         }
@@ -315,6 +367,10 @@ public sealed class CredentialStore(
             {
                 // Refresh failed → fall through to the static layers.
             }
+        }
+        if (chosen is not null)
+        {
+            return getEnv(chosen) ?? "";
         }
         if (EnvApiKey(provider, getEnv) is { Length: > 0 } envKey)
         {
