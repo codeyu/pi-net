@@ -21,6 +21,7 @@ internal sealed record CliOptions
     public string? Model { get; init; }
     public string? Provider { get; init; }
     public string BaseUrl { get; init; } = "";
+    public string? Protocol { get; init; }
     public string? ApiKey { get; init; }
     public string OutputFormat { get; init; } = "text";
     public bool? NoTools { get; init; }
@@ -79,7 +80,7 @@ internal static class CliApp
               --api-key string         API key for this run; an environment variable is safer, because
                                        the shell keeps the command line in its history
           -a, --approve                run tools without asking, for this session (a prompt with -p never asks)
-              --base-url string        OpenAI-compatible endpoint to use instead of the provider's own
+              --base-url string        address to use instead of the provider's own
               --context-window int     how many tokens the model can take; older messages are summarized
                                        before that, 0 = never (default 128000)
               --continue               resume the most recent interactive session
@@ -92,8 +93,10 @@ internal static class CliApp
               --no-tui                 use the line-based REPL instead of the full-screen TUI
               --output-format string   output format: text | stream-json (default "text")
           -p, --print string           prompt to run in headless print mode
-              --provider string        who runs the model: openrouter | nvidia | ollama (default: decided by the
-                                       model id)
+              --protocol string        how to talk to it: openai | openai-responses | anthropic (default: what
+                                       the provider is known to speak)
+              --provider string        who runs the model: openrouter, anthropic, openai, google, ollama, ...; /models
+                                       lists all (default: decided by the model id). --model PROVIDER:ID is the same
               --resume string          resume the interactive session with this id
               --version                show the version and exit
         """;
@@ -148,25 +151,24 @@ internal static class CliApp
         }
         IReadOnlyList<IAgentTool> tools;
         Config settings;
+        ModelChoice choice;
         IProvider provider;
-        string model, providerName, wireId;
+        string providerName, wireId;
         try
         {
             settings = Configuration.Resolve(
                 Configuration.DefaultLayer(), Configuration.LoadFile(Path.Combine(home, "config.toml")),
                 Configuration.EnvLayer(getEnv), options.ToLayer());
-            model = QualifyModel(settings, options.BaseUrl);
-            (provider, providerName, wireId) = ResolveProvider(model, options.BaseUrl, settings.Providers);
-            UseKeys(credentials, settings.Providers, options.ApiKey, providerName);
+            choice = ModelChoice.For(settings, options.BaseUrl,
+                options.Protocol is { } protocol ? Configuration.Protocol("--protocol", protocol) : null);
+            (provider, providerName, wireId) = ModelChoice.Build(choice.Model, choice.Settings);
+            UseKeys(credentials, choice.Settings, options.ApiKey, providerName);
             if (options.NoTools == true && (options.AllowedTools ?? options.DisallowedTools) is not null)
             {
                 throw new ArgumentException("--no-tools leaves nothing for --allowed-tools and --disallowed-tools to choose from");
             }
-            // /model can change the provider later, so an interactive session keeps the
-            // keys of all of them from commands, not only the one in use now.
             tools = ToolPolicy.Apply(
-                BuiltinTools(cwd, settings.NoTools,
-                    [.. (options.Prompt.Length == 0 ? ProviderNames : [providerName]).SelectMany(credentials.VariablesFor)]),
+                BuiltinTools(cwd, settings.NoTools, credentials.VariablesInUse),
                 settings.NoTools ? null : settings.AllowedTools, settings.NoTools ? null : settings.DisallowedTools);
         }
         catch (Exception e) when (e is ArgumentException or ConfigException)
@@ -198,7 +200,7 @@ internal static class CliApp
                 await stderr.WriteLineAsync("pinet: " + e.Message);
                 return ExitFailure;
             }
-            var active = new ActiveModel(model, options.BaseUrl, settings.Providers);
+            var active = new ActiveModel(choice.Model, choice.Settings);
             var approvals = new Approvals(new TrustStore(Path.Combine(home, "trust.json")), cwd, options.Approve);
             InteractiveSession session;
             try
@@ -212,7 +214,7 @@ internal static class CliApp
                 }
                 session = resumeId.Length > 0
                     ? InteractiveSession.Resume(store, resumeId, interactivePrompt, tools)
-                    : InteractiveSession.Create(store, model, active.ProviderName, interactivePrompt, tools);
+                    : InteractiveSession.Create(store, active.Model, active.ProviderName, interactivePrompt, tools);
             }
             catch (SessionException e)
             {
@@ -434,7 +436,7 @@ internal static class CliApp
                 };
                 continue;
             }
-            if (name is not ("print" or "model" or "provider" or "api-key" or "base-url" or "output-format" or "resume" or "allowed-tools" or "disallowed-tools" or "context-window"))
+            if (name is not ("print" or "model" or "provider" or "api-key" or "base-url" or "protocol" or "output-format" or "resume" or "allowed-tools" or "disallowed-tools" or "context-window"))
             {
                 error = "unknown flag: " + label;
                 return false;
@@ -466,6 +468,7 @@ internal static class CliApp
                 "print" => options with { Prompt = value },
                 "model" => options with { Model = value },
                 "provider" => options with { Provider = value },
+                "protocol" => options with { Protocol = value },
                 "api-key" => options with { ApiKey = value },
                 "base-url" => options with { BaseUrl = value.TrimEnd('/') },
                 "resume" => options with { Resume = value },
@@ -490,117 +493,23 @@ internal static class CliApp
         _ => null,
     };
 
-    /// <summary>ProviderNames are the providers ResolveProvider can choose.</summary>
-    internal static readonly string[] ProviderNames = ["openrouter", "nvidia", "ollama"];
-
-    /// <summary>
-    /// ResolveProvider maps a model id to the provider that serves it, and to the
-    /// id that provider knows the model by (WireId):
-    /// <list type="number">
-    /// <item>"ollama/NAME" is NAME on the local Ollama gateway;</item>
-    /// <item>"nvidia/ORG/NAME" is ORG/NAME on NVIDIA. With one slash, as in
-    /// "nvidia/nemotron-3-super-120b-a12b", nvidia is the maker of a model on
-    /// OpenRouter (pigo sends these to NVIDIA too);</item>
-    /// <item>any id, when the base URL has Ollama's port, is a model there;</item>
-    /// <item>everything else is on OpenRouter.</item>
-    /// </list>
-    /// baseUrl is --base-url. Without it the provider's own base_url from
-    /// config.toml is used, which has no part in the choice of the provider.
-    /// </summary>
-    internal static (IProvider Provider, string Name, string WireId) ResolveProvider(
-        string model, string baseUrl, IReadOnlyDictionary<string, ProviderSettings>? settings = null)
-    {
-        const string ollama = "ollama/", nvidia = "nvidia/";
-        if (model.StartsWith(ollama, StringComparison.Ordinal))
-        {
-            return Ollama(model[ollama.Length..]);
-        }
-        if (model.StartsWith(nvidia, StringComparison.Ordinal) && model.IndexOf('/', nvidia.Length) > 0)
-        {
-            var id = model[nvidia.Length..];
-            return (Providers.Nvidia(AddressOf("nvidia", baseUrl, settings), [new Model { Provider = "nvidia", Id = id }]), "nvidia", id);
-        }
-        if (baseUrl.Contains("11434", StringComparison.Ordinal))
-        {
-            return Ollama(model);
-        }
-        return (Providers.OpenRouter(AddressOf("openrouter", baseUrl, settings), [new Model { Provider = "openrouter", Id = model }]), "openrouter", model);
-
-        (IProvider, string, string) Ollama(string id) =>
-            (Providers.Ollama(AddressOf("ollama", baseUrl, settings), [new Model { Provider = "ollama", Id = id }]), "ollama", id);
-    }
-
-    /// <summary>AddressOf is the server to use for a provider; empty means its default.</summary>
-    internal static string AddressOf(string provider, string baseUrl, IReadOnlyDictionary<string, ProviderSettings>? settings) =>
-        baseUrl.Length > 0 ? baseUrl : settings?.GetValueOrDefault(provider)?.BaseUrl ?? "";
-
-    /// <summary>
-    /// QualifyModel is the model id with the chosen provider written into it, in
-    /// the notation of <see cref="ResolveProvider"/>: --provider nvidia --model
-    /// z-ai/glm-5.3-flash is nvidia/z-ai/glm-5.3-flash. So the rest of pinet, the
-    /// session file and /model have one way to say which model it is.
-    /// </summary>
-    /// <exception cref="ConfigException">The provider is unknown or cannot run the model.</exception>
-    internal static string QualifyModel(Config config, string baseUrl)
-    {
-        foreach (var name in config.Providers.Keys)
-        {
-            RequireKnown(name);
-        }
-        var (model, provider) = (config.Model, config.Provider);
-        if (provider.Length == 0)
-        {
-            return model;
-        }
-        RequireKnown(provider);
-        if (model == Configuration.DefaultModel && provider != "openrouter")
-        {
-            throw new ConfigException($"provider {provider} needs a model: add --model, or model = \"...\" to config.toml");
-        }
-        if (ResolveProvider(model, baseUrl).Name == provider)
-        {
-            return model;
-        }
-        var qualified = provider + "/" + model;
-        return provider != "openrouter" && ResolveProvider(qualified, baseUrl).Name == provider
-            ? qualified
-            : throw new ConfigException($"\"{model}\" is not a model id of provider {provider}"
-                + (provider == "nvidia" ? ": they look like maker/name" : baseUrl.Length > 0 ? $" at {baseUrl}" : ""));
-
-        static void RequireKnown(string name)
-        {
-            if (!ProviderNames.Contains(name))
-            {
-                throw new ConfigException($"unknown provider \"{name}\" (there are: {string.Join(", ", ProviderNames)})");
-            }
-        }
-    }
-
     // UseKeys tells the store about --api-key, which is for the provider pinet
-    // starts with, and about the variables named in config.toml.
+    // starts with, and about the providers and variables named in config.toml.
     private static void UseKeys(
         CredentialStore credentials, IReadOnlyDictionary<string, ProviderSettings> settings, string? apiKey, string providerName)
     {
         foreach (var (name, provider) in settings)
         {
+            credentials.Use(name);
             if (provider.ApiKeyEnv is { } variable)
             {
-                RequireKeys(name, "api_key_env");
                 credentials.UseVariable(name, variable);
             }
         }
+        credentials.Use(providerName);
         if (apiKey is not null)
         {
-            RequireKeys(providerName, "--api-key");
             credentials.UseKey(providerName, apiKey.Trim());
-        }
-
-        static void RequireKeys(string name, string setting)
-        {
-            if (name == "ollama")
-            {
-                throw new ConfigException($"{setting} has no effect with ollama: pinet sends it no key");
-            }
         }
     }
 
@@ -654,9 +563,9 @@ internal static class CliApp
     /// <summary>
     /// BuiltinTools returns the default file/shell tool set rooted at cwd, or
     /// none when tools are disabled. Commands do not inherit hiddenVariables, which
-    /// hold API keys.
+    /// hold API keys; the list is read before every command.
     /// </summary>
-    internal static IReadOnlyList<IAgentTool> BuiltinTools(string cwd, bool disabled, params string[] hiddenVariables) =>
+    internal static IReadOnlyList<IAgentTool> BuiltinTools(string cwd, bool disabled, IReadOnlyCollection<string>? hiddenVariables = null) =>
         disabled
             ? []
             :
@@ -666,6 +575,6 @@ internal static class CliApp
                 new EditTool { Root = cwd },
                 new GrepTool { Root = cwd },
                 new FindTool { Root = cwd },
-                new BashTool { Dir = cwd, HiddenEnvironment = [.. hiddenVariables] },
+                new BashTool { Dir = cwd, HiddenEnvironment = hiddenVariables ?? [] },
             ];
 }

@@ -179,7 +179,7 @@ public class RunReaderTests
     public void AnInputLineMeansTheSameEverywhere()
     {
         var slash = new SlashRegistry();
-        SessionCommands.Add(slash, new ActiveModel("m", ""), new Approvals(new TrustStore("none"), "."));
+        SessionCommands.Add(slash, new ActiveModel("m"), new Approvals(new TrustStore("none"), "."));
         slash.AddUser(new SlashCommand("review", "", SlashCommandSource.User, args => "review " + args));
         slash.AddUser(new SlashCommand("exit", "", SlashCommandSource.User, _ => "mine"));
 

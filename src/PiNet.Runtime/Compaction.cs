@@ -190,7 +190,7 @@ internal static class Compaction
         return EstimateText(context.SystemPrompt) + messages.Skip(Math.Max(marker, 0)).Sum(Estimate);
     }
 
-    /// <summary>Estimate is about how many tokens a message takes. Thinking is not sent back, so it takes none.</summary>
+    /// <summary>Estimate is about how many tokens a message takes. Thinking counts for none: once a reply has thinking worth counting, the provider has measured it.</summary>
     internal static int Estimate(Message message) => message switch
     {
         UserMessage m => Estimate(m.Content),

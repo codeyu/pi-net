@@ -47,7 +47,8 @@ public sealed record Config
 /// <summary>ProviderSettings is one [providers.NAME] table.</summary>
 /// <param name="BaseUrl">The server to use instead of the provider's own.</param>
 /// <param name="ApiKeyEnv">The name of the environment variable that holds the key, never the key.</param>
-public sealed record ProviderSettings(string? BaseUrl = null, string? ApiKeyEnv = null);
+/// <param name="Protocol">One of <see cref="Protocols"/>, to use instead of the provider's usual one.</param>
+public sealed record ProviderSettings(string? BaseUrl = null, string? ApiKeyEnv = null, string? Protocol = null);
 
 /// <summary>ConfigLayer is one partial layer. Null means "not set here".</summary>
 public sealed record ConfigLayer
@@ -248,6 +249,7 @@ public static partial class Configuration
                 {
                     "base_url" => settings with { BaseUrl = Url(field, setting) },
                     "api_key_env" => settings with { ApiKeyEnv = Variable(field, setting) },
+                    "protocol" => settings with { Protocol = Protocol(field, Text(field, setting)) },
                     "api_key" => throw new ConfigException($"{field} is not supported: put the key in an environment variable, and its name in api_key_env"),
                     _ => throw new ConfigException($"unknown setting \"{field}\""),
                 };
@@ -256,6 +258,13 @@ public static partial class Configuration
         }
         return providers;
     }
+
+    /// <summary>Protocol checks the name of a protocol; name says where it was given.</summary>
+    /// <exception cref="ConfigException">There is no such protocol.</exception>
+    public static string Protocol(string name, string value) =>
+        Protocols.All.Contains(value)
+            ? value
+            : throw new ConfigException($"{name} must be one of: {string.Join(", ", Protocols.All)}");
 
     // The errors below never show the value: it may be a key in the wrong place.
 

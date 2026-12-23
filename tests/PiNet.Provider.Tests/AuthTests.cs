@@ -240,6 +240,7 @@ public class AuthTests
         // The generic fallback is read as well, for known and unknown providers.
         Assert.Equal(["GOOGLE_API_KEY", "GEMINI_API_KEY"], CredentialStore.EnvironmentVariablesFor("google"));
         Assert.Equal(["OLLAMA_API_KEY"], CredentialStore.EnvironmentVariablesFor("ollama"));
+        Assert.Equal(["MY_GW_API_KEY"], CredentialStore.EnvironmentVariablesFor("my-gw")); // no shell can set MY-GW_API_KEY
     }
 
     [Fact]

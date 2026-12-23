@@ -40,6 +40,10 @@ public static class Presets
         new("openrouter", "qwen/qwen4-max", "Qwen4 Max"),
         new("openrouter", "mistralai/mistral-large-4-0", "Mistral Large 4"),
 
+        new("anthropic", "claude-opus-5-6", "Claude Opus 5.6"),
+        new("anthropic", "claude-sonnet-5-6", "Claude Sonnet 5.6"),
+        new("anthropic", "claude-haiku-5-5", "Claude Haiku 5.5"),
+
         new("nvidia", "nvidia/nvidia/nemotron-3-ultra-550b-a55b", "Nemotron 3 Ultra"),
         new("nvidia", "nvidia/nvidia/nemotron-3.5-lightning-30b-a3b", "Nemotron 3.5 Lightning"),
         new("nvidia", "nvidia/moonshotai/kimi-k3.1-pro", "Kimi K3.1 Pro"),

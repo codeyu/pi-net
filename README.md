@@ -198,9 +198,10 @@ pinet -p "总结这个项目" --allowed-tools read,grep,find
 | 参数 | 默认值 | 说明 |
 |------|--------|------|
 | `-p`, `--print <prompt>` | — | 单次执行的 prompt；也可以写成位置参数 |
-| `--model <id>` | `openrouter/free` | 模型 ID；`ollama/<模型>` 使用本地 Ollama，`nvidia/<作者>/<模型>` 使用 NVIDIA |
-| `--provider <名字>` | 由模型 ID 决定 | `openrouter`、`nvidia` 或 `ollama`；例如 `--provider nvidia --model z-ai/glm-5.3-flash` |
-| `--base-url <url>` | 见下表 | OpenAI 兼容接口的地址 |
+| `--model <id>` | `openrouter/free` | 模型 ID；`<服务商>:<模型>` 指定服务商，见[模型与服务商](#模型与服务商) |
+| `--provider <名字>` | 由模型 ID 决定 | 与写在模型 ID 前面相同，例如 `--provider groq --model openai/gpt-oss-120b` |
+| `--base-url <url>` | 服务商自己的 | 换一个地址 |
+| `--protocol <名字>` | 服务商默认的 | `openai`（Chat Completions）、`openai-responses` 或 `anthropic` |
 | `--api-key <key>` | 环境变量 | 只用于这一次运行。shell 会把它写进历史记录，平时请用环境变量 |
 | `--output-format <fmt>` | `text` | `text` 或 `stream-json`（仅单次执行） |
 | `--no-tui` | 关 | 使用行式 REPL，而不是全屏界面 |
@@ -238,6 +239,11 @@ model = "openrouter/free"
 # [providers.openrouter]
 # base_url = "https://gateway.example/v1"
 # api_key_env = "WORK_OPENROUTER_KEY"   # 变量的名字，不是 key 本身
+# protocol = "anthropic"                # 与 --protocol 相同
+
+# 也可以加上 pinet 不认识的服务商，之后写 mygw:<模型>
+# [providers.mygw]
+# base_url = "http://localhost:8080/v1"
 ```
 
 - 优先级：命令行参数 > 环境变量 `PINET_MODEL`、`PINET_PROVIDER` > 配置文件 > 默认值。
@@ -249,12 +255,50 @@ model = "openrouter/free"
 
 ## 模型与服务商
 
-| 用法 | 服务商 | 默认地址 | API key 环境变量 |
-|------|--------|----------|------------------|
-| `--model openrouter/free`（默认） | OpenRouter | `https://openrouter.ai/api/v1` | `OPENROUTER_API_KEY` |
-| `--model nvidia/z-ai/glm-5.3-flash` | NVIDIA | `https://integrate.api.nvidia.com/v1` | `NVIDIA_API_KEY` |
-| `--model ollama/llama3.3` | 本地 Ollama | `http://localhost:11434/v1` | 不需要 |
-| `--base-url <其他 OpenAI 兼容地址>` | 该地址的服务 | — | `OPENROUTER_API_KEY` |
+| 写法 | 例子 | 服务商 |
+|------|------|--------|
+| 不写 | `openrouter/free` | OpenRouter |
+| `<服务商>:<模型>` | `anthropic:claude-opus-5-6`、`groq:openai/gpt-oss-120b` | 冒号前面的那一家 |
+| 能看出作者的名字 | `claude-…`、`gpt-…`、`gemini-…`、`deepseek-…`、`grok-…`、`glm-…`、`kimi-…` | 作者自己的服务 |
+| `ollama/<模型>` | `ollama/llama3.3` | 本机的 Ollama，不需要 key |
+| `nvidia/<作者>/<模型>` | `nvidia/z-ai/glm-5.3-flash` | NVIDIA |
+| 其他 | `openai/gpt-4o`、`qwen/qwen4-max` | OpenRouter |
+
+每家的 key 放在它自己的环境变量里：
+
+| 服务商 | API key 环境变量 | 协议（第一个是默认） |
+|--------|------------------|----------------------|
+| `openrouter` | `OPENROUTER_API_KEY` | `openai`、`openai-responses`、`anthropic` |
+| `anthropic` | `ANTHROPIC_API_KEY` 或 `CLAUDE_API_KEY` | `anthropic` |
+| `openai` | `OPENAI_API_KEY` | `openai-responses`、`openai` |
+| `google` | `GOOGLE_API_KEY` 或 `GEMINI_API_KEY` | `openai` |
+| `deepseek` | `DEEPSEEK_API_KEY` | `openai`、`openai-responses`、`anthropic` |
+| `xai` | `XAI_API_KEY` | `openai`、`openai-responses` |
+| `mistral` | `MISTRAL_API_KEY` | `openai` |
+| `groq` | `GROQ_API_KEY` | `openai`、`openai-responses` |
+| `cerebras` | `CEREBRAS_API_KEY` | `openai` |
+| `nvidia` | `NVIDIA_API_KEY` 或 `NVIDIA_NIM_API_KEY` | `openai` |
+| `huggingface` | `HF_TOKEN` | `openai` |
+| `fireworks` | `FIREWORKS_API_KEY` | `openai` |
+| `together` | `TOGETHER_API_KEY` | `openai` |
+| `novita` | `NOVITA_API_KEY` | `openai` |
+| `vercel-ai-gateway` | `AI_GATEWAY_API_KEY` | `openai` |
+| `zai` | `ZAI_API_KEY` | `openai`、`anthropic` |
+| `zai-coding` | `ZAI_API_KEY` | `openai`、`anthropic` |
+| `bigmodel` | `ZHIPUAI_API_KEY` | `openai` |
+| `bigmodel-coding` | `ZHIPUAI_API_KEY` | `openai` |
+| `moonshotai` | `MOONSHOT_API_KEY` | `openai` |
+| `moonshotai-cn` | `MOONSHOT_API_KEY` | `openai` |
+| `kimi-coding` | `KIMI_API_KEY` | `openai`、`anthropic` |
+| `minimax` | `MINIMAX_API_KEY` | `anthropic`、`openai` |
+| `minimax-cn` | `MINIMAX_CN_API_KEY` | `anthropic` |
+| `dashscope` | `DASHSCOPE_API_KEY` | `openai` |
+| `volcengine` | `ARK_API_KEY` 或 `VOLCENGINE_API_KEY` | `openai` |
+| `qianfan` | `QIANFAN_API_KEY` | `openai` |
+| `hunyuan` | `HUNYUAN_API_KEY` | `openai` |
+| `ollama` | 不需要 | `openai`、`openai-responses`、`anthropic` |
+
+地址都已确认存在，但只有 `openrouter` 和 `google` 真正对话过。用其他服务商遇到问题时，请告诉我们。`/models` 会列出全部服务商。
 
 默认的 `openrouter/free` 不收费，但仍需要 OpenRouter 的 key。使用前请了解：
 
@@ -263,18 +307,17 @@ model = "openrouter/free"
 - **有次数限制**：每分钟 20 次；累计充值不到 10 美元额度时，每天 50 次。一个任务会请求多次。以 [OpenRouter 的说明](https://openrouter.ai/docs/api/reference/limits)为准。
 - **部分服务商可能用请求内容训练模型**。处理私有代码前，先检查 [OpenRouter 的隐私设置](https://openrouter.ai/settings/privacy)。
 
-用 `--base-url` 可以接入其他 OpenAI 兼容接口。例如 Google Gemini：
+接入其他服务器时，在配置文件里加一个服务商（见上一节），或者临时写：
 
 ```powershell
-$env:OPENROUTER_API_KEY = "<你的 Gemini key>"
-pinet --base-url https://generativelanguage.googleapis.com/v1beta/openai --model gemini-3.5-flash-lite
+pinet --provider box --base-url http://localhost:8080/v1 --model my-model
 ```
 
-> 除了 `ollama/` 和 `nvidia/<作者>/` 开头的模型，其他地址都按 OpenRouter 处理，所以 key 从 `OPENROUTER_API_KEY` 读取。想用别的变量，在配置文件的 `[providers.openrouter]` 里写 `api_key_env`。
+> 只写 `--base-url` 而不写服务商时，按 OpenRouter 处理，会把 `OPENROUTER_API_KEY` 发到这个地址；地址是 11434 端口时按 Ollama 处理。
 
 API key 只从环境变量或 `--api-key` 读取，pinet 自己不会把它写入会话文件或日志：
 
-- `bash` 执行的命令拿不到 pinet 正在使用的 key；其他环境变量照常可用。
+- `bash` 执行的命令拿不到正在使用的服务商的 key，也拿不到配置文件里写了的那些服务商的 key；其他环境变量照常可用。
 - 工具结果里出现已知 provider 的 key 或常见格式的密钥时，会替换成 `[REDACTED:名称]`，再发给模型和写入会话文件。
 
 这能防止无意的泄漏，但不是安全边界：命令仍以你的权限运行。不要在不信任的内容上使用。

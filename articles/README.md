@@ -81,3 +81,5 @@
 | 58.1 | .NET 专属 | 准备发布 0.1 | [0058-1-prepare-release.md](0058-1-prepare-release.md) |
 | 58.2 | .NET 专属 | 报错要说怎么办 | [0058-2-say-what-to-do.md](0058-2-say-what-to-do.md) |
 | 59 | [路线图](roadmap.md)第 6 组 | 配置文件：分层合并，key 只写名字 | [0059-config-file.md](0059-config-file.md) |
+| 60 | [路线图](roadmap.md)第 6 组 | 服务商注册表：从模型 ID 到服务商 | [0060-provider-registry.md](0060-provider-registry.md) |
+| 61 | [路线图](roadmap.md)第 6 组 | 三种协议：推理内容要送回去 | [0061-three-protocols.md](0061-three-protocols.md) |

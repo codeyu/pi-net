@@ -187,13 +187,20 @@ public sealed class CliTests : IDisposable
     [Fact]
     public async Task CommandsNeverSeeTheKeyOfAModelSwitchedToLater()
     {
-        var (_, _, _, setup) = await RunTui("--model", "ollama/llama3"); // needs no key itself
+        var (_, _, _, setup) = await RunTui("--model", "ollama/llama3");
 
         var bash = Assert.Single(setup!.Tools.OfType<BashTool>());
-        Assert.Contains("OPENROUTER_API_KEY", bash.HiddenEnvironment);
+        Assert.Equal(["OLLAMA_API_KEY"], bash.HiddenEnvironment);
         Assert.False(setup.Slash.Resolve("/model openrouter/free").Status is null);
         Assert.Equal("openrouter", setup.Active.ProviderName);
-        Assert.All(CliApp.ProviderNames, name => Assert.Contains(name, new[] { "x", "ollama/x", "nvidia/x/y" }.Select(m => CliApp.ResolveProvider(m, "").Name)));
+
+        // The run asks for the key before a command can be started.
+        await foreach (var _ in Conversation.NewRunFn(setup)("hi", () => []).Stream.Events(default))
+        {
+        }
+        Assert.Contains("OPENROUTER_API_KEY", bash.HiddenEnvironment);
+        // Not pinet's business: the user's own programs may need it.
+        Assert.DoesNotContain("OPENAI_API_KEY", bash.HiddenEnvironment);
     }
 
     [Fact]
@@ -498,10 +505,20 @@ public sealed class CliTests : IDisposable
     [InlineData("nvidia/z-ai/glm-5.3-flash", "", "nvidia", "z-ai/glm-5.3-flash")]
     [InlineData("nvidia/nvidia/nemotron-3-ultra-550b-a55b", "", "nvidia", "nvidia/nemotron-3-ultra-550b-a55b")]
     [InlineData("nvidia/nemotron-3-super-120b-a12b", "", "openrouter", "nvidia/nemotron-3-super-120b-a12b")] // the maker, not the host
-    [InlineData("nvidia/z-ai/glm-5.3-flash", "http://localhost:11434/v1", "nvidia", "z-ai/glm-5.3-flash")]
+    [InlineData("mistral:7b", "http://localhost:11434/v1", "ollama", "mistral:7b")] // a size, not a provider
+    [InlineData("ollama:mistral:7b", "", "ollama", "mistral:7b")]
+    [InlineData("openai:gpt-6", "", "openai", "gpt-6")]
+    [InlineData("groq:openai/gpt-oss-120b", "", "groq", "openai/gpt-oss-120b")]
+    [InlineData("z-ai/glm:free", "", "openrouter", "z-ai/glm:free")]
+    [InlineData("claude-opus-5-6", "", "anthropic", "claude-opus-5-6")]
+    [InlineData("gemini-flash", "", "google", "gemini-flash")]
+    [InlineData("gpt-6", "http://box/v1", "openrouter", "gpt-6")] // the key of OpenAI must not go to box
+    [InlineData("openai:gpt-6", "http://box/v1", "openai", "gpt-6")]
+    [InlineData("nobody:x", "", "openrouter", "nobody:x")]
     public void ResolveProvider(string model, string baseUrl, string expectedName, string expectedId)
     {
-        var (provider, name, wireId) = CliApp.ResolveProvider(model, baseUrl);
+        var choice = ModelChoice.For(Configuration.Resolve(new ConfigLayer { Model = model }), baseUrl);
+        var (provider, name, wireId) = ModelChoice.Build(choice.Model, choice.Settings);
 
         Assert.Equal(expectedName, name);
         Assert.Equal(expectedName, provider.Name);
@@ -512,8 +529,7 @@ public sealed class CliTests : IDisposable
     [Fact]
     public void EveryPresetResolvesToTheProviderItIsListedUnder()
     {
-        Assert.All(Presets.All, p => Assert.Equal(p.Provider, CliApp.ResolveProvider(p.Id, "").Name));
-        Assert.Equal(CliApp.ProviderNames, Presets.All.Select(p => p.Provider).Distinct());
+        Assert.All(Presets.All, p => Assert.Equal(p.Provider, ModelChoice.Resolve(p.Id, new Dictionary<string, ProviderSettings>()).Provider));
         Assert.Distinct(Presets.All.Select(p => p.Id));
         Assert.Contains(Presets.All, p => p.Id == Configuration.DefaultModel);
     }
@@ -591,13 +607,13 @@ public sealed class CliTests : IDisposable
     [Fact]
     public void BuiltinToolsAreRootedAtTheWorkingDirectory()
     {
-        var tools = CliApp.BuiltinTools("C:/work", disabled: false, "SOME_KEY");
+        var tools = CliApp.BuiltinTools("C:/work", disabled: false, ["SOME_KEY"]);
 
         Assert.Equal(["read", "write", "edit", "grep", "find", "bash"], tools.Select(t => t.Name));
         Assert.Equal("C:/work", tools.OfType<ReadTool>().Single().Root);
         Assert.Equal("C:/work", tools.OfType<BashTool>().Single().Dir);
         Assert.Equal(["SOME_KEY"], tools.OfType<BashTool>().Single().HiddenEnvironment);
-        Assert.Empty(CliApp.BuiltinTools("C:/work", disabled: true, "SOME_KEY"));
+        Assert.Empty(CliApp.BuiltinTools("C:/work", disabled: true, ["SOME_KEY"]));
     }
 
     [Fact]

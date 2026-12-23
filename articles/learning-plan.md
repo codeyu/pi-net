@@ -179,6 +179,9 @@ pigo 有不少提交只改文档（如 112～135 写电子书，314～329 建网
 | `syscall.NewLazyDLL("user32.dll")` | `[DllImport("user32.dll")]` | 第 58 篇 |
 | `flag.Changed("model")`：用户写了这个参数吗 | 可空类型：`null` 表示没有写，用 `??` 合并 | 第 59 篇 |
 | `toml:"base_url"` 标签，`toml.Unmarshal` | Tomlyn 的 `TomlTable`，用 `switch` 逐项检查 | 第 59 篇 |
+| `[]ProviderSpec` 加 `map` 索引 | `record` 的列表；`params (string, string)[]` 让一行放下几个地址 | 第 60 篇 |
+| 传函数 `func() []string`，用时再取 | 自己实现 `IReadOnlyCollection<string>`，每次枚举时读最新内容 | 第 60 篇 |
+| `openai-go` 的类型化事件，`AsAny()` 加类型 `switch` | `switch` 事件名；条目用 `JsonElement` 保留原样 | 第 61 篇 |
 | `glamour`（内部用 `goldmark`） | `Markdig` 解析，`MarkdownView` 显示 | 第 44 篇 |
 | `spinner.Tick` 消息循环 | `IApp.NextDueMs` 加 `Spinner.Frame(…, nowMs, …)` | 第 43 篇 |
 | `bool` 加位置两个字段 | 可空元组 `(int, int)?`，`null` 表示跟随 | 第 42 篇 |
@@ -276,6 +279,8 @@ pigo 有不少提交只改文档（如 112～135 写电子书，314～329 建网
 | 58.1 | .NET 专属：准备发布 0.1 | [0058-1](0058-1-prepare-release.md) | [ ] | [ ] | [ ] | [ ] |
 | 58.2 | .NET 专属：报错要说怎么办 | [0058-2](0058-2-say-what-to-do.md) | [ ] | [ ] | [ ] | [ ] |
 | 59 | 第 6 组：配置文件 | [0059](0059-config-file.md) | [ ] | [ ] | [ ] | [ ] |
+| 60 | 第 6 组：服务商注册表 | [0060](0060-provider-registry.md) | [ ] | [ ] | [ ] | [ ] |
+| 61 | 第 6 组：三种协议 | [0061](0061-three-protocols.md) | [ ] | [ ] | [ ] | [ ] |
 
 ### 薄弱点清单
 

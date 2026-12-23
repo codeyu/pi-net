@@ -93,6 +93,16 @@ public sealed record AssistantMessage([property: JsonPropertyName("content")] IR
     [JsonPropertyName("responseId"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? ResponseId { get; init; }
 
+    /// <summary>
+    /// WithoutSignatures is this message with its thinking no longer fit to be sent
+    /// back: the text stays for people to read, but a provider only takes thinking
+    /// that it signed.
+    /// </summary>
+    public AssistantMessage WithoutSignatures() =>
+        Content.Any(c => c is ThinkingContent { ThinkingSignature: not null })
+            ? this with { Content = [.. Content.Select(c => c is ThinkingContent t ? t with { ThinkingSignature = null } : c)] }
+            : this;
+
     /// <summary>ToolCalls returns the tool call blocks in this assistant message, in order.</summary>
     public IReadOnlyList<ToolCallContent> ToolCalls() => Content.OfType<ToolCallContent>().ToList();
 }

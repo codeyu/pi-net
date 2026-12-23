@@ -36,6 +36,7 @@ public sealed class OpenAIDecoder : IDecoder
     };
 
     private readonly StringBuilder _text = new();
+    private readonly StringBuilder _reasoning = new();
 
     // Tool calls keyed by their delta index (see InferIndex for a missing one),
     // enumerated in index order.
@@ -47,6 +48,11 @@ public sealed class OpenAIDecoder : IDecoder
     private int _outputTokens;
     private string? _finishReason; // raw finish_reason (null until it arrives)
     private bool _done;
+
+    /// <summary>Who was asked, recorded in the message: reasoning goes back only to the one it came from.</summary>
+    public string Provider { get; init; } = "openai";
+
+    public string? Model { get; init; }
 
     /// <summary>Decode turns one OpenAI SSE data payload into zero or more events.</summary>
     public IReadOnlyList<AssistantMessageEvent> Decode(string payload)
@@ -84,6 +90,12 @@ public sealed class OpenAIDecoder : IDecoder
         var events = new List<AssistantMessageEvent>();
         foreach (var choice in chunk.Choices ?? [])
         {
+            // Not part of OpenAI's format: DeepSeek, Kimi, GLM and others send it.
+            if (choice.Delta?.ReasoningContent is { Length: > 0 } reasoning)
+            {
+                _reasoning.Append(reasoning);
+                events.Add(new StreamThinkingEvent(Partial()));
+            }
             if (choice.Delta?.Content is { Length: > 0 } content)
             {
                 _text.Append(content);
@@ -173,11 +185,15 @@ public sealed class OpenAIDecoder : IDecoder
         return startsNewCall ? lastIndex + 1 : lastIndex;
     }
 
-    // Partial materializes the accumulated state: the text block first (if
+    // Partial materializes the accumulated state: the reasoning and the text (if
     // any), then the tool calls in index order.
     private AssistantMessage Partial()
     {
-        var content = new List<Content>(_toolCalls.Count + 1);
+        var content = new List<Content>(_toolCalls.Count + 2);
+        if (_reasoning.Length > 0)
+        {
+            content.Add(new ThinkingContent(_reasoning.ToString()));
+        }
         if (_text.Length > 0)
         {
             content.Add(new TextContent(_text.ToString()));
@@ -188,8 +204,9 @@ public sealed class OpenAIDecoder : IDecoder
         }
         return new AssistantMessage(content)
         {
-            Api = "openai",
-            Provider = "openai",
+            Api = Protocols.OpenAI,
+            Provider = Provider,
+            Model = Model,
             StopReason = _finishReason is null ? null : MapFinishReason(_finishReason, _toolCalls.Count > 0),
             ResponseId = _responseId,
             ResponseModel = _responseModel,
@@ -224,7 +241,7 @@ public sealed class OpenAIDecoder : IDecoder
 
     private sealed record WireChoice(WireDelta? Delta, string? FinishReason);
 
-    private sealed record WireDelta(string? Content, List<WireToolDelta>? ToolCalls);
+    private sealed record WireDelta(string? Content, string? ReasoningContent, List<WireToolDelta>? ToolCalls);
 
     private sealed record WireToolDelta(int? Index, string? Id, string? Type, WireFunction? Function, WireExtraContent? ExtraContent);
 

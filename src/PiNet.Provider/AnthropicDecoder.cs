@@ -41,10 +41,16 @@ public sealed class AnthropicDecoder : IDecoder
 
     private string? _responseId;
     private string? _responseModel;
-    private int _inputTokens;
+    private int _inputTokens;  // not from the cache
+    private int _cachedTokens; // read from the cache, or written to it
     private int _outputTokens;
     private string? _stopReason; // mapped stop reason (null until message_delta)
     private bool _done;          // message_stop / done already emitted
+
+    /// <summary>Who was asked, recorded in the message: thinking goes back only to the one it came from.</summary>
+    public string Provider { get; init; } = "anthropic";
+
+    public string? Model { get; init; }
 
     /// <summary>Decode turns one Anthropic SSE data payload into zero or more events.</summary>
     public IReadOnlyList<AssistantMessageEvent> Decode(string payload)
@@ -103,7 +109,7 @@ public sealed class AnthropicDecoder : IDecoder
             _responseModel = message.Model;
             if (message.Usage is { } usage)
             {
-                _inputTokens = usage.InputTokens;
+                CountInput(usage);
                 _outputTokens = usage.OutputTokens;
             }
         }
@@ -124,9 +130,11 @@ public sealed class AnthropicDecoder : IDecoder
                 break;
             case "thinking":
                 block.Thinking.Append(cb.Thinking);
+                block.ThinkingSignature = cb.Signature ?? "";
                 break;
             case "redacted_thinking":
                 block.Redacted = true;
+                block.ThinkingSignature = cb.Data ?? "";
                 break;
             case "tool_use":
                 block.ToolId = cb.Id ?? "";
@@ -179,6 +187,12 @@ public sealed class AnthropicDecoder : IDecoder
     {
         if (ev.Delta?.StopReason is { Length: > 0 } reason)
         {
+            if (reason == "refusal")
+            {
+                // Often without any text. As an ordinary end it would look as if
+                // nothing had happened.
+                throw new ProviderStreamException(Provider, reason, $"{Provider}: the model declined to answer (stop reason: refusal)");
+            }
             _stopReason = MapStopReason(reason);
         }
         if (ev.Usage is { } usage)
@@ -188,13 +202,24 @@ public sealed class AnthropicDecoder : IDecoder
             {
                 _outputTokens = usage.OutputTokens;
             }
-            if (usage.InputTokens != 0)
-            {
-                _inputTokens = usage.InputTokens;
-            }
+            CountInput(usage);
         }
         // No event kind for usage/stop-reason accumulation; the values surface in
         // the terminal done message.
+    }
+
+    // input_tokens leaves out what the cache was used for. The size of the
+    // conversation, which decides when to summarize it, is the sum.
+    private void CountInput(WireUsage usage)
+    {
+        if (usage.InputTokens != 0)
+        {
+            _inputTokens = usage.InputTokens;
+        }
+        if (usage.CacheReadInputTokens is not null || usage.CacheCreationInputTokens is not null)
+        {
+            _cachedTokens = (usage.CacheReadInputTokens ?? 0) + (usage.CacheCreationInputTokens ?? 0);
+        }
     }
 
     // FinishDone builds the terminal assistant message and marks the decoder done.
@@ -236,21 +261,23 @@ public sealed class AnthropicDecoder : IDecoder
                 _ => new TextContent(block.Text.ToString()),
             });
         }
+        var input = _inputTokens + _cachedTokens;
         return new AssistantMessage(content)
         {
-            Api = "anthropic",
-            Provider = "anthropic",
+            Api = Protocols.Anthropic,
+            Provider = Provider,
+            Model = Model,
             StopReason = _stopReason,
             ResponseId = _responseId,
             ResponseModel = _responseModel,
-            Usage = _inputTokens != 0 || _outputTokens != 0 ? new Usage(_inputTokens, _outputTokens) : null,
+            Usage = input != 0 || _outputTokens != 0 ? new Usage(input, _outputTokens) : null,
         };
     }
 
     /// <summary>MapStopReason maps an Anthropic stop_reason; unknown values are a natural end_turn.</summary>
     internal static string MapStopReason(string reason) => reason switch
     {
-        "max_tokens" => StopReasons.Length,
+        "max_tokens" or "model_context_window_exceeded" => StopReasons.Length,
         "tool_use" => StopReasons.ToolUse,
         _ => StopReasons.EndTurn, // end_turn, stop_sequence, and anything new
     };
@@ -284,11 +311,11 @@ public sealed class AnthropicDecoder : IDecoder
 
     private sealed record WireMessage(string? Id, string? Model, WireUsage? Usage);
 
-    private sealed record WireContentBlock(string? Type, string? Text, string? Thinking, string? Id, string? Name);
+    private sealed record WireContentBlock(string? Type, string? Text, string? Thinking, string? Id, string? Name, string? Signature, string? Data);
 
     private sealed record WireDelta(string? Type, string? Text, string? Thinking, string? Signature, string? PartialJson, string? StopReason);
 
-    private sealed record WireUsage(int InputTokens, int OutputTokens);
+    private sealed record WireUsage(int InputTokens, int OutputTokens, int? CacheReadInputTokens, int? CacheCreationInputTokens);
 
     private sealed record WireError(string? Type, string? Message);
 }

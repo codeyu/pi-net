@@ -42,12 +42,19 @@ public sealed class ConfigFileTests : IDisposable
     {
         using var client = await _server.AcceptTcpClientAsync();
         var (text, buffer) = ("", new byte[65536]);
-        while (!text.Contains("\"stream_options\"", StringComparison.Ordinal) && await client.GetStream().ReadAsync(buffer) is var n and > 0)
+        while (!IsWhole(text) && await client.GetStream().ReadAsync(buffer) is var n and > 0)
         {
             text += System.Text.Encoding.UTF8.GetString(buffer, 0, n);
         }
         await client.GetStream().WriteAsync("HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"u8.ToArray());
         return text;
+    }
+
+    private static bool IsWhole(string request)
+    {
+        var head = request.IndexOf("\r\n\r\n", StringComparison.Ordinal);
+        var length = System.Text.RegularExpressions.Regex.Match(request, @"Content-Length: (\d+)");
+        return head > 0 && System.Text.Encoding.UTF8.GetByteCount(request[(head + 4)..]) >= int.Parse(length.Groups[1].Value);
     }
 
     // Request runs one prompt and returns what the server received.
@@ -97,13 +104,16 @@ public sealed class ConfigFileTests : IDisposable
     }
 
     [Theory]
-    [InlineData("nvidia", "z-ai/glm", "nvidia/z-ai/glm", "nvidia", "z-ai/glm")]
-    [InlineData("nvidia", "nvidia/nemotron", "nvidia/nvidia/nemotron", "nvidia", "nvidia/nemotron")] // NVIDIA's own model
+    [InlineData("nvidia", "z-ai/glm", "nvidia:z-ai/glm", "nvidia", "z-ai/glm")]
+    [InlineData("nvidia", "nvidia/nemotron", "nvidia:nvidia/nemotron", "nvidia", "nvidia/nemotron")] // NVIDIA's own model
     [InlineData("nvidia", "nvidia/z-ai/glm", "nvidia/z-ai/glm", "nvidia", "z-ai/glm")]
-    [InlineData("ollama", "llama3", "ollama/llama3", "ollama", "llama3")]
+    [InlineData("ollama", "llama3", "ollama:llama3", "ollama", "llama3")]
     [InlineData("ollama", "ollama/llama3", "ollama/llama3", "ollama", "llama3")]
     [InlineData("openrouter", "nvidia/nemotron", "nvidia/nemotron", "openrouter", "nvidia/nemotron")]
     [InlineData("", "ollama/llama3", "ollama/llama3", "ollama", "llama3")]
+    [InlineData("ollama", "mistral:7b", "ollama:mistral:7b", "ollama", "mistral:7b")]
+    [InlineData("openrouter", "claude-opus", "openrouter:claude-opus", "openrouter", "claude-opus")]
+    [InlineData("groq", "openai/gpt-oss-120b", "groq:openai/gpt-oss-120b", "groq", "openai/gpt-oss-120b")]
     public async Task ProviderIsAnotherWayToWriteTheModel(string provider, string model, string name, string expectedProvider, string wireId)
     {
         var (_, _, setup) = await Run("--provider", provider, "--model", model);
@@ -115,11 +125,10 @@ public sealed class ConfigFileTests : IDisposable
     }
 
     [Theory]
-    [InlineData("unknown provider \"bogus\" (there are: openrouter, nvidia, ollama)", "--provider", "bogus", "--model", "x")]
+    [InlineData("\"openai\" is a provider, not a model: write openai:MODEL-ID", "--model", "openai")]
+    [InlineData("google is not known to speak anthropic, only openai; if it does, give the address too (--base-url, or base_url under [providers.google])", "--model", "gemini-x", "--protocol", "anthropic")]
+    [InlineData("--protocol must be one of: openai, openai-responses, anthropic", "--protocol", "openai/chat")]
     [InlineData("provider nvidia needs a model: add --model, or model = \"...\" to config.toml", "--provider", "nvidia")]
-    [InlineData("\"glm\" is not a model id of provider nvidia: they look like maker/name", "--provider", "nvidia", "--model", "glm")]
-    [InlineData("\"ollama/x\" is not a model id of provider openrouter", "--provider", "openrouter", "--model", "ollama/x")]
-    [InlineData("--api-key has no effect with ollama: pinet sends it no key", "--api-key", "fake", "--model", "ollama/x")]
     [InlineData("the value of --api-key is empty\nRun 'pinet --help' for usage.", "--api-key", "")]
     public async Task WhatCannotWorkIsAnErrorBeforeTheStart(string expected, params string[] args)
     {
@@ -135,7 +144,9 @@ public sealed class ConfigFileTests : IDisposable
     [Theory]
     [InlineData("disalowed_tools = [\"bash\"]", "unknown setting \"disalowed_tools\"")]
     [InlineData("[providers.bogus]", "unknown provider \"bogus\"")]
-    [InlineData("[providers.ollama]\napi_key_env = \"X\"", "api_key_env has no effect with ollama")]
+    [InlineData("[providers.mygw]\nprotocol = \"anthropic\"", "unknown provider \"mygw\" (there are: openrouter, anthropic, ")]
+    [InlineData("[providers.google]\nprotocol = \"anthropic\"", "google is not known to speak anthropic")]
+    [InlineData("[providers.google]\nprotocol = \"gemini\"", "providers.google.protocol must be one of: openai, openai-responses, anthropic")]
     [InlineData("allowed_tools = [\"raed\"]", "unknown tool \"raed\"")]
     public async Task AWrongFileStopsPinetButNotHelp(string toml, string expected)
     {
@@ -236,17 +247,96 @@ public sealed class ConfigFileTests : IDisposable
         var (_, _, setup) = await Run();
 
         // The port says "Ollama" only in --base-url; here the table names the provider.
-        Assert.Equal(("openrouter", "http://gateway:11434/v1"), (setup!.Active.ProviderName, setup.Active.BaseUrl));
-        setup.Active.Switch("ollama/llama3");
-        Assert.Equal(("ollama", "http://box:8080/v1"), (setup.Active.ProviderName, setup.Active.BaseUrl));
+        Assert.Equal(("openrouter", "http://gateway:11434/v1"), Used(setup!));
+        setup!.Active.Switch("ollama/llama3");
+        Assert.Equal(("ollama", "http://box:8080/v1"), Used(setup));
         setup.Active.Switch("nvidia/z-ai/glm");
-        Assert.Equal(("nvidia", ""), (setup.Active.ProviderName, setup.Active.BaseUrl));
+        Assert.Equal(("nvidia", null), Used(setup!));
 
         // --base-url is for the provider pinet starts with, and only for that.
         (_, _, setup) = await Run("--base-url", "https://flag/v1/");
-        Assert.Equal("https://flag/v1", setup!.Active.BaseUrl);
-        setup.Active.Switch("ollama/llama3");
-        Assert.Equal("http://box:8080/v1", setup.Active.BaseUrl);
+        Assert.Equal(("openrouter", "https://flag/v1"), Used(setup!));
+        setup!.Active.Switch("ollama/llama3");
+        Assert.Equal(("ollama", "http://box:8080/v1"), Used(setup));
+
+        static (string, string?) Used(InteractiveSetup setup) =>
+            (setup.Active.ProviderName, setup.Active.Settings.GetValueOrDefault(setup.Active.ProviderName)?.BaseUrl);
+    }
+
+    [Theory]
+    [InlineData("openai", "/v1/chat/completions ")]
+    [InlineData("openai-responses", "/v1/responses ")]
+    [InlineData("anthropic", "/v1/messages ")]
+    public async Task AnyServerCanBeAProvider(string protocol, string path)
+    {
+        Config($"""
+            model = "mygw:some/model"
+            [providers.mygw]
+            base_url = "{Url}"
+            protocol = "{protocol}"
+            """);
+
+        var request = await Request();
+        Assert.Contains("POST " + path, request);
+        Assert.Contains("\"model\":\"some/model\"", request);
+        Assert.DoesNotContain("Authorization", request);
+
+        _env["MYGW_API_KEY"] = "fake-gw-key";
+        Assert.Contains("Authorization: Bearer fake-gw-key", await Request());
+        var (_, _, setup) = await Run();
+        Assert.Contains("MYGW_API_KEY", setup!.Tools.OfType<BashTool>().Single().HiddenEnvironment);
+        Assert.Contains(setup.Credentials.KnownSecrets(), s => s.Value == "fake-gw-key");
+
+        // The flag wins over the file, which still says where the server is.
+        Assert.Contains("POST /v1/responses ", await Request("--protocol", "openai-responses"));
+    }
+
+    [Fact]
+    public async Task TheKeyOfAProviderInTheFileIsHiddenBeforeItIsUsed()
+    {
+        Config("[providers.groq]\nbase_url = \"http://x\"");
+
+        var (_, _, setup) = await Run();
+
+        Assert.Equal(["GROQ_API_KEY", "OPENROUTER_API_KEY"], setup!.Tools.OfType<BashTool>().Single().HiddenEnvironment.Order());
+    }
+
+    [Fact]
+    public async Task TheProtocolFlagIsOnlyForTheProviderPinetStartsWith()
+    {
+        var (_, _, setup) = await Run("--protocol", "anthropic");
+
+        Assert.Equal("anthropic", setup!.Active.Settings["openrouter"].Protocol);
+        setup.Active.Switch("openai:gpt-6");
+        Assert.Equal("openai", setup.Active.ProviderName);
+        Assert.False(setup.Active.Settings.ContainsKey("openai"));
+    }
+
+    [Theory]
+    [InlineData("anthropic", null)] // valid only after the very same tools, which can have changed
+    [InlineData("openai-responses", "SIG")]
+    public void AResumedSessionKeepsTheThinkingButNotItsSignature(string api, string? expected)
+    {
+        var store = new SessionStore(Path.Combine(_home, "sessions"));
+        var session = InteractiveSession.Create(store, "m", "p", "sys", []);
+        session.Context.Messages.Add(new PiNet.AgentCore.UserMessage([new PiNet.AgentCore.TextContent("hi")]));
+        session.Context.Messages.Add(new PiNet.AgentCore.AssistantMessage(
+            [new PiNet.AgentCore.ThinkingContent("hm") { ThinkingSignature = "SIG" }, new PiNet.AgentCore.TextContent("yes")]) { Api = api });
+        session.Save("m", "p");
+
+        var resumed = InteractiveSession.Resume(store, session.Header.Id, "sys", []);
+
+        var thinking = (PiNet.AgentCore.ThinkingContent)((PiNet.AgentCore.AssistantMessage)resumed.Context.Messages[1]).Content[0];
+        Assert.Equal(("hm", expected), (thinking.Thinking, thinking.ThinkingSignature));
+    }
+
+    [Fact]
+    public async Task AProviderNobodyKnowsNeedsOnlyAnAddress()
+    {
+        var request = await Request("--provider", "box", "--base-url", Url, "--model", "m", "--api-key", "fake-box-key");
+
+        Assert.Contains("\"model\":\"m\"", request);
+        Assert.Contains("Authorization: Bearer fake-box-key", request);
     }
 
     [Fact]

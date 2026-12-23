@@ -23,7 +23,7 @@ public sealed class StatusBarTests : IDisposable
     private static ContextMeter Meter(int tokens) => new(new AgentContext { SystemPrompt = new string('x', tokens * 4) });
 
     private static StatusBar Bar(int tokens = 32000, int window = 128000, GitState? git = null) =>
-        new(new ActiveModel("ollama/m", ""), Meter(tokens), window, "/work/app", "/home/me", () => null) { Git = git };
+        new(new ActiveModel("ollama/m"), Meter(tokens), window, "/work/app", "/home/me", () => null) { Git = git };
 
     private string Git(params string[] args)
     {

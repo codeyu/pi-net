@@ -25,12 +25,17 @@ internal static class ContextRepair
     ///     off (they never ran, and their arguments may be incomplete), or
     ///     answered with an error result when the reply was complete (the tool
     ///     may have run);
+    ///   - no signed thinking when the reply was cut off, or when it is from before
+    ///     the last compaction: Anthropic's models since Opus 5.5 check that what
+    ///     came before their thinking is still the same, and refuse the request;
     ///   - the whole reply left out when neither text nor a tool call remains.
     /// </summary>
     internal static List<Message> ForRequest(IReadOnlyList<Message> messages)
     {
         var repaired = new List<Message>(messages.Count);
-        for (var i = Math.Max(Compaction.LastMarker(messages), 0); i < messages.Count; i++)
+        var last = Compaction.LastMarker(messages);
+        var keptUntil = last < 0 ? -1 : last + ((CompactionMessage)messages[last]).KeptCount;
+        for (var i = Math.Max(last, 0); i < messages.Count; i++)
         {
             if (messages[i] is CompactionMessage marker)
             {
@@ -49,6 +54,10 @@ internal static class ContextRepair
             var answered = results.Select(r => r.ToolCallId).ToHashSet();
             var unanswered = assistant.ToolCalls().Where(c => !answered.Contains(c.Id)).ToList();
 
+            if (WasCutOff(assistant) || (i <= keptUntil && assistant.Api == Protocols.Anthropic))
+            {
+                assistant = assistant.WithoutSignatures();
+            }
             if (unanswered.Count > 0 && WasCutOff(assistant))
             {
                 assistant = assistant with

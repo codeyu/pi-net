@@ -49,6 +49,23 @@ public class ContextRepairTests
     }
 
     [Theory]
+    [InlineData("anthropic", "end_turn", false)] // what came before is gone, and the provider checks that
+    [InlineData("openai-responses", "end_turn", true)]
+    [InlineData("openai-responses", "aborted", false)] // may lack the item it belongs to
+    public void ThinkingThatWouldBeRefusedIsNotSentSigned(string api, string stopReason, bool signed)
+    {
+        static bool Signed(Message m) => ((AssistantMessage)m).Content.OfType<ThinkingContent>().Single().ThinkingSignature is not null;
+        var reply = Reply(stopReason, new ThinkingContent("t") { ThinkingSignature = "S" }, Text("ok")) with { Api = api };
+
+        // The first reply was kept by the compaction, the second came after it.
+        var sent = ContextRepair.ForRequest([User("old"), new CompactionMessage("sum") { KeptCount = 2 }, reply, User("q"), reply]);
+
+        Assert.Equal(signed, Signed(sent[1]));
+        Assert.Equal(stopReason == "end_turn", Signed(sent[3]));
+        Assert.True(Signed(reply)); // the conversation itself is unchanged
+    }
+
+    [Theory]
     [InlineData(null)] // cancelled while streaming: the partial has no stop reason
     [InlineData("error")]
     [InlineData("aborted")]

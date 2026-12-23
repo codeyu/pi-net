@@ -8,7 +8,7 @@
 // Messages reference credentials by key name / provider only, and the types
 // that hold secrets redact them from ToString().
 
-using System.Collections.Frozen;
+using System.Collections;
 using System.Security.Authentication;
 using System.Text;
 using System.Text.Json;
@@ -206,27 +206,14 @@ public sealed class CredentialStore(
     ApiKeyConfig? config = null,
     Func<string, string?>? getEnvironmentVariable = null)
 {
-    // ProviderEnvVars maps a provider name to the environment variables checked
-    // (in order) for its API key. The first non-empty value wins.
-    internal static readonly FrozenDictionary<string, string[]> ProviderEnvVars = new Dictionary<string, string[]>
-    {
-        ["anthropic"] = ["ANTHROPIC_API_KEY", "CLAUDE_API_KEY"],
-        ["openai"] = ["OPENAI_API_KEY"],
-        ["google"] = ["GOOGLE_API_KEY", "GEMINI_API_KEY"],
-        ["deepseek"] = ["DEEPSEEK_API_KEY"],
-        ["xai"] = ["XAI_API_KEY"],
-        ["groq"] = ["GROQ_API_KEY"],
-        ["openrouter"] = ["OPENROUTER_API_KEY"],
-        ["nvidia"] = ["NVIDIA_API_KEY", "NVIDIA_NIM_API_KEY"],
-        ["mistral"] = ["MISTRAL_API_KEY"],
-    }.ToFrozenDictionary();
-
     private readonly Lock gate = new();
     private readonly ApiKeyConfig config = config ?? new ApiKeyConfig();
     private readonly Func<string, string?> getEnv = getEnvironmentVariable ?? Environment.GetEnvironmentVariable;
     private readonly Dictionary<string, TokenSource> sources = [];  // provider → OAuth token source
     private readonly Dictionary<string, string> given = [];         // provider → key for this run
     private readonly Dictionary<string, string> variables = [];     // provider → variable to read instead of the usual ones
+
+    private readonly HashSet<string> inUse = [];                    // providers this session can run
 
     /// <summary>UseKey sets the key of a provider for this run, before all other sources.</summary>
     public void UseKey(string provider, string key)
@@ -246,7 +233,45 @@ public sealed class CredentialStore(
         lock (gate)
         {
             variables[provider] = variable;
+            inUse.Add(provider);
         }
+    }
+
+    /// <summary>
+    /// Use says that this session can run models of a provider, whose key commands
+    /// must not see from now on. Asking for the key says the same.
+    /// </summary>
+    public void Use(string provider)
+    {
+        lock (gate)
+        {
+            inUse.Add(provider);
+        }
+    }
+
+    /// <summary>
+    /// VariablesInUse names the variables that can hold the keys of the providers
+    /// in use. It is live: /model can bring in another provider after the tools
+    /// were made. The variables of all others stay visible, because the user's own
+    /// programs may need them: OPENAI_API_KEY is not pinet's alone.
+    /// </summary>
+    public IReadOnlyCollection<string> VariablesInUse => new LiveVariables(this);
+
+    private List<string> SnapshotVariablesInUse()
+    {
+        lock (gate)
+        {
+            return [.. inUse.SelectMany(VariablesFor).Distinct()];
+        }
+    }
+
+    private sealed class LiveVariables(CredentialStore store) : IReadOnlyCollection<string>
+    {
+        public int Count => store.SnapshotVariablesInUse().Count;
+
+        public IEnumerator<string> GetEnumerator() => store.SnapshotVariablesInUse().GetEnumerator();
+
+        IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
     }
 
     /// <summary>ChosenVariable is the variable set with <see cref="UseVariable"/>, or null.</summary>
@@ -272,29 +297,27 @@ public sealed class CredentialStore(
     /// </summary>
     internal static string EnvApiKey(string provider, Func<string, string?> getEnv)
     {
-        if (ProviderEnvVars.TryGetValue(provider, out var names))
+        foreach (var name in EnvironmentVariablesFor(provider))
         {
-            foreach (var name in names)
+            if (getEnv(name) is { Length: > 0 } value)
             {
-                if (getEnv(name) is { Length: > 0 } value)
-                {
-                    return value;
-                }
+                return value;
             }
         }
-        return getEnv(GenericEnvVar(provider)) ?? "";
+        return "";
     }
 
     // Generic fallback for providers not in the table. Invariant culture: in
-    // Turkish, "i".ToUpper() is "İ", which would name the wrong variable.
-    private static string GenericEnvVar(string provider) => provider.ToUpperInvariant() + "_API_KEY";
+    // Turkish, "i".ToUpper() is "İ", which would name the wrong variable. A shell
+    // cannot set a variable with "-" in its name.
+    private static string GenericEnvVar(string provider) => provider.ToUpperInvariant().Replace('-', '_') + "_API_KEY";
 
     /// <summary>
     /// EnvironmentVariablesFor lists the environment variables that hold the API
     /// key of a provider unless the user chose another one, the usual one first.
     /// </summary>
     public static IReadOnlyList<string> EnvironmentVariablesFor(string provider) =>
-        [.. ProviderEnvVars.GetValueOrDefault(provider, []).Append(GenericEnvVar(provider)).Distinct()];
+        [.. (ProviderRegistry.Find(provider)?.KeyVariables ?? []).Append(GenericEnvVar(provider)).Distinct()];
 
     /// <summary>
     /// KnownSecrets returns the API keys of all known providers that are set in
@@ -305,7 +328,7 @@ public sealed class CredentialStore(
     {
         lock (gate)
         {
-            return [.. ProviderEnvVars.Values.SelectMany(names => names).Concat(variables.Values).Distinct()
+            return [.. ProviderRegistry.All.Select(spec => spec.Name).Concat(inUse).SelectMany(VariablesFor).Distinct()
                 .Select(name => KeyValuePair.Create(name, getEnv(name) ?? ""))
                 .Concat(given.Select(key => KeyValuePair.Create(key.Key + "-api-key", key.Value)))
                 .Where(secret => secret.Value.Length > 0)];
@@ -345,6 +368,7 @@ public sealed class CredentialStore(
         string? chosen;
         lock (gate)
         {
+            inUse.Add(provider);
             if (given.TryGetValue(provider, out var key))
             {
                 return key;

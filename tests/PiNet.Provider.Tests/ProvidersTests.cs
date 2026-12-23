@@ -11,7 +11,7 @@ public class ProvidersTests
     // then replays a canned SSE stream (Go: captureServer on httptest). It lets
     // the tests assert the wire shape a driver produced, without sockets or a
     // live upstream. failFirst answers the first attempts with 503 instead.
-    private sealed class CaptureHandler(string sseBody, int failFirst = 0) : HttpMessageHandler
+    internal sealed class CaptureHandler(string sseBody, int failFirst = 0) : HttpMessageHandler
     {
         public List<(Uri Uri, Dictionary<string, string> Headers, JsonNode? Body)> Requests { get; } = [];
 
@@ -314,20 +314,21 @@ public class ProvidersTests
     }
 
     [Fact]
-    public void EmptyAssistantMessageGetsAnEmptyTextBlock()
+    public void AnEmptyAssistantMessageIsLeftOut()
     {
-        var body = JsonNode.Parse(AnthropicCompatDriver.EncodeRequest(Request("m", messages: [new AssistantMessage([new ThinkingContent("x")])])))!;
+        // Anthropic refuses an empty text block, which stood here before (60).
+        var body = JsonNode.Parse(AnthropicCompatDriver.EncodeRequest(Request("m",
+            messages: [new AssistantMessage([new ThinkingContent("x"), new TextContent(" ")])])))!;
 
-        var block = Assert.Single(body["messages"]![0]!["content"]!.AsArray())!;
-        Assert.Equal(("text", ""), (block["type"]!.GetValue<string>(), block["text"]!.GetValue<string>()));
+        Assert.Empty(body["messages"]!.AsArray());
     }
 
     [Theory]
-    [InlineData(null, 4096)]
+    [InlineData(null, 32000)]
     [InlineData(1000, 1000)]
     [InlineData(1000L, 1000)]
     [InlineData(1000.0, 1000)]
-    [InlineData("1000", 4096)]
+    [InlineData("1000", 32000)]
     public void MaxTokensComesFromExtra(object? value, int expected)
     {
         var extra = value is null ? null : new Dictionary<string, object?> { ["max_tokens"] = value };

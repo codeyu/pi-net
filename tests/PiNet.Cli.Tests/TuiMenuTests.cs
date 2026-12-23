@@ -329,7 +329,7 @@ public sealed class TuiMenuTests : IDisposable
     [Fact]
     public void TheRealPickerOffersTheCatalogAndSwitches()
     {
-        var active = new ActiveModel("openrouter/free", "");
+        var active = new ActiveModel("openrouter/free");
         var picker = Interactive.NewModelPicker(active);
 
         Assert.Equal(Presets.All.Select(p => p.Id), picker.Items().Select(i => i.Id));

@@ -19,57 +19,40 @@ namespace PiNet.Cli;
 /// </summary>
 internal sealed class ActiveModel
 {
-    private readonly string _baseUrl;
-    private readonly string _baseUrlProvider;
-
-    /// <summary>Starts with the model and base URL of the command line, and the provider settings of config.toml.</summary>
-    public ActiveModel(string model, string baseUrl, IReadOnlyDictionary<string, ProviderSettings>? settings = null)
+    /// <summary>Starts with a model id and the provider settings, both from <see cref="ModelChoice.For"/>.</summary>
+    public ActiveModel(string model, IReadOnlyDictionary<string, ProviderSettings>? settings = null)
     {
-        _baseUrl = baseUrl;
         Settings = settings ?? new Dictionary<string, ProviderSettings>();
         Model = model;
-        (Provider, ProviderName, WireId) = CliApp.ResolveProvider(model, baseUrl, Settings);
-        _baseUrlProvider = ProviderName;
-        BaseUrl = CliApp.AddressOf(ProviderName, baseUrl, Settings);
+        (Provider, ProviderName, WireId) = ModelChoice.Build(model, Settings);
     }
 
     /// <summary>For tests: starts with a given provider. Its credentials are looked up under providerName.</summary>
     internal ActiveModel(string model, string providerName, IProvider provider)
     {
-        _baseUrl = BaseUrl = "";
         Settings = new Dictionary<string, ProviderSettings>();
         Model = model;
         (Provider, ProviderName, WireId) = (provider, providerName, model);
-        _baseUrlProvider = ProviderName;
     }
 
     /// <summary>The model as the user names it.</summary>
     public string Model { get; private set; }
 
-    /// <summary>The same model as the provider names it: without pinet's "ollama/" or "nvidia/".</summary>
+    /// <summary>The same model as the provider names it: without pinet's "ollama/" or "openai:".</summary>
     public string WireId { get; private set; }
 
     public string ProviderName { get; private set; }
 
     public IProvider Provider { get; private set; }
 
-    /// <summary>The server in use; empty for the provider's default.</summary>
-    public string BaseUrl { get; private set; }
-
-    /// <summary>The settings of each provider in config.toml.</summary>
+    /// <summary>The settings of each provider.</summary>
     public IReadOnlyDictionary<string, ProviderSettings> Settings { get; }
 
-    /// <summary>
-    /// Switch changes the model. --base-url names a server of the provider pinet
-    /// was started with; another provider gets its own address. Otherwise its API
-    /// key would be sent to that server, as pigo does.
-    /// </summary>
+    /// <summary>Switch changes the model, and the provider with it when the id says so.</summary>
     public void Switch(string model)
     {
-        var baseUrl = CliApp.ResolveProvider(model, _baseUrl).Name == _baseUrlProvider ? _baseUrl : "";
-        Model = model;
-        (Provider, ProviderName, WireId) = CliApp.ResolveProvider(model, baseUrl, Settings);
-        BaseUrl = CliApp.AddressOf(ProviderName, baseUrl, Settings);
+        Model = ModelChoice.Next(model, ProviderName, Settings);
+        (Provider, ProviderName, WireId) = ModelChoice.Build(Model, Settings);
     }
 }
 
@@ -132,7 +115,9 @@ internal sealed class InteractiveSession
         return new(store, header, new AgentContext
         {
             SystemPrompt = header.SystemPrompt is { Length: > 0 } saved ? saved : systemPrompt,
-            Messages = messages,
+            // Thinking is only valid after the same tools, and those can be others
+            // today: a newer pinet, other flags.
+            Messages = [.. messages.Select(m => m is AssistantMessage { Api: Protocols.Anthropic } a ? a.WithoutSignatures() : m)],
             Tools = [.. tools],
         });
     }
@@ -399,6 +384,10 @@ internal static class SessionCommands
 
     internal static string SwitchModel(ActiveModel active, string model)
     {
+        if (ProviderRegistry.Find(model) is not null || active.Settings.ContainsKey(model))
+        {
+            return $"\"{model}\" is a provider, not a model: write /model {model}:MODEL-ID";
+        }
         active.Switch(model);
         // Whether the id exists shows only when it is used.
         return $"model: {active.Model} (provider: {active.ProviderName}) from your next message";
@@ -416,19 +405,36 @@ internal static class SessionCommands
     // name of the variable its API key is read from, never the value.
     internal static string ListPresets(string filter, IReadOnlyDictionary<string, ProviderSettings>? settings = null)
     {
-        var providers = filter.Length == 0
-            ? CliApp.ProviderNames
-            : [.. CliApp.ProviderNames.Where(name => name.Equals(filter, StringComparison.OrdinalIgnoreCase))];
-        if (providers.Length == 0)
+        settings ??= new Dictionary<string, ProviderSettings>();
+        var names = ProviderRegistry.All.Select(spec => spec.Name).Union(settings.Keys).ToList();
+        if (filter.Length > 0)
         {
-            return $"no provider \"{filter}\" (there are: {string.Join(", ", CliApp.ProviderNames)})";
+            names = names.FindAll(name => name.Equals(filter, StringComparison.OrdinalIgnoreCase));
+            if (names.Count == 0)
+            {
+                return $"no provider \"{filter}\"; /models lists them";
+            }
         }
         var lines = new List<string> { "some models; /model <model-id> switches, other ids work too" };
-        foreach (var name in providers)
+        var others = new List<string>();
+        foreach (var name in names)
         {
-            var key = name == "ollama" ? "local, no API key" : "API key: " + (settings?.GetValueOrDefault(name)?.ApiKeyEnv ?? CredentialStore.EnvironmentVariablesFor(name)[0]);
-            lines.Add($"{name} ({key})");
-            lines.AddRange(Presets.All.Where(p => p.Provider == name).Select(p => $"  {p.Id} — {p.DisplayName}"));
+            var models = Presets.All.Where(p => p.Provider == name).Select(p => $"  {p.Id} — {p.DisplayName}").ToList();
+            var variable = settings.GetValueOrDefault(name)?.ApiKeyEnv
+                ?? (ProviderRegistry.Find(name) is { NeedsKey: true } spec ? spec.KeyVariables[0] : null);
+            var line = $"{name} ({(variable is not null ? "API key: " + variable : name == "ollama" ? "local, no API key" : "no API key")})";
+            if (models.Count == 0)
+            {
+                others.Add("  " + line);
+                continue;
+            }
+            lines.Add(line);
+            lines.AddRange(models);
+        }
+        if (others.Count > 0)
+        {
+            lines.Add("no list for these, take the id from the provider: /model PROVIDER:MODEL-ID");
+            lines.AddRange(others);
         }
         return string.Join('\n', lines);
     }

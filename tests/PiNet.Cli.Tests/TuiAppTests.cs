@@ -262,7 +262,7 @@ public class TuiAppTests
         var usage = new AssistantMessage([new TextContent("x")]) { StopReason = StopReasons.EndTurn, Usage = new Usage(30000, 2000) };
         var context = new AgentContext();
         var stream = new EventStream<AgentEvent, IReadOnlyList<Message>>(0);
-        var bar = new StatusBar(new ActiveModel("ollama/m", ""), new ContextMeter(context), 128000, "", "", () => new GitState("main", ++reads));
+        var bar = new StatusBar(new ActiveModel("ollama/m"), new ContextMeter(context), 128000, "", "", () => new GitState("main", ++reads));
         var app = new TuiApp((_, _) => new StartedRun(stream, new CancellationTokenSource(), () => context.Messages.Add(usage)), posted.Enqueue, status: bar);
         using var term = new TestTerminal(app, 60, 12, new TerminalOptions());
         Assert.Contains("context 0% of 128k", term.Text);
@@ -422,13 +422,16 @@ public class TuiAppTests
         var nvidia = SessionCommands.ListPresets("NVIDIA");
         Assert.Contains("nvidia (API key: NVIDIA_API_KEY)", nvidia);
         Assert.DoesNotContain("openrouter", nvidia);
-        Assert.Equal("no provider \"bogus\" (there are: openrouter, nvidia, ollama)", SessionCommands.ListPresets("bogus"));
+        Assert.All(ProviderRegistry.All, p => Assert.Contains(p.Name + " (", all));
+        Assert.Contains("  groq (API key: GROQ_API_KEY)", all);
+        Assert.Contains("  mygw (no API key)", SessionCommands.ListPresets("", new Dictionary<string, ProviderSettings> { ["mygw"] = new("http://x") }));
+        Assert.Equal("no provider \"bogus\"; /models lists them", SessionCommands.ListPresets("bogus"));
     }
 
     [Fact]
     public void SwitchingKeepsTheUsersIdAndTheServersIdApart()
     {
-        var active = new ActiveModel("openrouter/free", "");
+        var active = new ActiveModel("openrouter/free");
 
         active.Switch("nvidia/z-ai/glm-5.3-flash");
 
@@ -436,19 +439,26 @@ public class TuiAppTests
     }
 
     [Theory]
-    [InlineData("ollama/llama3", "http://box:8080/v1", "openrouter/free", "openrouter", "")] // the key must not go to box
-    [InlineData("openrouter/free", "https://gateway/v1", "ollama/llama3", "ollama", "")]
-    [InlineData("openrouter/free", "https://gateway/v1", "other/model", "openrouter", "https://gateway/v1")]
-    [InlineData("llama3", "http://box:11434/v1", "qwen", "ollama", "http://box:11434/v1")]
-    public void TheBaseUrlStaysWithItsProvider(string model, string baseUrl, string next, string provider, string expected)
+    [InlineData("ollama/llama3", "http://box:8080/v1", "openrouter/free", "openrouter/free", "openrouter", null)] // the key must not go to box
+    [InlineData("openrouter/free", "https://gateway/v1", "ollama/llama3", "ollama/llama3", "ollama", null)]
+    [InlineData("openrouter/free", "https://gateway/v1", "other/model", "other/model", "openrouter", "https://gateway/v1")]
+    [InlineData("llama3", "http://box:11434/v1", "qwen", "ollama:qwen", "ollama", "http://box:11434/v1")]
+    [InlineData("llama3", "http://box:11434/v1", "openrouter/free", "openrouter/free", "openrouter", null)]
+    [InlineData("groq:x", "", "y", "groq:y", "groq", null)] // OpenRouter has no names without a slash
+    [InlineData("groq:x", "", "claude-y", "claude-y", "anthropic", null)]
+    public void TheBaseUrlStaysWithItsProvider(string model, string baseUrl, string next, string expectedModel, string provider, string? expected)
     {
-        var active = new ActiveModel(model, baseUrl);
+        var choice = ModelChoice.For(Configuration.Resolve(new ConfigLayer { Model = model }), baseUrl);
+        var active = new ActiveModel(choice.Model, choice.Settings);
+        string? Address() => active.Settings.GetValueOrDefault(active.ProviderName)?.BaseUrl;
 
         active.Switch(next);
-        Assert.Equal((next, provider, expected), (active.Model, active.ProviderName, active.BaseUrl));
+        Assert.Equal((expectedModel, provider, expected), (active.Model, active.ProviderName, Address()));
 
-        active.Switch(model); // and is used again on the way back
-        Assert.Equal(baseUrl, active.BaseUrl);
+        active.Switch(choice.Model); // and is used again on the way back
+        Assert.Equal(baseUrl, Address() ?? "");
+        Assert.Equal("\"openai\" is a provider, not a model: write /model openai:MODEL-ID", SessionCommands.SwitchModel(active, "openai"));
+        Assert.Equal(choice.Model, active.Model);
     }
 
     [Fact]
