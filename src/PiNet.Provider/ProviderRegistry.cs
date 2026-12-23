@@ -24,7 +24,10 @@ public static class Protocols
     /// <summary>Anthropic's Messages API.</summary>
     public const string Anthropic = "anthropic";
 
-    public static IReadOnlyList<string> All { get; } = [OpenAI, OpenAIResponses, Anthropic];
+    /// <summary>Google's Interactions API.</summary>
+    public const string GeminiInteractions = "gemini-interactions";
+
+    public static IReadOnlyList<string> All { get; } = [OpenAI, OpenAIResponses, Anthropic, GeminiInteractions];
 }
 
 /// <summary>ProviderSpec is one row of the table.</summary>
@@ -55,7 +58,9 @@ public static class ProviderRegistry
         // Responses first: only there do OpenAI's reasoning models keep their
         // reasoning from one tool call to the next.
         new("openai", ["OPENAI_API_KEY"], (Responses, "https://api.openai.com/v1"), (Chat, "https://api.openai.com/v1")),
-        new("google", ["GOOGLE_API_KEY", "GEMINI_API_KEY"], (Chat, "https://generativelanguage.googleapis.com/v1beta/openai")),
+        new("google", ["GOOGLE_API_KEY", "GEMINI_API_KEY"],
+            (Chat, "https://generativelanguage.googleapis.com/v1beta/openai"),
+            (Protocols.GeminiInteractions, "https://generativelanguage.googleapis.com/v1beta")),
         new("deepseek", ["DEEPSEEK_API_KEY"],
             (Chat, "https://api.deepseek.com"), (Responses, "https://api.deepseek.com"), (Messages, "https://api.deepseek.com/anthropic/v1")),
         new("xai", ["XAI_API_KEY"], (Chat, "https://api.x.ai/v1"), (Responses, "https://api.x.ai/v1")),

@@ -96,8 +96,8 @@ internal static class CliApp
               --no-tui                 use the line-based REPL instead of the full-screen TUI
               --output-format string   output format: text | stream-json (default "text")
           -p, --print string           prompt to run in headless print mode
-              --protocol string        how to talk to it: openai | openai-responses | anthropic (default: what
-                                       the provider is known to speak)
+              --protocol string        how to talk to it: openai | openai-responses | anthropic |
+                                       gemini-interactions (default: what the provider is known to speak)
               --provider string        who runs the model: openrouter, anthropic, openai, google, ollama, ...; /models
                                        lists all (default: decided by the model id). --model PROVIDER:ID is the same
               --resume string          resume the interactive session with this id

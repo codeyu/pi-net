@@ -54,6 +54,7 @@ public static class Providers
             Protocols.OpenAI => new OpenAICompatDriver(name, baseUrl, models, needsKey, headers, client),
             Protocols.OpenAIResponses => new ResponsesDriver(name, baseUrl, models, needsKey, headers, client),
             Protocols.Anthropic => new AnthropicCompatDriver(name, baseUrl, models, needsKey, headers, client),
+            Protocols.GeminiInteractions => new GeminiInteractionsDriver(name, baseUrl, models, needsKey, headers, client),
             _ => throw new ProviderConfigException($"unknown protocol \"{protocol}\" (there are: {string.Join(", ", Protocols.All)})"),
         };
     }
@@ -105,12 +106,14 @@ public static class Providers
     /// <summary>
     /// PostAsync is what all drivers do with a request. The key goes into the
     /// Authorization header in every protocol: Anthropic accepts it there as well as
-    /// in x-api-key, and so do those who copy its API. Without a key none is sent.
+    /// in x-api-key, and so do those who copy its API. Only Google does not: keyHeader
+    /// is for its own. Without a key none is sent.
     /// </summary>
     /// <exception cref="ProviderConfigException">The key is missing, or the request cannot be encoded.</exception>
     internal static Task<AssistantMessageEventStream> PostAsync(
         string name, string url, bool requiresAuth, IReadOnlyDictionary<string, string>? headers, HttpClient? client,
-        CompletionRequest request, Func<byte[]> encode, IDecoder decoder, CancellationToken cancellationToken)
+        CompletionRequest request, Func<byte[]> encode, IDecoder decoder, CancellationToken cancellationToken,
+        string? keyHeader = null)
     {
         var apiKey = request.Config.ApiKey;
         var hasKey = !string.IsNullOrWhiteSpace(apiKey);
@@ -133,7 +136,11 @@ public static class Providers
             NewRequest = () =>
             {
                 var http = NewPost(url, body);
-                if (hasKey)
+                if (hasKey && keyHeader is not null)
+                {
+                    http.Headers.TryAddWithoutValidation(keyHeader, apiKey);
+                }
+                else if (hasKey)
                 {
                     http.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
                 }
@@ -311,12 +318,12 @@ internal sealed class OpenAICompatDriver(
                             ["arguments"] = Providers.ArgumentsText(call.Arguments),
                         },
                     };
-                    if (call.ThoughtSignature is { Length: > 0 } signature)
+                    if (call.ThoughtSignature is { Length: > 0 } signature && (assistant.Provider ?? provider) == provider)
                     {
                         // Gemini's OpenAI-compatible endpoint rejects the next
                         // request (400) without the signature it sent (24.1).
-                        // Only Gemini produces one, so other gateways never see
-                        // this field.
+                        // Nobody else gets it, not even after the user switched
+                        // from Gemini to them (61.2).
                         toolCall["extra_content"] = new JsonObject
                         {
                             ["google"] = new JsonObject { ["thought_signature"] = signature },
@@ -544,7 +551,7 @@ internal sealed class AnthropicCompatDriver(
     // requires for tool_use.input. Arguments that are not an object — ones that
     // never parsed (held as a JSON string, article 20), or missing — become {}:
     // that call was already rejected before it ran, and its tool result says so.
-    private static JsonObject InputObject(JsonElement arguments) =>
+    internal static JsonObject InputObject(JsonElement arguments) =>
         arguments.ValueKind == JsonValueKind.Object
             ? JsonNode.Parse(arguments.GetRawText())!.AsObject()
             : new JsonObject();

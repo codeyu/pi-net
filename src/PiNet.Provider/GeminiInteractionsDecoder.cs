@@ -50,6 +50,11 @@ public sealed class GeminiInteractionsDecoder : IDecoder
     private string? _status; // last interaction status seen
     private bool _done;
 
+    /// <summary>Who was asked, recorded in the message: thinking goes back only to the one it came from.</summary>
+    public string Provider { get; init; } = "google";
+
+    public string? Model { get; init; }
+
     /// <summary>Decode turns one SSE data payload into zero or more events.</summary>
     public IReadOnlyList<AssistantMessageEvent> Decode(string payload)
     {
@@ -90,10 +95,12 @@ public sealed class GeminiInteractionsDecoder : IDecoder
     }
 
     /// <summary>
-    /// Finish flushes a terminal done event if the stream ended without
-    /// interaction.completed, so a partial response is still delivered.
+    /// Finish: this API always says that it is done. A stream that just ends was cut
+    /// off, maybe in the middle of a tool call (61.2; it used to count as an answer).
     /// </summary>
-    public IReadOnlyList<AssistantMessageEvent> Finish() => _done ? [] : FinishDone();
+    /// <exception cref="ProviderStreamException">interaction.completed never came.</exception>
+    public IReadOnlyList<AssistantMessageEvent> Finish() =>
+        _done ? [] : throw new ProviderStreamException(ProviderName, "", "the answer was cut off: the stream ended without interaction.completed");
 
     private IReadOnlyList<AssistantMessageEvent> OnCreated(JsonElement ev)
     {
@@ -295,7 +302,9 @@ public sealed class GeminiInteractionsDecoder : IDecoder
         }
         if (usage.TryGetProperty("total_output_tokens", out var output) && output.TryGetInt32(out var o))
         {
-            _outputTokens = o;
+            // The thinking is counted apart here, though it costs the same; the
+            // other protocols count it as output.
+            _outputTokens = o + Int(usage, "total_thought_tokens");
         }
     }
 
@@ -324,8 +333,9 @@ public sealed class GeminiInteractionsDecoder : IDecoder
         }
         return new AssistantMessage(content)
         {
-            Api = "gemini-interactions",
-            Provider = "google",
+            Api = Protocols.GeminiInteractions,
+            Provider = Provider,
+            Model = Model,
             ResponseId = _responseId,
             ResponseModel = _responseModel,
             Usage = _inputTokens != 0 || _outputTokens != 0 ? new Usage(_inputTokens, _outputTokens) : null,

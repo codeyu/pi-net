@@ -284,6 +284,7 @@ pigo 有不少提交只改文档（如 112～135 写电子书，314～329 建网
 | 60 | 第 6 组：服务商注册表 | [0060](0060-provider-registry.md) | [ ] | [ ] | [ ] | [ ] |
 | 61 | 第 6 组：三种协议 | [0061](0061-three-protocols.md) | [ ] | [ ] | [ ] | [ ] |
 | 61.1 | .NET 专属：OpenRouter 的推理内容 | [0061-1](0061-1-openrouter-reasoning.md) | [ ] | [ ] | [ ] | [ ] |
+| 61.2 | .NET 专属：用 Gemini 的新接口发请求 | [0061-2](0061-2-gemini-interactions-driver.md) | [ ] | [ ] | [ ] | [ ] |
 | 62 | 第 6 组：问服务商有哪些模型 | [0062](0062-model-directory.md) | [ ] | [ ] | [ ] | [ ] |
 | 63 | 第 6 组：思考等级 | [0063](0063-thinking-levels.md) | [ ] | [ ] | [ ] | [ ] |
 

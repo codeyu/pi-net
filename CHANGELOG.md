@@ -14,7 +14,7 @@
 - **模型**：29 家服务商，包括 OpenRouter、Anthropic、OpenAI、Google、DeepSeek 和本地 Ollama，也可以添加自己的；用 `/model`、`/models` 切换。
 - **在线列出模型**：`/models <服务商> [词]`；自动使用每个模型的上下文上限，最多 200000。
 - **思考等级**：`/think`、`--thinking-level`。
-- **协议**：OpenAI Chat Completions、OpenAI Responses、Anthropic Messages（`--protocol`）。
+- **协议**：OpenAI Chat Completions、OpenAI Responses、Anthropic Messages、Gemini Interactions（`--protocol`）。
 - **配置文件**：`~/.pinet/config.toml` 保存常用的设置；`--provider` 和 `--api-key` 用于单次运行。
 - **输入**：多行、历史、长粘贴折叠、鼠标选择和复制。
 - 自定义斜杠命令、`~/.agents/skills` 里的 skill、`AGENTS.md`。

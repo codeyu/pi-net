@@ -2,8 +2,8 @@ using System.Text.Json;
 
 namespace PiNet.Provider.Tests;
 
-// The fixtures follow the shapes in the Interactions OpenAPI spec (v1beta);
-// there is no recorded live stream (no real API key may be used here).
+// The fixtures follow the shapes in the Interactions OpenAPI spec (v1beta); for
+// recorded streams see GeminiLiveRecordingTests.
 public class GeminiInteractionsDecoderTests
 {
     // A thought step (summary + signature), a text step and a function call
@@ -71,7 +71,7 @@ public class GeminiInteractionsDecoderTests
         Assert.IsType<StreamDoneEvent>(events[^1]);
         Assert.NotNull(final);
         Assert.Equal(StopReasons.ToolUse, final.StopReason);
-        Assert.Equal(new Usage(30, 15), final.Usage);   // the final interaction's totals win
+        Assert.Equal(new Usage(30, 55), final.Usage);   // the final interaction's totals win
         Assert.Equal(("int_01", "gemini-3.5-flash"), (final.ResponseId, final.ResponseModel));
 
         Assert.Equal(3, final.Content.Count);
@@ -135,7 +135,7 @@ public class GeminiInteractionsDecoderTests
     [Fact]
     public void CutShortStreamedArgumentsStayRawText()
     {
-        var (_, final) = Feed(Lines(CallStart(0, "call_1", "write"), ArgsDelta(0, "{\"path\":\"a.txt\",\"content\":\"hal")));
+        var (_, final) = Feed(Lines(CallStart(0, "call_1", "write"), ArgsDelta(0, "{\"path\":\"a.txt\",\"content\":\"hal"), Completed("incomplete")));
 
         var call = Assert.IsType<ToolCallContent>(Assert.Single(final!.Content));
         Assert.Equal(JsonValueKind.String, call.Arguments.ValueKind);
@@ -144,7 +144,7 @@ public class GeminiInteractionsDecoderTests
     [Fact]
     public void CallWithoutArgumentsGetsAnEmptyObject()
     {
-        var (_, final) = Feed(Lines("""{"event_type":"step.start","index":0,"step":{"type":"function_call","id":"c","name":"ls"}}""", Stop(0)));
+        var (_, final) = Feed(Lines("""{"event_type":"step.start","index":0,"step":{"type":"function_call","id":"c","name":"ls"}}""", Stop(0), Completed("requires_action")));
 
         var args = Assert.IsType<ToolCallContent>(Assert.Single(final!.Content)).Arguments;
         Assert.Equal(JsonValueKind.Object, args.ValueKind);
@@ -277,7 +277,7 @@ public class GeminiInteractionsDecoderTests
         decoder.Decode("""{"event_type":"step.delta","index":0,"delta":{"type":"text","text":"x"},"metadata":{"total_usage":{"total_input_tokens":5,"total_output_tokens":1}}}""");
         decoder.Decode("""{"event_type":"interaction.status_update","interaction_id":"int_1","status":"in_progress","usage":{"total_input_tokens":5,"total_output_tokens":3}}""");
 
-        var final = ((StreamDoneEvent)Assert.Single(decoder.Finish())).Message;
+        var final = ((StreamDoneEvent)Assert.Single(decoder.Decode(Completed("completed")))).Message;
 
         Assert.Equal(new Usage(5, 3), final.Usage);
     }
@@ -294,13 +294,16 @@ public class GeminiInteractionsDecoderTests
     }
 
     [Fact]
-    public void FinishFlushesPartial()
+    public async Task AStreamThatStopsHalfwayIsAnErrorNotAnAnswer()
     {
-        var (events, final) = Feed(Lines(TextStart, TextDelta("partial")));
+        var stream = await Transport.StreamRequestAsync(SseFixtures.TransportFor(new GeminiInteractionsDecoder(), Lines(TextStart, TextDelta("partial"))));
+        await foreach (var _ in stream.Events())
+        {
+        }
+        var reply = await stream.ResultAsync();
 
-        Assert.IsType<StreamDoneEvent>(events[^1]);
-        Assert.Equal(StopReasons.EndTurn, final!.StopReason);
-        Assert.Single(final.Content);
+        Assert.Equal(StopReasons.Error, reply.StopReason);
+        Assert.Contains("the answer was cut off", reply.ErrorMessage);
     }
 
     [Fact]

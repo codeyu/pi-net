@@ -203,7 +203,7 @@ pinet -p "总结这个项目" --allowed-tools read,grep,find
 | `--model <id>` | `openrouter/free` | 模型 ID；`<服务商>:<模型>` 指定服务商，见[模型与服务商](#模型与服务商) |
 | `--provider <名字>` | 由模型 ID 决定 | 与写在模型 ID 前面相同，例如 `--provider groq --model openai/gpt-oss-120b` |
 | `--base-url <url>` | 服务商自己的 | 换一个地址 |
-| `--protocol <名字>` | 服务商默认的 | `openai`（Chat Completions）、`openai-responses` 或 `anthropic` |
+| `--protocol <名字>` | 服务商默认的 | `openai`（Chat Completions）、`openai-responses`、`anthropic` 或 `gemini-interactions` |
 | `--api-key <key>` | 环境变量 | 只用于这一次运行。shell 会把它写进历史记录，平时请用环境变量 |
 | `--output-format <fmt>` | `text` | `text` 或 `stream-json`（仅单次执行） |
 | `--no-tui` | 关 | 使用行式 REPL，而不是全屏界面 |
@@ -275,7 +275,7 @@ model = "openrouter/free"
 | `openrouter` | `OPENROUTER_API_KEY` | `openai`、`openai-responses`、`anthropic` |
 | `anthropic` | `ANTHROPIC_API_KEY` 或 `CLAUDE_API_KEY` | `anthropic` |
 | `openai` | `OPENAI_API_KEY` | `openai-responses`、`openai` |
-| `google` | `GOOGLE_API_KEY` 或 `GEMINI_API_KEY` | `openai` |
+| `google` | `GOOGLE_API_KEY` 或 `GEMINI_API_KEY` | `openai`、`gemini-interactions` |
 | `deepseek` | `DEEPSEEK_API_KEY` | `openai`、`openai-responses`、`anthropic` |
 | `xai` | `XAI_API_KEY` | `openai`、`openai-responses` |
 | `mistral` | `MISTRAL_API_KEY` | `openai` |

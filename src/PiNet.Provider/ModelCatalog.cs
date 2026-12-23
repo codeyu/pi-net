@@ -34,12 +34,13 @@ public static class ModelCatalog
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         limit.CancelAfter(Timeout);
         using var request = new HttpRequestMessage(HttpMethod.Get, baseUrl + "/models");
-        var google = provider == "google" && baseUrl.EndsWith("/openai", StringComparison.Ordinal);
+        var compatible = provider == "google" && baseUrl.EndsWith("/openai", StringComparison.Ordinal);
+        var google = compatible || protocol == Protocols.GeminiInteractions;
         if (google)
         {
             // The OpenAI-compatible list has names only; Google's own has the limits.
             // It takes the key in a header of its own.
-            request.RequestUri = new Uri(baseUrl[..^"/openai".Length] + "/models?pageSize=1000");
+            request.RequestUri = new Uri((compatible ? baseUrl[..^"/openai".Length] : baseUrl) + "/models?pageSize=1000");
         }
         else if (provider == "anthropic")
         {
@@ -53,7 +54,7 @@ public static class ModelCatalog
         {
             if (google)
             {
-                request.Headers.TryAddWithoutValidation("x-goog-api-key", apiKey);
+                request.Headers.TryAddWithoutValidation(GeminiInteractionsDriver.KeyHeader, apiKey);
             }
             else
             {

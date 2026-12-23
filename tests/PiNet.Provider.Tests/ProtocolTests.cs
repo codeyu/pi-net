@@ -21,6 +21,7 @@ public class ProtocolTests
         {
             Protocols.Anthropic => AnthropicCompatDriver.EncodeRequest(request, provider),
             Protocols.OpenAIResponses => ResponsesDriver.EncodeRequest(request, provider),
+            Protocols.GeminiInteractions => GeminiInteractionsDriver.EncodeRequest(request, provider),
             _ => OpenAICompatDriver.EncodeRequest(request, provider),
         })!;
     }
@@ -60,7 +61,7 @@ public class ProtocolTests
     [Fact]
     public void AProtocolWithoutAnAddressIsAnError()
     {
-        Assert.Contains("only openai;", Assert.Throws<ProviderConfigException>(() => Providers.Create("google", Protocols.Anthropic)).Message);
+        Assert.Contains("only openai, gemini-interactions;", Assert.Throws<ProviderConfigException>(() => Providers.Create("google", Protocols.Anthropic)).Message);
         Assert.Throws<ProviderConfigException>(() => Providers.Create("nobody"));
         Assert.Equal("google", Providers.Create("google", Protocols.Anthropic, "http://x").Name);
     }
@@ -69,6 +70,7 @@ public class ProtocolTests
     [InlineData("openai", "/chat/completions")]
     [InlineData("openai-responses", "/responses")]
     [InlineData("anthropic", "/messages")]
+    [InlineData("gemini-interactions", "/interactions")]
     public async Task EachProtocolHasItsPathAndSendsTheKeyIfThereIsOne(string protocol, string path)
     {
         foreach (var key in new[] { "fake", "" })
@@ -80,7 +82,9 @@ public class ProtocolTests
                 new CompletionRequest("m", new LlmContext("", [new UserMessage([new TextContent("hi")])], []), new StreamConfig { ApiKey = key }), default);
 
             Assert.Equal("/v1" + path, capture.Uri.AbsolutePath);
-            Assert.Equal(key.Length > 0 ? "Bearer fake" : null, capture.Headers.GetValueOrDefault("Authorization"));
+            var google = protocol == "gemini-interactions"; // refuses a Bearer token
+            Assert.Equal(key.Length > 0 && !google ? "Bearer fake" : null, capture.Headers.GetValueOrDefault("Authorization"));
+            Assert.Equal(key.Length > 0 && google ? "fake" : null, capture.Headers.GetValueOrDefault("x-goog-api-key"));
             Assert.Equal(protocol == "anthropic" ? "2023-06-01" : null, capture.Headers.GetValueOrDefault("anthropic-version"));
         }
     }
@@ -243,6 +247,76 @@ public class ProtocolTests
         var reply = OpenRouterTurn("m", """{"reasoning":"hm"}""", """{"reasoning_details":null,"content":"ok"}""", """{"reasoning_details":"?"}""");
 
         Assert.IsType<TextContent>(Assert.Single(reply.Content));
+    }
+
+    // --- Gemini Interactions ----------------------------------------------------
+
+    private static AssistantMessage GeminiTurn() => SseFixtures.FeedSse(new GeminiInteractionsDecoder { Provider = "p", Model = "m" }, Sse(
+        """{"event_type":"step.start","index":0,"step":{"type":"thought"}}""",
+        """{"event_type":"step.delta","index":0,"delta":{"type":"thought_summary","content":{"type":"text","text":"Look."}}}""",
+        """{"event_type":"step.delta","index":0,"delta":{"type":"thought_signature","signature":"SIG"}}""",
+        """{"event_type":"step.start","index":1,"step":{"type":"thought","signature":"SIG2"}}""",
+        """{"event_type":"step.start","index":2,"step":{"type":"model_output","content":[{"type":"text","text":" "}]}}""",
+        """{"event_type":"step.start","index":3,"step":{"type":"model_output","content":[{"type":"text","text":"Reading."}]}}""",
+        """{"event_type":"step.start","index":4,"step":{"type":"function_call","id":"c1","name":"read","arguments":{"path":"a.txt"}}}""",
+        """{"event_type":"interaction.completed","interaction":{"status":"requires_action","usage":{"total_input_tokens":50,"total_output_tokens":9,"total_thought_tokens":30}}}""")).Final!;
+
+    [Fact]
+    public void AGeminiConversationGoesBackAsSteps()
+    {
+        var turn = GeminiTurn();
+        Assert.Equal(new Usage(50, 39), turn.Usage); // thinking is output
+
+        var body = Encode(Protocols.GeminiInteractions,
+        [
+            new UserMessage([new TextContent("go")]), turn,
+            new ToolResultMessage("c1", "read", [new TextContent("no such file")]) { IsError = true },
+            new ToolResultMessage("c2", "read", []),
+        ], tools: [new SseFixtures.SchemaTool("read", """{"type":"object"}""")]);
+
+        var expected = JsonNode.Parse("""
+            [{"type":"user_input","content":[{"type":"text","text":"go"}]},
+             {"type":"thought","signature":"SIG","summary":[{"type":"text","text":"Look."}]},
+             {"type":"thought","signature":"SIG2"},
+             {"type":"model_output","content":[{"type":"text","text":"Reading."}]},
+             {"type":"function_call","id":"c1","name":"read","arguments":{"path":"a.txt"}},
+             {"type":"function_result","call_id":"c1","name":"read","result":"no such file","is_error":true},
+             {"type":"function_result","call_id":"c2","name":"read","result":""}]
+            """);
+        Assert.True(JsonNode.DeepEquals(expected, body["input"]), body["input"]!.ToJsonString());
+        Assert.Equal(("sys", false, true), ((string?)body["system_instruction"], (bool)body["store"]!, (bool)body["stream"]!));
+        Assert.Equal("""{"thinking_summaries":"auto"}""", body["generation_config"]!.ToJsonString());
+        var tool = body["tools"]![0]!;
+        Assert.Equal(("function", "read", "object"), ((string?)tool["type"], (string?)tool["name"], (string?)tool["parameters"]!["type"]));
+    }
+
+    [Fact]
+    public void GeminiIsToldTheLimitOfTheAnswer() =>
+        Assert.Equal(7, (int)Encode(Protocols.GeminiInteractions, [], extra: new Dictionary<string, object?> { ["max_tokens"] = 7 })["generation_config"]!["max_output_tokens"]!);
+
+    [Theory]
+    [InlineData("other", "m")]
+    [InlineData("p", "other")]
+    public void GeminisThoughtsGoToNobodyElse(string provider, string model) =>
+        Assert.Equal("model_output function_call", Types(Encode(Protocols.GeminiInteractions, [GeminiTurn()], provider, model)["input"]!));
+
+    [Fact]
+    public void ACallThatNeverParsedStillHasAnObjectForArguments()
+    {
+        var broken = new AssistantMessage([new ToolCallContent("c", "read", JsonDocument.Parse("\"{oops\"").RootElement)]);
+
+        Assert.Equal("{}", Encode(Protocols.GeminiInteractions, [broken])["input"]![0]!["arguments"]!.ToJsonString());
+    }
+
+    [Theory] // Gemini through Chat Completions signs the call itself
+    [InlineData("google", true)]
+    [InlineData("groq", false)]
+    public void ACallsSignatureGoesOnlyToWhoeverSignedIt(string provider, bool sent)
+    {
+        var turn = new AssistantMessage([new ToolCallContent("c", "read", Args) { ThoughtSignature = "SIG" }]) { Provider = "google" };
+
+        var call = Encode(Protocols.OpenAI, [turn], provider)["messages"]![1]!["tool_calls"]![0]!.AsObject();
+        Assert.Equal(sent, call.ContainsKey("extra_content"));
     }
 
     // --- Responses --------------------------------------------------------------

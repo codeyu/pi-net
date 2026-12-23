@@ -84,5 +84,6 @@
 | 60 | [路线图](roadmap.md)第 6 组 | 服务商注册表：从模型 ID 到服务商 | [0060-provider-registry.md](0060-provider-registry.md) |
 | 61 | [路线图](roadmap.md)第 6 组 | 三种协议：推理内容要送回去 | [0061-three-protocols.md](0061-three-protocols.md) |
 | 61.1 | .NET 专属 | OpenRouter 的推理内容也要送回去 | [0061-1-openrouter-reasoning.md](0061-1-openrouter-reasoning.md) |
+| 61.2 | .NET 专属 | 用 Gemini 的新接口发请求 | [0061-2-gemini-interactions-driver.md](0061-2-gemini-interactions-driver.md) |
 | 62 | [路线图](roadmap.md)第 6 组 | 在线列出模型，每个模型的上下文上限 | [0062-model-directory.md](0062-model-directory.md) |
 | 63 | [路线图](roadmap.md)第 6 组 | 思考等级：`/think` | [0063-thinking-levels.md](0063-thinking-levels.md) |

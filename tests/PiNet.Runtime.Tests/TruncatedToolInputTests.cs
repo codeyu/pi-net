@@ -20,7 +20,8 @@ public class TruncatedToolInputTests
         {
             "gemini-interactions", SseFixtures.Lines(
                 """{"event_type":"step.start","index":0,"step":{"type":"function_call","id":"t1","name":"write"}}""",
-                """{"event_type":"step.delta","index":0,"delta":{"type":"arguments_delta","arguments":"{\"path\":\"a.txt\",\"content\":\"hal"}}""")
+                """{"event_type":"step.delta","index":0,"delta":{"type":"arguments_delta","arguments":"{\"path\":\"a.txt\",\"content\":\"hal"}}""",
+                """{"event_type":"interaction.completed","interaction":{"status":"incomplete"}}""")
         },
     };
 

@@ -27,18 +27,19 @@ public class ModelCatalogTests
     [InlineData("openai", null, "https://api.openai.com/v1/models", "Authorization", "Bearer fake")]
     [InlineData("anthropic", null, "https://api.anthropic.com/v1/models?limit=1000", "Authorization", "Bearer fake")]
     [InlineData("google", null, "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000", "x-goog-api-key", "fake")]
+    [InlineData("google", null, "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000", "x-goog-api-key", "fake", "gemini-interactions")]
     [InlineData("google", "http://proxy/v1", "http://proxy/v1/models", "Authorization", "Bearer fake")] // not Google itself
     [InlineData("mygw", "http://box/v1", "http://box/v1/models", "Authorization", "Bearer fake")]
-    public async Task TheListIsNextToTheProtocol(string provider, string? baseUrl, string expected, string header, string value)
+    public async Task TheListIsNextToTheProtocol(string provider, string? baseUrl, string expected, string header, string value, string? protocol = null)
     {
         var server = new Server(Empty);
-        await ModelCatalog.FetchAsync(provider, null, baseUrl, "fake", new HttpClient(server));
+        await ModelCatalog.FetchAsync(provider, protocol, baseUrl, "fake", new HttpClient(server));
         Assert.Equal(expected, server.Request!.RequestUri!.ToString());
         Assert.Equal(value, string.Join(",", server.Request.Headers.GetValues(header)));
         Assert.Equal(provider == "anthropic", server.Request.Headers.Contains("anthropic-version"));
         Assert.Equal(provider != "google" || baseUrl is not null, server.Request.Headers.Contains("Authorization"));
 
-        await ModelCatalog.FetchAsync(provider, null, baseUrl, "", new HttpClient(server));
+        await ModelCatalog.FetchAsync(provider, protocol, baseUrl, "", new HttpClient(server));
         Assert.False(server.Request.Headers.Contains(header));
     }
 

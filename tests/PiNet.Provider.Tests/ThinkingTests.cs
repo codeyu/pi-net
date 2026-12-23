@@ -47,6 +47,9 @@ public class ThinkingTests
     [InlineData("anthropic", Protocols.Anthropic, "medium", "output_config", """{"effort":"medium"}""")]
     [InlineData("anthropic", Protocols.Anthropic, "minimal", "output_config", """{"effort":"low"}""")]
     [InlineData("anthropic", Protocols.Anthropic, "off", "thinking", """{"type":"disabled"}""")]
+    [InlineData("google", Protocols.GeminiInteractions, "high", "generation_config", """{"thinking_summaries":"auto","thinking_level":"high"}""")]
+    [InlineData("google", Protocols.GeminiInteractions, "off", "generation_config", """{"thinking_summaries":"auto","thinking_level":"minimal"}""")]
+    [InlineData("google", Protocols.GeminiInteractions, "max", "generation_config", """{"thinking_summaries":"auto","thinking_level":"xhigh"}""")]
     public void EachProtocolHasItsFieldForTheLevel(string provider, string protocol, string level, string field, string expected)
     {
         var body = Encode(provider, protocol, Thinking.Parse(level));
@@ -70,7 +73,7 @@ public class ThinkingTests
         Assert.Equal(expected, Encode("anthropic", Protocols.Anthropic, Thinking.Parse(level)).GetProperty("max_tokens").GetInt32());
 
     private static List<string> Fields(JsonElement body) =>
-        [.. body.EnumerateObject().Select(p => p.Name).Where(n => n is "reasoning" or "reasoning_effort" or "thinking" or "output_config")];
+        [.. body.EnumerateObject().Select(p => p.Name).Where(n => n is "reasoning" or "reasoning_effort" or "thinking" or "output_config" or "generation_config")];
 
     private static JsonElement Encode(string provider, string protocol, ThinkingLevel? level)
     {
@@ -79,6 +82,7 @@ public class ThinkingTests
         {
             Protocols.OpenAI => OpenAICompatDriver.EncodeRequest(request, provider),
             Protocols.OpenAIResponses => ResponsesDriver.EncodeRequest(request, provider),
+            Protocols.GeminiInteractions => GeminiInteractionsDriver.EncodeRequest(request, provider),
             _ => AnthropicCompatDriver.EncodeRequest(request, provider),
         }).RootElement;
     }

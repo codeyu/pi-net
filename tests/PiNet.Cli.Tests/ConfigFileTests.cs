@@ -159,8 +159,8 @@ public sealed class ConfigFileTests : IDisposable
 
     [Theory]
     [InlineData("\"openai\" is a provider, not a model: write openai:MODEL-ID", "--model", "openai")]
-    [InlineData("google is not known to speak anthropic, only openai; if it does, give the address too (--base-url, or base_url under [providers.google])", "--model", "gemini-x", "--protocol", "anthropic")]
-    [InlineData("--protocol must be one of: openai, openai-responses, anthropic", "--protocol", "openai/chat")]
+    [InlineData("google is not known to speak anthropic, only openai, gemini-interactions; if it does, give the address too (--base-url, or base_url under [providers.google])", "--model", "gemini-x", "--protocol", "anthropic")]
+    [InlineData("--protocol must be one of: openai, openai-responses, anthropic, gemini-interactions", "--protocol", "openai/chat")]
     [InlineData("provider nvidia needs a model: add --model, or model = \"...\" to config.toml", "--provider", "nvidia")]
     [InlineData("the value of --api-key is empty\nRun 'pinet --help' for usage.", "--api-key", "")]
     public async Task WhatCannotWorkIsAnErrorBeforeTheStart(string expected, params string[] args)
@@ -179,7 +179,7 @@ public sealed class ConfigFileTests : IDisposable
     [InlineData("[providers.bogus]", "unknown provider \"bogus\"")]
     [InlineData("[providers.mygw]\nprotocol = \"anthropic\"", "unknown provider \"mygw\" (there are: openrouter, anthropic, ")]
     [InlineData("[providers.google]\nprotocol = \"anthropic\"", "google is not known to speak anthropic")]
-    [InlineData("[providers.google]\nprotocol = \"gemini\"", "providers.google.protocol must be one of: openai, openai-responses, anthropic")]
+    [InlineData("[providers.google]\nprotocol = \"gemini\"", "providers.google.protocol must be one of: openai, openai-responses, anthropic, gemini-interactions")]
     [InlineData("allowed_tools = [\"raed\"]", "unknown tool \"raed\"")]
     public async Task AWrongFileStopsPinetButNotHelp(string toml, string expected)
     {
