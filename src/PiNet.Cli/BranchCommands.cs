@@ -1,6 +1,6 @@
 // The commands that move about in a session and start others from it (US-006, US-007,
 // US-009; Go: runForkClone, runTree, runCopy and runSession in
-// internal/cli/repl/repl.go). pigo has them in its REPL only; its TUI has just
+// internal/cli/repl/repl.go, and rewind.go). pigo has them in its REPL only; its TUI has just
 // /session.
 
 using System.Globalization;
@@ -11,7 +11,7 @@ namespace PiNet.Cli;
 
 internal static class BranchCommands
 {
-    /// <summary>Add adds /tree, /fork, /clone, /session and /copy.</summary>
+    /// <summary>Add adds /tree, /rewind, /fork, /clone, /session and /copy.</summary>
     internal static void Add(SlashRegistry registry, ActiveModel active, InteractiveSession session)
     {
         void Command(string name, string description, Func<string, string> run) =>
@@ -21,6 +21,10 @@ internal static class BranchCommands
             args.Length > 0 ? GoTo(session, args)
             : session.Tree.Entries.Count == 0 ? "nothing here yet"
             : List("this session (/tree <n> goes to the end of n; what you ask next starts a branch there):", Places(session)));
+        Command("rewind", "undo what write and edit did since one of your messages, and go back to before it: /rewind [n]", args =>
+            args.Length > 0 ? Rewind(session, args)
+            : Rewinds(session) is { Count: > 0 } turns ? List("undo to before which message? /rewind <n>, 1 is the last one:", turns)
+            : NothingToRewind);
         Command("fork", "start a new session from before one of your messages: /fork [n]", args =>
             args.Length > 0 ? Fork(session, args)
             : Questions(session) is { Count: > 0 } questions ? List("a new session from before which message? /fork <n>", questions)
@@ -54,6 +58,35 @@ internal static class BranchCommands
         return Pick(number, 0, turns.Count) is not { } n ? $"no \"{number}\": /tree lists 0 to {turns.Count}"
             : n == 0 ? session.GoTo("") ?? "at the beginning"
             : session.GoTo(turns[n - 1].Last.Id) ?? $"at the end of {n}: {Label(turns[n - 1])}";
+    }
+
+    private const string NothingToRewind = "nothing to undo: write and edit have changed no files since pinet started";
+
+    /// <summary>Rewinds are the messages after which files were changed, the last one first.</summary>
+    internal static IReadOnlyList<Place> Rewinds(InteractiveSession session) =>
+        [.. session.Files.Turns.Reverse().Select((turn, i) => new Place(Text(i + 1),
+            $"{Label(turn.Question)}  ({string.Join(", ", turn.Files.Take(3).Select(Path.GetFileName))}{(turn.Files.Count > 3 ? $" and {turn.Files.Count - 3} more" : "")})", false))];
+
+    internal static string Rewind(InteractiveSession session, string number)
+    {
+        var count = session.Files.Turns.Count;
+        if (count == 0)
+        {
+            return NothingToRewind;
+        }
+        if (Pick(number, 1, count) is not { } n)
+        {
+            return $"no \"{number}\": /rewind lists 1 to {count}";
+        }
+        var done = session.Files.Rewind(count - n);
+        // By the message itself: after /fork or /import, the same id can be another one.
+        var asked = session.Tree.Entries.FirstOrDefault(e => ReferenceEquals(e.Message, done.Question));
+        var problem = asked is null ? null : session.GoTo(asked.ParentId ?? "");
+        return (asked is null ? "that message is not in this session, so the conversation stays as it is" : $"back to before: {Label(done.Question)}")
+            + (problem is null ? "" : $"\n{problem}")
+            + string.Concat(done.Restored.Select(f => $"\n{(File.Exists(f) ? "restored" : "removed")}: {f}"))
+            + string.Concat(done.Skipped.Select(f => $"\nNOT restored: {f.File}: {f.Why}"))
+            + "\nwhat commands did is not undone";
     }
 
     internal static string Fork(InteractiveSession session, string number)

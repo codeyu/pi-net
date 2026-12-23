@@ -168,6 +168,7 @@ internal static class CliApp
             return ExitUsage;
         }
         IReadOnlyList<IAgentTool> tools;
+        var files = new FileHistory();
         Config settings;
         ModelChoice choice;
         ActiveModel active;
@@ -190,7 +191,7 @@ internal static class CliApp
                 throw new ArgumentException("--no-tools leaves nothing for --allowed-tools and --disallowed-tools to choose from");
             }
             tools = ToolPolicy.Apply(
-                BuiltinTools(cwd, settings.NoTools, credentials.VariablesInUse),
+                BuiltinTools(cwd, settings.NoTools, credentials.VariablesInUse, options.Prompt.Length == 0 ? files : null),
                 settings.NoTools ? null : settings.AllowedTools, settings.NoTools ? null : settings.DisallowedTools);
         }
         catch (Exception e) when (e is ArgumentException or ConfigException)
@@ -232,6 +233,7 @@ internal static class CliApp
             try
             {
                 session = OpenSession(options, sessionDir, active, interactivePrompt, tools);
+                session.Files = files;
             }
             catch (SessionException e)
             {
@@ -662,14 +664,14 @@ internal static class CliApp
     /// none when tools are disabled. Commands do not inherit hiddenVariables, which
     /// hold API keys; the list is read before every command.
     /// </summary>
-    internal static IReadOnlyList<IAgentTool> BuiltinTools(string cwd, bool disabled, IReadOnlyCollection<string>? hiddenVariables = null) =>
+    internal static IReadOnlyList<IAgentTool> BuiltinTools(string cwd, bool disabled, IReadOnlyCollection<string>? hiddenVariables = null, FileHistory? history = null) =>
         disabled
             ? []
             :
             [
                 new ReadTool { Root = cwd },
-                new WriteTool { Root = cwd },
-                new EditTool { Root = cwd },
+                new WriteTool { Root = cwd, History = history },
+                new EditTool { Root = cwd, History = history },
                 new GrepTool { Root = cwd },
                 new FindTool { Root = cwd },
                 new BashTool { Dir = cwd, HiddenEnvironment = hiddenVariables ?? [] },

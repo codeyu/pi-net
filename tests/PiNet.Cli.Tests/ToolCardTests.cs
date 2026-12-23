@@ -103,14 +103,16 @@ public class ToolCardTests
     }
 
     [Fact]
-    public void ADiffOfALongFileShowsTheChange()
+    public void ALongDiffIsCutAndUnfolds()
     {
-        var file = Enumerable.Range(1, 50).Select(i => i == 30 ? "-old\n+new" : $" line {i}");
-        var text = "Edited a (1 replacement(s))\n--- a/a\n+++ b/a\n" + string.Join('\n', file);
-        using var term = Screen(40, 20, Call("1", "edit", new { path = "a" }), Result("1", text, details: new EditDetails("a", 1, "x")));
+        var text = "Edited a (1 replacement(s))\n--- a/a\n+++ b/a\n@@ -1,0 +1,20 @@\n" + string.Join('\n', Enumerable.Range(1, 20).Select(i => $"+n{i}"));
+        using var term = Screen(40, 30, Call("1", "edit", new { path = "a" }), Result("1", text, details: new EditDetails("a", 1, "x")));
 
-        Assert.Equal(["✓ edit a", "  ↳ Edited a (1 replacement(s))", "    … 27 unchanged",
-            "     line 28", "     line 29", "    -old", "    +new", "     line 31", "     line 32"], Rows(term));
+        Assert.Equal(["✓ edit a", "  ↳ Edited a (1 replacement(s))", "    @@ -1,0 +1,20 @@", "    +n1"], Rows(term).Take(4));
+        Assert.Equal(["    +n11", "    … 9 more rows · Ctrl+O"], Rows(term).TakeLast(2));
+        Assert.Equal(Theme.Accent, StyleAt(term, "@@"));
+        term.Press('o', Modifiers.Ctrl);
+        Assert.Equal("    +n20", Rows(term)[^1]);
     }
 
     [Fact]
@@ -224,4 +226,13 @@ public class ToolCardTests
             Assert.Equal(fresh.Text, term.Text);
         }
     }
+
+    [Theory]
+    [InlineData("+a", DiffLineKind.Added)]
+    [InlineData("-a", DiffLineKind.Removed)]
+    [InlineData(" +a", DiffLineKind.Context)]
+    [InlineData("", DiffLineKind.Context)]
+    [InlineData("@@ -1,1 +1,1 @@", DiffLineKind.Place)]
+    [InlineData("… 3 more lines of this diff", DiffLineKind.Place)]
+    internal void DiffLinesAreToldApart(string line, DiffLineKind kind) => Assert.Equal(kind, DiffText.KindOf(line));
 }

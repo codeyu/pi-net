@@ -225,9 +225,15 @@ public class FauxProviderTests
         var provider = new FauxProvider(TextTurn("slow")) { Delay = TimeSpan.FromSeconds(30) };
         using var cts = new CancellationTokenSource();
         var stream = AgentLoop.Start(NewContext(User()), NewRunConfig(provider), cts.Token);
-        cts.CancelAfter(TimeSpan.FromMilliseconds(50));
+        var collected = Collect(stream);
+        // Not after a fixed time: on a busy machine that can be before the request.
+        for (var i = 0; i < 1000 && provider.CallCount == 0; i++)
+        {
+            await Task.Delay(5);
+        }
+        cts.Cancel();
 
-        var (_, messages) = await Collect(stream);
+        var (_, messages) = await collected;
 
         Assert.Empty(messages);
         // The loop stops reading on its own; this checks the provider stopped

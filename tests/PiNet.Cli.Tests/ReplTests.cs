@@ -76,6 +76,24 @@ public sealed class ReplTests : IDisposable
     }
 
     [Fact]
+    public async Task ADiffIsShownInColor()
+    {
+        var diff = "Edited a (1 replacement(s))\n--- a/a\n+++ b/a\n@@ -1,2 +1,2 @@\n same\n-old\n+new\n";
+        var provider = new FauxProvider(ToolCallTurn("1", "edit", "{}"), TextTurn("ok"), ToolCallTurn("2", "edit", "{}"), TextTurn("ok"));
+        var tool = new ExecTool("edit", _ => Task.FromResult(new AgentToolResult([new TextContent(diff)]) { Details = new EditDetails("a", 1, "x") }));
+        var colors = new List<ConsoleColor?>();
+        async Task Go() => await NewRepl(provider, new StringReader("go\n"), color: colors.Add, tools: tool).RunAsync().WaitAsync(TimeSpan.FromSeconds(20));
+
+        await Go();
+        Assert.Contains("← edit: Edited a (1 replacement(s))\n  @@ -1,2 +1,2 @@\n   same\n  -old\n  +new\nok\n", _out.ToString());
+        Assert.Equal([ConsoleColor.Cyan, ConsoleColor.Red, ConsoleColor.Green], colors.OfType<ConsoleColor>().TakeLast(3));
+
+        diff += string.Concat(Enumerable.Range(1, 48).Select(i => $"+n{i}\n"));
+        await Go();
+        Assert.Contains("  +n46\n  … 2 more lines\nok\n", _out.ToString());
+    }
+
+    [Fact]
     public async Task CommandsWorkAsInTheTui()
     {
         var provider = new FauxProvider(TextTurn("ok"));

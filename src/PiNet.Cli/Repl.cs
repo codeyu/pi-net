@@ -15,6 +15,9 @@ namespace PiNet.Cli;
 internal sealed class Repl(
     InteractiveSetup setup, RunFn run, TextReader input, TextWriter output, Action<ConsoleColor?>? color = null) : IRunView
 {
+    // Lines shown of a diff. Nothing can be unfolded here, so more than in the TUI.
+    private const int MaxDiffLines = 50;
+
     // The run in flight. Interrupt reads it from the thread of the signal.
     private volatile CancellationTokenSource? _cancel;
 
@@ -137,8 +140,25 @@ internal sealed class Repl(
     void IRunView.ToolStarted(string id, string label, string detail) => Line("→ " + label, ConsoleColor.Green);
 
     // Tools can finish in another order than they started, so the line has the name.
-    void IRunView.ToolEnded(string id, string name, string text, bool isError, bool isDiff) =>
-        Line($"← {name}{(isError ? " failed" : "")}: {RunReader.OneLine(text)}", isError ? ConsoleColor.Red : ConsoleColor.Green);
+    void IRunView.ToolEnded(string id, string name, string text, bool isError, bool isDiff)
+    {
+        var (says, diff) = DiffText.Split(text, isDiff);
+        Line($"← {name}{(isError ? " failed" : "")}: {RunReader.OneLine(says)}", isError ? ConsoleColor.Red : ConsoleColor.Green);
+        foreach (var line in diff.Take(MaxDiffLines))
+        {
+            Line("  " + line, DiffText.KindOf(line) switch
+            {
+                DiffLineKind.Added => ConsoleColor.Green,
+                DiffLineKind.Removed => ConsoleColor.Red,
+                DiffLineKind.Place => ConsoleColor.Cyan,
+                _ => null,
+            });
+        }
+        if (diff.Count > MaxDiffLines)
+        {
+            Line($"  … {diff.Count - MaxDiffLines} more lines", ConsoleColor.Cyan);
+        }
+    }
 
     void IRunView.Ask(string tool, string what, TaskCompletionSource<ToolApproval> answer)
     {

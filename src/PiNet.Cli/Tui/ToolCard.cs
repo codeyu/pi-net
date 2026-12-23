@@ -19,9 +19,6 @@ internal static class ToolCard
     // And of a message the user sent, which can hold a long paste.
     internal const int UserRows = 10;
 
-    // Unchanged lines shown around a change.
-    private const int DiffContext = 2;
-
     /// <summary>Marker shows how a call is doing, without color too.</summary>
     internal static string Marker(ToolStatus status) => status switch
     {
@@ -56,47 +53,23 @@ internal static class ToolCard
         {
             return [[new Span("(no output)", theme.ToolResult)]];
         }
-        // Only a tool that says so has a diff: "- item" in a file is no deletion.
-        var diffAt = entry.IsDiff ? text.IndexOf("\n--- a/", StringComparison.Ordinal) : -1;
-        if (diffAt < 0)
+        var (says, lines) = DiffText.Split(text, entry.IsDiff);
+        var rows = MarkdownView.Wrap([new Span(says, theme.ToolResult)], width);
+        if (lines.Count == 0)
         {
-            return Cut(MarkdownView.Wrap([new Span(text, theme.ToolResult)], width), ResultRows, expanded, theme, width);
+            return Cut(rows, ResultRows, expanded, theme, width);
         }
-        var rows = MarkdownView.Wrap([new Span(text[..diffAt], theme.ToolResult)], width);
-        // The two header lines repeat the path of the call.
-        IEnumerable<string> lines = text[(diffAt + 1)..].Split('\n').Skip(2);
-        var diff = (expanded ? lines : Changes([.. lines]))
-            .SelectMany(line => MarkdownView.Wrap([new Span(line, LineStyle(line, theme))], width)).ToList();
+        var diff = lines.SelectMany(line => MarkdownView.Wrap([new Span(line, LineStyle(line, theme))], width)).ToList();
         return [.. rows, .. Cut(diff, DiffRows, expanded, theme, width)];
     }
 
-    // Changes leaves out what is far from any change: the edit tool returns the
-    // whole file, and the first rows of that seldom hold the change.
-    internal static IEnumerable<string> Changes(string[] lines)
+    private static Style LineStyle(string line, TuiTheme theme) => DiffText.KindOf(line) switch
     {
-        var last = -1; // the last line returned
-        for (var i = 0; i < lines.Length; i++)
-        {
-            var near = false;
-            for (var j = Math.Max(0, i - DiffContext); j <= Math.Min(lines.Length - 1, i + DiffContext); j++)
-            {
-                near |= lines[j].StartsWith('+') || lines[j].StartsWith('-');
-            }
-            if (!near)
-            {
-                continue;
-            }
-            if (i > last + 1)
-            {
-                yield return $"… {i - last - 1} unchanged";
-            }
-            yield return lines[i];
-            last = i;
-        }
-    }
-
-    private static Style LineStyle(string line, TuiTheme theme) =>
-        line.StartsWith('+') ? theme.Added : line.StartsWith('-') ? theme.Removed : theme.ToolResult;
+        DiffLineKind.Added => theme.Added,
+        DiffLineKind.Removed => theme.Removed,
+        DiffLineKind.Place => theme.Accent,
+        _ => theme.ToolResult,
+    };
 
     internal static List<Span[]> Cut(List<Span[]> rows, int max, bool expanded, TuiTheme theme, int width) =>
         // The hint takes a row, so leaving out a single one would gain nothing.

@@ -7,6 +7,7 @@
 // Nothing here may depend on a front end; a test checks that.
 
 using PiNet.AgentCore;
+using PiNet.AgentTool;
 using PiNet.Provider;
 using PiNet.Runtime;
 
@@ -149,6 +150,9 @@ internal sealed class InteractiveSession
 
     /// <summary>The session's file.</summary>
     public string File => _store.FileOf(Header.Id);
+
+    /// <summary>What the tools changed since pinet started, for /rewind.</summary>
+    public FileHistory Files { get; set; } = new();
 
     /// <summary>Moved is called when other messages came into Context, for a front end that shows them.</summary>
     public Action? Moved { get; set; }
@@ -446,7 +450,8 @@ internal static class Conversation
                     }
                 });
             }
-            agentContext.Messages.Add(new UserMessage([new TextContent(prompt)]));
+            var question = new UserMessage([new TextContent(prompt)]);
+            agentContext.Messages.Add(question);
             var config = new RunConfig
             {
                 Loop = loop,
@@ -457,8 +462,11 @@ internal static class Conversation
             };
             var stream = AgentRunner.StartRun(agentContext, config, cancel.Token);
             events.SetResult(stream);
-            return new StartedRun(stream, cancel,
-                () => setup.Session.Save(model, providerName));
+            return new StartedRun(stream, cancel, () =>
+            {
+                setup.Session.Files.End(question); // first: saving can fail
+                setup.Session.Save(model, providerName);
+            });
         };
     }
 }

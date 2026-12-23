@@ -113,6 +113,8 @@ internal static class Interactive
                 () => session.Tree.Entries.Count == 0 ? [] : Rows(BranchCommands.Places(session)),
                 () => BranchCommands.Places(session).FirstOrDefault(p => p.Current)?.Number ?? "",
                 number => BranchCommands.GoTo(session, number)),
+            ["/rewind"] = new("undo files and conversation to before which message?",
+                () => Rows(BranchCommands.Rewinds(session)), () => "", number => BranchCommands.Rewind(session, number)),
             ["/fork"] = new("a new session from before which message?",
                 () => Rows(BranchCommands.Questions(session)), () => "", number => BranchCommands.Fork(session, number)),
         };

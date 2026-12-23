@@ -45,6 +45,9 @@ public sealed class WriteTool : IAgentTool
     /// </summary>
     public string Root { get; init; } = "";
 
+    /// <summary>Where the former contents are kept, for /rewind. Null: nowhere.</summary>
+    public FileHistory? History { get; init; }
+
     /// <inheritdoc/>
     public string Name => "write";
 
@@ -103,6 +106,7 @@ public sealed class WriteTool : IAgentTool
             throw new IOException($"\"{a.Path}\" is a directory, not a file");
         }
         var overwrote = File.Exists(full);
+        History?.Before(full);
 
         // Create parent directories as needed (Go: os.MkdirAll).
         if (Path.GetDirectoryName(full) is { Length: > 0 } dir)

@@ -37,6 +37,7 @@ public class TuiAppTests
             SessionCommands.Add(Slash, Active, Approvals);
             BranchCommands.Add(Slash, Active, session);
             var setup = new InteractiveSetup(Active, tools, new CredentialStore(getEnvironmentVariable: n => n == "OPENROUTER_API_KEY" ? FakeKey : null), session, Slash, Approvals, ["a startup notice"]);
+            session.Files = Files;
             SessionId = session.Header.Id;
             App = Interactive.NewApp(setup, Post, new Clipboard(text => { Copied.Add(text); return true; }, () => null));
             Term = new TestTerminal(App, 60, 12, new TerminalOptions());
@@ -45,6 +46,8 @@ public class TuiAppTests
         public SessionStore Store { get; }
 
         public string SessionId { get; }
+
+        public FileHistory Files { get; } = new();
 
         public List<string> Copied { get; } = [];
 
@@ -824,7 +827,7 @@ public class TuiAppTests
         await h.Settle();
         h.Term.Press("q2\n");
 
-        foreach (var command in new[] { "/tree", " /tree", "/tree 1", "/fork", "/clone", "/copy" })
+        foreach (var command in new[] { "/tree", " /tree", "/tree 1", "/rewind", "/rewind 1", "/fork", "/clone", "/copy" })
         {
             h.Term.Press(command + "\n");
             Assert.Equal("a run is in progress: press Ctrl+C to stop it, or wait", h.App.State.Transcript[^1].Text);
@@ -836,5 +839,56 @@ public class TuiAppTests
 
         Assert.Contains("done", h.Term.Text);
         Assert.Equal("done", Texts(h.Store.Load(h.SessionId).Messages)[^1]);
+    }
+
+    [Fact]
+    public async Task RewindOpensAListAndUndoes()
+    {
+        var file = Path.Combine(Path.GetTempPath(), "pinet-rewind-" + Guid.NewGuid().ToString("N"));
+        FileHistory? files = null;
+        var provider = new FauxProvider(ToolCallTurn("1", "change", "{}"), TextTurn("changed"), TextTurn("a2"));
+        using var h = new Harness(provider, new ExecTool("change", _ =>
+        {
+            files!.Before(file);
+            File.WriteAllText(file, "x");
+            return Task.FromResult(new AgentToolResult([]));
+        }));
+        files = h.Files;
+        h.Term.Press("q1\n");
+        await h.Settle();
+        Assert.True(File.Exists(file));
+
+        h.Term.Press("/rewind\n");
+        Assert.StartsWith("undo files and conversation to before which message?", h.Term.Text);
+        Assert.Contains("▸ q1 (pinet-rewind-", h.Term.Text);
+        h.Term.Press("\n");
+
+        Assert.False(File.Exists(file));
+        Assert.Equal([EntryKind.System], h.App.State.Transcript.Select(e => e.Kind));
+        Assert.Contains("back to before: q1", h.App.State.Transcript[^1].Text);
+        h.Term.Press("q2\n");
+        await h.Settle();
+        Assert.Equal(["q2"], Texts(provider.RequestAt(2).Context.Messages));
+    }
+
+    [Fact]
+    public async Task ATurnThatCouldNotBeSavedCanBeUndone()
+    {
+        var file = Path.Combine(Path.GetTempPath(), "pinet-rewind-" + Guid.NewGuid().ToString("N"));
+        Harness? h = null;
+        using var harness = h = new Harness(new FauxProvider(ToolCallTurn("1", "change", "{}"), TextTurn("changed")), new ExecTool("change", _ =>
+        {
+            h!.Files.Before(file);
+            File.WriteAllText(file, "x");
+            Directory.CreateDirectory(h.Store.FileOf(h.SessionId) + ".tmp"); // where it is written first
+            return Task.FromResult(new AgentToolResult([]));
+        }));
+        h.Term.Press("q1\n");
+        await h.Settle();
+        Assert.Contains("error: session", h.Term.Text);
+        h.Term.Press("/rewind 1\n");
+
+        Assert.False(File.Exists(file));
+        Assert.StartsWith("back to before: q1\nmoved, but it could not be saved", h.App.State.Transcript[^1].Text);
     }
 }

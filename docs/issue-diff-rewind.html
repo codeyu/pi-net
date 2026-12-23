@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Implementation Notes — pi-net 第 66 篇（路线图第 8 组第 1 部分）</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: #FAF9F6;
+      color: #1a1a1a;
+      padding: 2.5rem 2rem;
+      line-height: 1.7;
+    }
+    .container { max-width: 800px; margin: 0 auto; }
+    h1 { font-size: 1.375rem; font-weight: 700; margin-bottom: 0.25rem; }
+    .meta { color: #8B8680; font-size: 0.8125rem; margin-bottom: 2rem; }
+    h2 {
+      font-size: 1rem;
+      font-weight: 600;
+      margin-top: 2rem;
+      margin-bottom: 0.75rem;
+      padding-bottom: 0.375rem;
+      border-bottom: 1px solid #E8E4DE;
+      display: flex; align-items: center; gap: 0.5rem;
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+    .dot.design { background: #5B8A72; }
+    .dot.deviation { background: #D97757; }
+    .dot.tradeoff { background: #4A6FA5; }
+    .dot.question { background: #D4A843; }
+    .item {
+      background: #FFFFFF;
+      border: 1px solid #E8E4DE;
+      border-radius: 8px;
+      padding: 1rem 1.25rem;
+      margin-bottom: 0.75rem;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.03);
+    }
+    .item h3 { font-size: 0.875rem; font-weight: 600; margin-bottom: 0.375rem; }
+    .item p { font-size: 0.8125rem; color: #4A4540; margin-bottom: 0.375rem; }
+    .label {
+      display: inline-block; font-size: 0.6875rem; font-weight: 500;
+      padding: 0.125rem 0.5rem; border-radius: 4px; margin-right: 0.375rem;
+    }
+    .label-design { background: #F5F8F6; color: #5B8A72; border: 1px solid #5B8A72; }
+    .label-deviation { background: #FFF5F0; color: #D97757; border: 1px solid #D97757; }
+    .label-tradeoff { background: #F0F4F8; color: #4A6FA5; border: 1px solid #4A6FA5; }
+    .label-question { background: #FDF8F0; color: #D4A843; border: 1px solid #D4A843; }
+    .none { color: #B0AAA4; font-style: italic; font-size: 0.8125rem; }
+    code { background: #F0EEE9; padding: 0.05rem 0.3rem; border-radius: 3px; font-size: 0.78rem; }
+    .footer { text-align: center; margin-top: 2.5rem; color: #B0AAA4; font-size: 0.6875rem; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Implementation Notes</h1>
+    <p class="meta">pi-net 第 66 篇 &mdash; 路线图第 8 组第 1 部分：diff 与 /rewind &mdash; 2026-12-24</p>
+    <p class="meta">对应 pigo 第 354、360 个提交；结构仿照 pigo 的决策记录（MIT, &copy; smallnest），内容是 C# 实现中的决策。</p>
+
+    <h2><span class="dot design"></span> Design Decisions</h2>
+    <div class="item">
+      <h3><span class="label label-design">Design</span> diff 使用 git 的 hunk 格式</h3>
+      <p>前后各 3 行，最多 200 行。模型和两个界面用同一份文本。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Design</span> 工具只调用 <code>Before</code></h3>
+      <p>agent 留下的样子在 <code>End</code> 时统一记录，命令在同一轮里的改动也包括在内。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Design</span> 撤销前比较哈希</h3>
+      <p>比较最后一轮之后，也比较每两轮之间。有别人的改动就不动那个文件。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Design</span> 用消息对象找到问题</h3>
+      <p>不同会话里的 ID 可能相同。</p>
+    </div>
+
+    <h2><span class="dot deviation"></span> Deviations</h2>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 不覆盖用户后来的修改</h3>
+      <p>pigo 直接写回。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> TUI 也有 <code>/rewind</code></h3>
+      <p>pigo 只在 REPL 里有。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 1 是最近的一次</h3>
+      <p>最常用的是撤销刚才那一轮。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 比较大段内容时不用表</h3>
+      <p>超过 400 万格时逐行比较，或当作一整块。以前 20000 行需要 1.6 GB，而且是在文件写好之后才失败。</p>
+    </div>
+
+    <h2><span class="dot tradeoff"></span> Tradeoffs</h2>
+    <div class="item">
+      <h3><span class="label label-tradeoff">Tradeoff</span> 有的文件恢复，有的不恢复</h3>
+      <p>会逐个说明。全部放弃更整齐，但用户通常想恢复能恢复的。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-tradeoff">Tradeoff</span> 运行期间用户的改动算作 agent 的</h3>
+      <p>分不清是命令还是用户改的，而命令常见得多。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-tradeoff">Tradeoff</span> 只保存在内存里</h3>
+      <p>重新启动后不能撤销，但不会在磁盘上留下文件的旧内容。</p>
+    </div>
+
+    <h2><span class="dot question"></span> Open Questions</h2>
+    <div class="item">
+      <h3><span class="label label-question">Question</span> 不能撤销“撤销”</h3>
+      <p>需要时可以把撤销前的内容也记下来。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-question">Question</span> 新建文件时创建的目录会留下</h3>
+      <p>撤销只删除文件。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-question">Question</span> <code>write</code> 覆盖文件时不显示 diff</h3>
+      <p>询问时已经显示了新内容的开头。</p>
+    </div>
+
+    <p class="footer">pi-net implementation notes</p>
+  </div>
+</body>
+</html>

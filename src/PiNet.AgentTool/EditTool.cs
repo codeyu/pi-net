@@ -1,7 +1,7 @@
 // This file implements the edit tool (US-017): exact string replacement within
 // a file. old_string must match exactly; if it is not unique (and replace_all
-// is false) the edit is rejected. A line diff of the change is returned for the
-// UI to render. Paths resolve against a Root with the same traversal guard as
+// is false) the edit is rejected. A diff of the change is returned, for the model
+// and for the UI. Paths resolve against a Root with the same traversal guard as
 // the read/write tools.
 
 using System.Text;
@@ -49,6 +49,9 @@ public sealed class EditTool : IAgentTool
     /// Root defaults to the current working directory.
     /// </summary>
     public string Root { get; init; } = "";
+
+    /// <summary>Where the former contents are kept, for /rewind. Null: nowhere.</summary>
+    public FileHistory? History { get; init; }
 
     /// <inheritdoc/>
     public string Name => "edit";
@@ -163,6 +166,7 @@ public sealed class EditTool : IAgentTool
         }
 
         byte[] output = hasBom ? [.. Utf8Bom, .. StrictUtf8.GetBytes(updated)] : StrictUtf8.GetBytes(updated);
+        History?.Before(full);
         try
         {
             await File.WriteAllBytesAsync(full, output, cancellationToken);
@@ -174,7 +178,7 @@ public sealed class EditTool : IAgentTool
 
         var diff = LineDiff.Unified(a.Path, original, updated);
         var replaced = a.ReplaceAll ? count : 1;
-        return new AgentToolResult([new TextContent($"Edited {a.Path} ({replaced} replacement(s))\n{diff}")])
+        return new AgentToolResult([new TextContent($"Edited {a.Path} ({replaced} replacement(s))\n{diff}".TrimEnd('\n'))])
         {
             Details = new EditDetails(a.Path, replaced, diff),
         };

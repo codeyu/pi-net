@@ -142,11 +142,11 @@ public sealed class EditToolTests : IDisposable
     public void UnifiedDiffExactOutput()
     {
         // Pins the format and the order: a changed line is "-old" then "+new".
-        Assert.Equal("--- a/f.txt\n+++ b/f.txt\n a\n-b\n+B\n c\n",
+        Assert.Equal("--- a/f.txt\n+++ b/f.txt\n@@ -1,3 +1,3 @@\n a\n-b\n+B\n c\n",
             LineDiff.Unified("f.txt", "a\nb\nc\n", "a\nB\nc\n"));
         // Pure insertion and pure deletion.
-        Assert.Equal("--- a/f\n+++ b/f\n a\n+new\n b\n", LineDiff.Unified("f", "a\nb\n", "a\nnew\nb\n"));
-        Assert.Equal("--- a/f\n+++ b/f\n-gone\n", LineDiff.Unified("f", "gone\n", ""));
+        Assert.Equal("--- a/f\n+++ b/f\n@@ -1,2 +1,3 @@\n a\n+new\n b\n", LineDiff.Unified("f", "a\nb\n", "a\nnew\nb\n"));
+        Assert.Equal("--- a/f\n+++ b/f\n@@ -1,1 +0,0 @@\n-gone\n", LineDiff.Unified("f", "gone\n", ""));
     }
 
     [Fact]
@@ -190,7 +190,7 @@ public sealed class EditToolTests : IDisposable
         Assert.Equal([0xEF, 0xBB, 0xBF], bytes[..3]);
         Assert.Equal("你好\n", Encoding.UTF8.GetString(bytes, 3, bytes.Length - 3));
         // The BOM is not part of the text, so it does not leak into the diff.
-        Assert.Contains("-hello\n+你好\n", text);
+        Assert.EndsWith("@@ -1,1 +1,1 @@\n-hello\n+你好", text);
     }
 
     [Fact]

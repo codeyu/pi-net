@@ -1,5 +1,5 @@
-// Tests for /tree, /fork, /clone, /session and /copy (Go: fork_test.go, tree_test.go
-// and session_cmd_test.go in internal/cli/repl). Here without a front end; in the REPL
+// Tests for /tree, /rewind, /fork, /clone, /session and /copy (Go: fork_test.go,
+// tree_test.go, rewind_test.go and session_cmd_test.go in internal/cli/repl). Here without a front end; in the REPL
 // and the TUI at the end.
 
 using static PiNet.Runtime.Tests.Faux;
@@ -228,5 +228,71 @@ public sealed class BranchCommandsTests : IDisposable
         _session.Context.Messages.Add(new UserMessage([new ImageContent("AAAA", "image/png")]));
         _session.Save("m", "p");
         Assert.EndsWith("1. (no text)  ← here", Type("/tree"));
+    }
+
+    // --- /rewind --------------------------------------------------------------
+
+    // A turn in which the agent writes files.
+    private string TurnThatWrites(string question, string answer, params string[] names)
+    {
+        Directory.CreateDirectory(_store.Directory);
+        var asked = new UserMessage([new TextContent(question)]);
+        _session.Context.Messages.Add(asked);
+        foreach (var name in names)
+        {
+            _session.Files.Before(Path.Combine(_store.Directory, name));
+            File.WriteAllText(Path.Combine(_store.Directory, name), question);
+        }
+        _session.Context.Messages.Add(new AssistantMessage([new TextContent(answer)]));
+        _session.Files.End(asked);
+        _session.Save("m", "p");
+        return Path.Combine(_store.Directory, names[0]);
+    }
+
+    [Fact]
+    public void RewindUndoesFilesAndConversation()
+    {
+        Assert.StartsWith("nothing to undo", Type("/rewind"));
+        Assert.StartsWith("nothing to undo", Type("/rewind 1"));
+        var a = TurnThatWrites("q1", "a1", "a.txt");
+        Turn("q2", "a2");
+        TurnThatWrites("q3", "a3", "b", "c", "d", "e", "a.txt");
+
+        Assert.EndsWith("the last one:\n1. q3  (b, c, d and 2 more)\n2. q1  (a.txt)", Type("/rewind"));
+        Assert.Equal("no \"3\": /rewind lists 1 to 2", Type("/rewind 3"));
+        Assert.Equal("no \"0\": /rewind lists 1 to 2", Type("/rewind 0"));
+        var said = Type("/rewind 1");
+
+        Assert.StartsWith("back to before: q3\nremoved: ", said);
+        Assert.Contains($"\nrestored: {a}\n", said);
+        Assert.EndsWith("\nwhat commands did is not undone", said);
+        Assert.Equal("q1", File.ReadAllText(a));
+        Assert.Equal("q1 a1 q2 a2", Context);
+        Assert.Equal("q1 a1 q2 a2", Texts(_store.Load(_session.Header.Id).Messages));
+        File.WriteAllText(a, "mine");
+        Assert.Contains($"back to before: q1\nNOT restored: {a}: changed since", Type("/rewind 1"));
+        Assert.Equal("", Context);
+        Assert.StartsWith("nothing to undo", Type("/rewind"));
+    }
+
+    [Fact]
+    public void RewindFindsTheMessageAndNotTheNumber()
+    {
+        Turn("q1", "a1");
+        var a = TurnThatWrites("q2", "a2", "a.txt");
+        Type("/fork 2"); // the new session has no q2; its next message gets the same id
+        Turn("other", "reply");
+        Turn("more", "reply");
+
+        var said = Type("/rewind 1");
+
+        Assert.StartsWith($"that message is not in this session, so the conversation stays as it is\nremoved: {a}", said);
+        Assert.False(File.Exists(a));
+        Assert.Equal("q1 a1 other reply more reply", Context);
+
+        TurnThatWrites("q3", "a3", "a.txt");
+        Type("/clone"); // this one has it
+        Assert.StartsWith("back to before: q3", Type("/rewind 1"));
+        Assert.Equal("q1 a1 other reply more reply", Context);
     }
 }

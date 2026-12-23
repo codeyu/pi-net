@@ -188,6 +188,8 @@ pigo 有不少提交只改文档（如 112～135 写电子书，314～329 建网
 | 递归很深也没关系，栈会增长 | 栈溢出不能捕获，用 `Stack<T>` 代替递归 | 第 64 篇 |
 | `os.Create` 覆盖；`O_EXCL` 不覆盖 | `FileMode.Create`；`FileMode.CreateNew` | 第 65 篇 |
 | RE2 没有 `(?!…)`，速度有保证 | `Regex` 有前后查看，但要小心回溯过多 | 第 65 篇 |
+| 指针比较 `a == b` | `ReferenceEquals(a, b)`；record 的 `==` 比较内容 | 第 66 篇 |
+| `sha256.Sum256(data)` | `SHA256.HashData(data)` | 第 66 篇 |
 | `glamour`（内部用 `goldmark`） | `Markdig` 解析，`MarkdownView` 显示 | 第 44 篇 |
 | `spinner.Tick` 消息循环 | `IApp.NextDueMs` 加 `Spinner.Frame(…, nowMs, …)` | 第 43 篇 |
 | `bool` 加位置两个字段 | 可空元组 `(int, int)?`，`null` 表示跟随 | 第 42 篇 |
@@ -293,6 +295,7 @@ pigo 有不少提交只改文档（如 112～135 写电子书，314～329 建网
 | 63 | 第 6 组：思考等级 | [0063](0063-thinking-levels.md) | [ ] | [ ] | [ ] | [ ] |
 | 64 | 第 7 组：会话树 | [0064](0064-session-tree.md) | [ ] | [ ] | [ ] | [ ] |
 | 65 | 第 7 组：导出与分享 | [0065](0065-export-and-share.md) | [ ] | [ ] | [ ] | [ ] |
+| 66 | 第 8 组：diff 与 `/rewind` | [0066](0066-diff-and-rewind.md) | [ ] | [ ] | [ ] | [ ] |
 
 ### 薄弱点清单
 

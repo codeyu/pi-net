@@ -755,6 +755,14 @@ public sealed class CliTests : IDisposable
     }
 
     [Fact]
+    public async Task WhatTheToolsWriteCanBeRewound()
+    {
+        var (_, _, _, setup) = await RunTui();
+        Assert.Same(setup!.Session.Files, setup.Tools.OfType<WriteTool>().Single().History);
+        Assert.Same(setup.Session.Files, setup.Tools.OfType<EditTool>().Single().History);
+    }
+
+    [Fact]
     public void SystemPromptReadsOnlyTheWorkingDirectorysAgentsFile()
     {
         var parent = Path.Combine(Path.GetTempPath(), "pinet-cli-" + Guid.NewGuid().ToString("N"));
