@@ -29,7 +29,9 @@ public class TuiRoleTests
     [Fact]
     public void EveryRoleHasItsOwnPrefix()
     {
-        var prefixes = Enum.GetValues<EntryKind>().Select(k => TuiApp.RolePrefix(k).Trim()).ToArray();
+        // The logo is a notice where there is no room for it.
+        Assert.Equal(TuiApp.RolePrefix(EntryKind.System), TuiApp.RolePrefix(EntryKind.Logo));
+        var prefixes = Enum.GetValues<EntryKind>().Where(k => k != EntryKind.Logo).Select(k => TuiApp.RolePrefix(k).Trim()).ToArray();
 
         Assert.All(prefixes, Assert.NotEmpty);
         Assert.Equal(prefixes.Length, prefixes.Distinct().Count());

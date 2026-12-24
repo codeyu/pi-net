@@ -907,6 +907,11 @@ internal sealed class TuiApp(
     // begins with "you>" or "·" cannot pass for another role's.
     private List<Span[]> Layout(TranscriptEntry entry, int width)
     {
+        if (entry.Kind == EntryKind.Logo && Logo.Rows(entry.Detail.Split('\n'), width - RolePrefix(entry.Kind).Length, _theme) is { } logo)
+        {
+            var margin = new Span(new string(' ', RolePrefix(entry.Kind).Length), default);
+            return MarkdownView.Indent(logo, margin, margin, width);
+        }
         var prefix = entry.Kind == EntryKind.ToolCall ? ToolCard.Marker(entry.Status) : RolePrefix(entry.Kind);
         var style = entry.Kind switch
         {
@@ -939,7 +944,7 @@ internal sealed class TuiApp(
         EntryKind.Assistant => "● ",
         EntryKind.ToolCall => "⚙ ",
         EntryKind.ToolResult => "  ↳ ",
-        EntryKind.System => "· ",
+        EntryKind.System or EntryKind.Logo => "· ",
         EntryKind.Aside => "btw> ",
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null),
     };

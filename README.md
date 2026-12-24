@@ -75,6 +75,8 @@ dotnet tool uninstall --global PiNet.Cli
 | 右键、Ctrl+V | 在 Windows 本机上粘贴；其他情况请用终端自己的粘贴键 |
 | Alt+V、Ctrl+V、右键 | 粘贴图片，显示成 `[Image #1]`。Windows Terminal 自己占用 Ctrl+V，请用 Alt+V |
 
+启动时显示 logo、版本和会话编号；窗口太窄，或者终端是旧的中日韩控制台时，只显示一行文字。
+
 想用终端自己的选择功能时，多数终端可以按住 Shift 再拖动。
 
 #### 发送图片

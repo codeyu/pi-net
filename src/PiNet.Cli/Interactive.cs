@@ -28,7 +28,7 @@ internal static class Interactive
     public static int Run(InteractiveSetup setup)
     {
         using var terminal = Terminal.Open(TerminalOptions);
-        using var app = NewApp(setup, terminal.Post, Clipboard.For(text => terminal.CopyToClipboard(text)));
+        using var app = NewApp(setup, terminal.Post, Clipboard.For(text => terminal.CopyToClipboard(text)), Logo.CanShow());
         app.RefreshGit();
         _ = setup.Active.LoadAsync();
         using var clock = new Timer(_ =>
@@ -87,7 +87,7 @@ internal static class Interactive
     }
 
     /// <summary>NewApp builds the TUI: the resumed conversation, then any startup notices.</summary>
-    internal static TuiApp NewApp(InteractiveSetup setup, Action<object> post, Clipboard? clipboard = null)
+    internal static TuiApp NewApp(InteractiveSetup setup, Action<object> post, Clipboard? clipboard = null, bool logo = true)
     {
         var status = new StatusBar(setup.Active, new ContextMeter(setup.Session.Context), setup.Cwd,
             Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
@@ -102,7 +102,14 @@ internal static class Interactive
         {
             directory.Changed = () => post(new ModelsMessage());
         }
-        app.State.AddNotice(setup.Welcome);
+        if (logo)
+        {
+            app.State.AddLogo(setup.Welcome, setup.WelcomeLines.First, setup.WelcomeLines.Second);
+        }
+        else
+        {
+            app.State.AddNotice(setup.Welcome);
+        }
         foreach (var notice in setup.Notices)
         {
             app.State.AddNotice(notice);

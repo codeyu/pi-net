@@ -23,6 +23,10 @@ internal sealed record InteractiveSetup(
     public string Welcome => $"pinet {CliApp.Version} · session {Session.Header.Id}"
         + (Session.Context.Messages.Count is var count and > 0 ? $", resumed with {count} messages" : "") + " · /help lists the commands, /exit leaves";
 
+    /// <summary>The same in two lines, to stand beside the logo.</summary>
+    public (string First, string Second) WelcomeLines => ($"{CliApp.Version} · session {Session.Header.Id}",
+        Session.Context.Messages.Count is var count and > 0 ? $"resumed with {count} messages · /help lists the commands" : "/help lists the commands, /exit leaves");
+
     /// <summary>What runs in the background, which the model hears about when it ends.</summary>
     public BashJobs Jobs { get; init; } = new();
 

@@ -22,6 +22,9 @@ internal enum EntryKind
     ToolResult,
     System,
 
+    /// <summary>The logo, with the welcome beside it.</summary>
+    Logo,
+
     /// <summary>The answer to a question on the side.</summary>
     Aside,
 }
@@ -35,7 +38,7 @@ internal sealed record TranscriptEntry(EntryKind Kind, string Text, bool Streami
     /// <summary>How a tool call is doing.</summary>
     public ToolStatus Status { get; init; }
 
-    /// <summary>A tool call's arguments in full.</summary>
+    /// <summary>A tool call's arguments in full; what stands beside the logo.</summary>
     public string Detail { get; init; } = "";
 
     /// <summary>How many tools the call's sub-agent has used.</summary>
@@ -314,6 +317,9 @@ internal sealed class TuiState : IRunView
 
     /// <summary>AddNotice shows a local message; it is never sent to the model.</summary>
     public void AddNotice(string text) => _transcript.Add(new TranscriptEntry(EntryKind.System, text));
+
+    /// <summary>AddLogo shows the logo with two lines beside it, or text alone where there is no room.</summary>
+    public void AddLogo(string text, string first, string second) => _transcript.Add(new TranscriptEntry(EntryKind.Logo, text) { Detail = first + "\n" + second });
 
     /// <summary>
     /// DrainSteering returns and clears the queued steering messages. The loop
