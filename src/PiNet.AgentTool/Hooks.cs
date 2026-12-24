@@ -147,7 +147,7 @@ public sealed partial class HookRunner
             WorkingDirectory = Dir,
         };
         info.ArgumentList.Add("-c");
-        info.ArgumentList.Add(hook.Command);
+        info.ArgumentList.Add(ProcessJob.Gate(hook.Command));
         foreach (var name in HiddenEnvironment)
         {
             info.Environment.Remove(name);
@@ -171,8 +171,8 @@ public sealed partial class HookRunner
         var pumps = Task.WhenAll(
             BashTool.PumpAsync(process.StandardOutput.BaseStream, output.Append),
             BashTool.PumpAsync(process.StandardError.BaseStream, errors.Append));
-        // Not awaited: a hook need not read it.
-        _ = WriteAsync(process.StandardInput.BaseStream, [.. JsonSerializer.SerializeToUtf8Bytes(input, Options), (byte)'\n']); // a whole line, for "read"
+        // Not awaited: a hook need not read it. The first line lets it begin.
+        _ = WriteAsync(process.StandardInput.BaseStream, [.. ProcessJob.GateLine, .. JsonSerializer.SerializeToUtf8Bytes(input, Options), (byte)'\n']); // a whole line, for "read"
 
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(hook.Timeout);

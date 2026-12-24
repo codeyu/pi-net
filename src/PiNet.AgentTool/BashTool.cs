@@ -236,7 +236,7 @@ public sealed class BashTool : IAgentTool
         };
         // ArgumentList quotes each argument correctly; no hand-built command line.
         startInfo.ArgumentList.Add("-c");
-        startInfo.ArgumentList.Add(a.Command);
+        startInfo.ArgumentList.Add(ProcessJob.Gate(a.Command));
         foreach (var name in HiddenEnvironment)
         {
             startInfo.Environment.Remove(name);
@@ -256,10 +256,9 @@ public sealed class BashTool : IAgentTool
             process.Dispose();
             throw new InvalidOperationException($"cannot start shell \"{shell}\": {e.Message}", e);
         }
-        // Right after Start, before bash has had time to start anything.
         var group = OperatingSystem.IsWindows() ? ProcessJob.TryAssign(process, killOnClose: a.RunInBackground) : null;
-        // No input: a command that reads stdin (e.g. a bare `cat`) sees EOF at
-        // once instead of waiting forever (Go: Stdin = nil → os.DevNull).
+        // Now it may begin (see ProcessJob.Gate). No input: a command that reads stdin
+        // (e.g. a bare `cat`) sees EOF at once instead of waiting forever (Go: Stdin = nil → os.DevNull).
         process.StandardInput.Close();
         if (a.RunInBackground)
         {
