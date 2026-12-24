@@ -30,10 +30,14 @@ public static class Reminders
     /// <summary>What a reminder is about that wants the model to go on; see <see cref="AsUserMessage"/>.</summary>
     public const string NotDone = "not-done";
 
+    /// <summary>What a reminder is about that repeats the user's goal.</summary>
+    public const string Goal = "goal";
+
     /// <summary>AsUserMessage is how the model sees a reminder. All protocols have user messages; system messages in the middle, only some.</summary>
     internal static UserMessage AsUserMessage(ReminderMessage reminder) => new([new TextContent(
         "<system-reminder>\nThis is from pinet, the program you run in, not from the user. " +
-        (reminder.About == NotDone
+        (reminder.About == Goal ? "It is about the goal that the user has set.\n\n"
+            : reminder.About == NotDone
             // It must know when the check runs: told to "go on until it passes", a model
             // rewrote one file again and again and waited for a result.
             ? "The user has set up a check of your work. It runs each time you finish, and just now it did not pass. " +

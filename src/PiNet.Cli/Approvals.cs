@@ -24,7 +24,7 @@ internal sealed class Approvals(TrustStore store, string cwd, bool approved = fa
     /// data there. A search goes only to the search engine. (pigo lists the tools that ask, so the tools of its
     /// plugins never do.)
     /// </summary>
-    internal static readonly string[] FreeTools = ["read", "grep", "find", "todo", "bash_output", "kill_bash", "websearch", "skill", "task"];
+    internal static readonly string[] FreeTools = ["read", "grep", "find", "todo", "bash_output", "kill_bash", "websearch", "skill", "task", "goal"];
 
     internal const string Refused =
         "the user did not allow this tool call, so it did not run. Do not try to get the same effect another way; ask the user how to go on";

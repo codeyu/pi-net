@@ -266,12 +266,14 @@ internal static class CliApp
             hooks.SessionId = () => session.Header.Id;
             hooks.Resumed = session.Context.Messages.Count > 0;
             hooks.Add(slash);
+            var goals = new Goals();
+            goals.Add(slash, tools.Count > 0);
             notices = [.. notices, .. hooks.Notices([.. tools.Select(t => t.Name)])];
             if (tools.Count > 0 && approvals.StartNotice is { } asks)
             {
                 notices = [asks, .. notices];
             }
-            var exit = await frontEnd(new InteractiveSetup(active, tools, credentials, session, slash, approvals, notices, cwd) { Jobs = jobs, Counts = counts, Hooks = hooks });
+            var exit = await frontEnd(new InteractiveSetup(active, tools, credentials, session, slash, approvals, notices, cwd) { Jobs = jobs, Counts = counts, Hooks = hooks, Goals = goals });
             await hooks.EndAsync(SecretsOf(credentials), hook => stderr.WriteLine("pinet: " + RunReader.HookLine(hook)));
             return exit;
         }

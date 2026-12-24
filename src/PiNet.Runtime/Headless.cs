@@ -213,6 +213,10 @@ public static class Headless
                 envelope["hook"] = e.Hook;
                 envelope["text"] = e.Text;
                 break;
+            case GoalEvent e:
+                envelope["status"] = e.Status;
+                envelope["text"] = e.Text;
+                break;
             case WaitEvent e:
                 envelope["waitMs"] = (long)e.Wait.TotalMilliseconds;
                 envelope["reason"] = e.Reason;

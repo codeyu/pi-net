@@ -215,6 +215,7 @@ pigo 有不少提交只改文档（如 112～135 写电子书，314～329 建网
 | `json.Unmarshal` 忽略不认识的字段 | `JsonUnmappedMemberHandling.Disallow`：不认识就是错误 | 第 76 篇 |
 | `regexp` 总是线性时间 | `RegexOptions.NonBacktracking`，不支持反向引用 | 第 76 篇 |
 | 装饰 `OnStop func(...)` 字段 | `RunConfig.OnStop` 委托，返回要加入的消息或 `null` | 第 77 篇 |
+| 带 `sync.RWMutex` 的状态对象 | 只在运行之间改变的状态不加锁，跨线程的计数用 `Interlocked` | 第 78 篇 |
 | `glamour`（内部用 `goldmark`） | `Markdig` 解析，`MarkdownView` 显示 | 第 44 篇 |
 | `spinner.Tick` 消息循环 | `IApp.NextDueMs` 加 `Spinner.Frame(…, nowMs, …)` | 第 43 篇 |
 | `bool` 加位置两个字段 | 可空元组 `(int, int)?`，`null` 表示跟随 | 第 42 篇 |
@@ -333,6 +334,7 @@ pigo 有不少提交只改文档（如 112～135 写电子书，314～329 建网
 | 75.1 | .NET 专属：限额用完了，等到它恢复 | [0075-1](0075-1-wait-for-the-limit.md) | [ ] | [ ] | [ ] | [ ] |
 | 76 | 第 12 组：工具执行前后，运行你的脚本 | [0076](0076-tool-hooks.md) | [ ] | [ ] | [ ] | [ ] |
 | 77 | 第 12 组：测试没有通过，就不能停 | [0077](0077-lifecycle-hooks.md) | [ ] | [ ] | [ ] | [ ] |
+| 78 | 第 13 组：给它一个目标，然后离开 | [0078](0078-goal.md) | [ ] | [ ] | [ ] | [ ] |
 
 ### 薄弱点清单
 

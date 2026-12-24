@@ -145,6 +145,9 @@ internal sealed record InteractiveSetup(
     /// <summary>The user's commands around tool calls.</summary>
     public UserHooks? Hooks { get; init; }
 
+    /// <summary>What the user has set with /goal.</summary>
+    public Goals Goals { get; init; } = new();
+
     /// <summary>Images loads the images in what the user types.</summary>
     public PromptImages Images => new(Cwd, () => Active.ImageObjection, () => Clipboard.For(_ => false).ReadImage?.Invoke());
 }
@@ -495,8 +498,10 @@ internal static class Conversation
             var cancel = new CancellationTokenSource();
             var agentContext = setup.Session.Context;
             var loop = setup.Active.NewLoop(setup.Credentials);
+            var goals = setup.Goals;
+            agentContext.Tools = [.. goals.ToolsWith(setup.Tools)];
             var batch = CliApp.NewBatch(
-                CliApp.WithSubAgents(setup.Tools, setup.Credentials, loop, setup.Cwd, Approve, setup.Hooks), setup.Credentials,
+                goals.ToolsWith(CliApp.WithSubAgents(setup.Tools, setup.Credentials, loop, setup.Cwd, Approve, setup.Hooks)), setup.Credentials,
                 Approve(late), setup.Hooks);
             if (prompt is null)
             {
@@ -511,31 +516,49 @@ internal static class Conversation
             }
             var question = prompt.ToMessage();
             agentContext.Messages.Add(question);
+            var onGoal = goals.Begin(question);
+            var before = setup.Hooks?.Before(secrets, question);
+            var stop = setup.Hooks?.Stop(secrets, HookEvents.Stop);
             var config = new RunConfig
             {
                 Loop = loop,
                 Batch = batch,
-                Reminders = CliApp.NewReminders(setup.Jobs, setup.Tools),
+                Reminders = [.. CliApp.NewReminders(setup.Jobs, setup.Tools), goals.Remind],
                 // Bridge the front end's steering queue into the loop's per-turn hook.
                 GetSteeringMessages = async ct =>
                 {
                     IReadOnlyList<UserMessage> messages = [.. steering().Select(p => p.ToMessage())];
                     return setup.Hooks is null ? messages : await setup.Hooks.SteeringAsync(secrets, messages, late, ct);
                 },
-                BeforeFirstRequest = setup.Hooks?.Before(secrets, question),
-                OnStop = setup.Hooks?.Stop(secrets, HookEvents.Stop),
+                BeforeFirstRequest = !onGoal ? before : async (context, emit, ct) =>
+                {
+                    await emit(new GoalEvent("started", goals.Started(!setup.Approvals.IsTrusted)), ct);
+                    return before is null ? [] : await before(context, emit, ct);
+                },
+                ShouldStopAfterTurn = onGoal ? (context, ct) => goals.AfterTurnAsync(context, late, ct) : null,
+                OnStop = onGoal ? goals.OnStop(stop) : stop,
             };
             var stream = AgentRunner.StartRun(agentContext, config, cancel.Token);
             events.SetResult(stream);
             return new StartedRun(stream, cancel, () =>
             {
+                goals.Settle();
                 setup.Session.Files.End(question); // first: saving can fail
                 if (agentContext.Messages.Count > 0) // a hook can refuse the first prompt
                 {
                     setup.Session.Save(model, providerName);
                 }
             })
-            { Observe = setup.Counts.Apply };
+            {
+                Observe = ev =>
+                {
+                    setup.Counts.Apply(ev);
+                    if (onGoal)
+                    {
+                        goals.Observe(ev);
+                    }
+                },
+            };
         };
     }
 }

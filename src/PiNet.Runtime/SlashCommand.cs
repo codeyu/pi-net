@@ -58,6 +58,12 @@ public sealed record SlashCommand(
     /// <summary>Refusal is asked before the command runs. A text says why it must not.</summary>
     public Func<string?>? Refusal { get; init; }
 
+    /// <summary>
+    /// Ask is for a command that sometimes is an action and sometimes a question to the
+    /// model, as /goal. It runs instead of Run, and returns the prompt or a status.
+    /// </summary>
+    public Func<string, (string? Prompt, string Status)>? Ask { get; init; }
+
     /// <summary>Usage is the name and what comes after it.</summary>
     public string Usage => $"/{Name}{(ArgumentHint.Length > 0 ? " " + ArgumentHint : "")}";
 
@@ -231,6 +237,11 @@ public sealed class SlashRegistry
         if (command.Refusal?.Invoke() is { } why)
         {
             return new SlashResolution("", Error: why);
+        }
+        if (command.Ask is not null)
+        {
+            var (question, status) = command.Ask(args);
+            return question is null ? new("", IsCommand: true, Status: status) : new(question, IsCommand: true);
         }
         var prompt = command.Run(args);
         if (command.IsAction)

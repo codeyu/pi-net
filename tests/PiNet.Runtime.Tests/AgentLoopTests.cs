@@ -229,9 +229,13 @@ public class AgentLoopTests
         var quit = new LoopTool("quit", _ => Task.FromResult(new AgentToolResult([new TextContent("bye")]) { Terminate = true }));
         var config = NewRunConfig(ScriptedStream([OneToolAssistant("c1", "quit"), EndTurn()]), quit);
 
+        // The tools have ended the run, so nobody is asked for more input.
+        var asked = false;
+        config = With(config, followUp: (_, _) => { asked = true; return ValueTask.FromResult<IReadOnlyList<AgentMessage>>([]); });
         var (events, _) = await Collect(AgentLoop.Start(NewContext(User()), config));
 
         Assert.Equal(1, Count(events, EventTypes.TurnStart));
+        Assert.False(asked);
     }
 
     [Fact]

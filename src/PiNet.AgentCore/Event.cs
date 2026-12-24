@@ -35,6 +35,7 @@ public static class EventTypes
     public const string Reminder = "reminder";
     public const string Wait = "wait";
     public const string Hook = "hook";
+    public const string Goal = "goal";
 }
 
 /// <summary>AgentStartEvent is emitted once when a loop run begins.</summary>
@@ -132,6 +133,12 @@ public sealed record CompactionEndEvent(int TokensBefore, int TokensAfter, int S
 public sealed record HookEvent(string Hook, string Command, string Text) : AgentEvent
 {
     public override string EventType => EventTypes.Hook;
+}
+
+/// <summary>GoalEvent is emitted when the work on a goal ends. Status is complete, blocked or paused; Text says what was done, or why.</summary>
+public sealed record GoalEvent(string Status, string Text) : AgentEvent
+{
+    public override string EventType => EventTypes.Goal;
 }
 
 /// <summary>WaitEvent is emitted when the provider is busy or a limit is reached, and the request is sent again after Wait.</summary>

@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Implementation Notes — pi-net 第 78 篇（路线图第 13 组第 1 部分）</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: #FAF9F6;
+      color: #1a1a1a;
+      padding: 2.5rem 2rem;
+      line-height: 1.7;
+    }
+    .container { max-width: 800px; margin: 0 auto; }
+    h1 { font-size: 1.376rem; font-weight: 700; margin-bottom: 0.25rem; }
+    .meta { color: #8B8680; font-size: 0.8125rem; margin-bottom: 2rem; }
+    h2 {
+      font-size: 1rem;
+      font-weight: 600;
+      margin-top: 2rem;
+      margin-bottom: 0.76rem;
+      padding-bottom: 0.376rem;
+      border-bottom: 1px solid #E8E4DE;
+      display: flex; align-items: center; gap: 0.5rem;
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+    .dot.design { background: #5B8A72; }
+    .dot.deviation { background: #D97767; }
+    .dot.tradeoff { background: #4A6FA5; }
+    .dot.question { background: #D4A843; }
+    .item {
+      background: #FFFFFF;
+      border: 1px solid #E8E4DE;
+      border-radius: 8px;
+      padding: 1rem 1.25rem;
+      margin-bottom: 0.76rem;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.03);
+    }
+    .item h3 { font-size: 0.876rem; font-weight: 600; margin-bottom: 0.376rem; }
+    .item p { font-size: 0.8125rem; color: #4A4540; margin-bottom: 0.376rem; }
+    .label {
+      display: inline-block; font-size: 0.6876rem; font-weight: 500;
+      padding: 0.125rem 0.5rem; border-radius: 4px; margin-right: 0.376rem;
+    }
+    .label-design { background: #F5F8F6; color: #5B8A72; border: 1px solid #5B8A72; }
+    .label-deviation { background: #FFF5F0; color: #D97767; border: 1px solid #D97767; }
+    .label-tradeoff { background: #F0F4F8; color: #4A6FA5; border: 1px solid #4A6FA5; }
+    .label-question { background: #FDF8F0; color: #D4A843; border: 1px solid #D4A843; }
+    .none { color: #B0AAA4; font-style: italic; font-size: 0.8125rem; }
+    code { background: #F0EEE9; padding: 0.05rem 0.3rem; border-radius: 3px; font-size: 0.78rem; }
+    .footer { text-align: center; margin-top: 2.5rem; color: #B0AAA4; font-size: 0.6876rem; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Implementation Notes</h1>
+    <p class="meta">pi-net 第 78 篇 &mdash; 路线图第 13 组第 1 部分：<code>/goal</code> &mdash; 2026-12-24</p>
+    <p class="meta">对应 pigo 第 167 个提交；结构仿照 pigo 的决策记录（MIT, &copy; smallnest），内容是 C# 实现中的决策。</p>
+
+    <h2><span class="dot design"></span> Design Decisions</h2>
+    <div class="item">
+      <h3><span class="label label-design">Design</span> 使用循环已有的 <code>OnStop</code> 和 <code>ShouldStopAfterTurn</code></h3>
+      <p>目标只是一种运行，不需要另一个循环。两个界面都可以用。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Design</span> 斜杠命令可以有时是操作，有时是给模型的话（<code>SlashCommand.Ask</code>）</h3>
+      <p><code>/goal</code> 显示状态，<code>/goal x</code> 开始运行。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Design</span> 运行开始时才算开始（<code>Begin</code>）</h3>
+      <p>目标里的图片可能读不了，那时没有运行。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Design</span> 工具在第一个目标时加上，之后不去掉</h3>
+      <p>工具的列表改变，服务商的缓存就没有用了。</p>
+    </div>
+
+    <h2><span class="dot deviation"></span> Deviations</h2>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 每次请求以后检查 token 上限，输入也算</h3>
+      <p>pigo 只在模型停下时检查：上限 1000，实际用了 41000。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 说完成以后运行 <code>Stop</code> hook</h3>
+      <p>pigo 直接结束。为此，工具结束运行时也经过 <code>OnStop</code>。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 不检查总结里的词</h3>
+      <p>pigo 拒绝 “Fixed the code that failed to compile”。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 出错以后是暂停</h3>
+      <p>pigo 仍然是 active，不能 <code>resume</code>。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 只在需要时重复目标</h3>
+      <p>pigo 每次请求都重复；这里的对话只增加，不修改。</p>
+    </div>
+
+    <h2><span class="dot tradeoff"></span> Tradeoffs</h2>
+    <div class="item">
+      <h3><span class="label label-tradeoff">Tradeoff</span> 上限会超过一点</h3>
+      <p>请求结束以后才知道用了多少。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-tradeoff">Tradeoff</span> 没有默认的 token 上限</h3>
+      <p>合适的数字因人而异；普通的运行也没有。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-tradeoff">Tradeoff</span> 服务商不说用量时，有上限的目标不能运行</h3>
+      <p>好过一个没有作用的上限。</p>
+    </div>
+
+    <div class="item">
+      <h3><span class="label label-question">Question</span> 要不要把目标保存到会话里</h3>
+      <p>现在不保存，与 pigo 相同。对话还在，可以再输入一次。</p>
+    </div>
+    <p class="footer">pi-net implementation notes</p>
+  </div>
+</body>
+</html>

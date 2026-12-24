@@ -69,7 +69,7 @@ public sealed class RunConfig
     public Func<AgentContext, EmitFunc, CancellationToken, ValueTask<IReadOnlyList<AgentMessage>>>? BeforeFirstRequest { get; init; }
 
     /// <summary>
-    /// OnStop runs when the model has nothing more to do, and returns a message with which
+    /// OnStop runs when the model has nothing more to do or its tools have ended the run, and returns a message with which
     /// it has to go on, or null. It must not do so for ever.
     /// </summary>
     public Func<AgentContext, EmitFunc, CancellationToken, ValueTask<AgentMessage?>>? OnStop { get; init; }
@@ -243,6 +243,7 @@ internal static class AgentLoop
 
         while (true) // outer loop: pending / follow-up messages
         {
+            var ended = false; // by the tools, so nothing follows but what OnStop wants
             while (true) // inner loop: turns until no tool calls
             {
                 // Before the request, not after the turn as in pigo: so a resumed long
@@ -303,7 +304,8 @@ internal static class AgentLoop
                 if (allTerminate)
                 {
                     // Every tool asked to terminate the run.
-                    return;
+                    ended = true;
+                    break;
                 }
                 if (await AfterTurnAsync(run, config, loop, hadToolExecution: true, ct))
                 {
@@ -313,7 +315,7 @@ internal static class AgentLoop
             }
 
             // Inner loop settled: consult follow-up messages.
-            if (config.GetFollowUpMessages is not null
+            if (!ended && config.GetFollowUpMessages is not null
                 && await config.GetFollowUpMessages(agentContext, ct) is { Count: > 0 } followUps)
             {
                 run.AddRange(followUps);
