@@ -142,6 +142,9 @@ internal sealed record InteractiveSetup(
     /// <summary>What the runs have used, for /status.</summary>
     public Counts Counts { get; init; } = new();
 
+    /// <summary>The user's commands around tool calls.</summary>
+    public UserHooks? Hooks { get; init; }
+
     /// <summary>Images loads the images in what the user types.</summary>
     public PromptImages Images => new(Cwd, () => Active.ImageObjection, () => Clipboard.For(_ => false).ReadImage?.Invoke());
 }
@@ -487,8 +490,8 @@ internal static class Conversation
             var agentContext = setup.Session.Context;
             var loop = setup.Active.NewLoop(setup.Credentials);
             var batch = CliApp.NewBatch(
-                CliApp.WithSubAgents(setup.Tools, setup.Credentials, loop, setup.Cwd, Approve), setup.Credentials,
-                Approve(async (ev, ct) => await (await events.Task).EmitAsync(ev, ct)));
+                CliApp.WithSubAgents(setup.Tools, setup.Credentials, loop, setup.Cwd, Approve, setup.Hooks), setup.Credentials,
+                Approve(async (ev, ct) => await (await events.Task).EmitAsync(ev, ct)), setup.Hooks);
             if (prompt is null)
             {
                 return new StartedRun(AgentRunner.Compact(agentContext, loop, cancel.Token), cancel, () =>

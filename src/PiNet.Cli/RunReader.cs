@@ -84,6 +84,9 @@ internal sealed class RunReader(IRunView view)
             case CompactionEndEvent end:
                 view.Notice($"{end.Summarized} messages summarized, the last {end.Kept} kept: ~{end.TokensBefore} → ~{end.TokensAfter} tokens");
                 break;
+            case HookEvent hook:
+                view.Notice(HookLine(hook));
+                break;
             case WaitEvent wait:
                 view.Notice(WaitLine(wait));
                 break;
@@ -147,6 +150,9 @@ internal sealed class RunReader(IRunView view)
         var (task, calls) = _subAgents.GetValueOrDefault(id, ("", 0));
         switch (ev)
         {
+            case HookEvent hook:
+                view.Notice($"[{task}] {HookLine(hook)}");
+                break;
             case WaitEvent wait:
                 view.Notice($"[{task}] {WaitLine(wait)}");
                 break;
@@ -190,6 +196,14 @@ internal sealed class RunReader(IRunView view)
     private void ShowReminder(ReminderMessage reminder) => view.Notice(ReminderLine(reminder));
 
     internal static string ReminderLine(ReminderMessage reminder) => "told the model: " + OneLine(Approvals.Visible(reminder.Text)).TrimEnd(' ', '…', ':');
+
+    /// <summary>HookLine is what a hook says: its first lines, for the model has them all.</summary>
+    internal static string HookLine(HookEvent hook)
+    {
+        const int Lines = 5;
+        var lines = Approvals.Visible(hook.Text).ReplaceLineEndings("\n").Split('\n');
+        return $"{hook.Hook} hook ({OneLine(Approvals.Visible(hook.Command))}): {string.Join('\n', lines.Take(Lines))}" + (lines.Length > Lines ? $"\n… {lines.Length - Lines} more lines" : "");
+    }
 
     private static string WaitLine(WaitEvent wait) =>
         $"trying again in {Math.Ceiling(wait.Wait.TotalSeconds)} seconds: {OneLine(Approvals.Visible(wait.Reason))}";

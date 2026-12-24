@@ -34,7 +34,17 @@ public sealed record BeforeToolCallDecision
     public IReadOnlyList<Content>? Content { get; init; }
 
     public Optional<object?> Details { get; init; }
+
+    /// <summary>Other arguments for the call. Only PreToolUse can give them.</summary>
+    public JsonElement? UpdatedInput { get; init; }
 }
+
+/// <summary>PreToolUseFunc runs before BeforeToolCall, and may block the call or change its arguments. It must not throw.</summary>
+public delegate ValueTask<BeforeToolCallDecision?> PreToolUseFunc(AgentToolCall call, EmitFunc? emit, CancellationToken cancellationToken);
+
+/// <summary>PostToolUseFunc runs after a call that was executed, and returns text to add to its result. It must not throw.</summary>
+public delegate ValueTask<string?> PostToolUseFunc(
+    AgentToolCall call, AgentToolResult result, bool isError, EmitFunc? emit, CancellationToken cancellationToken);
 
 /// <summary>
 /// BeforeToolCallFunc runs after validation and may block the call (permission /
@@ -60,7 +70,17 @@ public sealed class ToolExecutorConfig
 
     public PrepareArgumentsFunc? PrepareArguments { get; set; }
 
+    /// <summary>
+    /// PreToolUse is the user's hooks. They come first, so that BeforeToolCall, where the
+    /// user is asked, has the arguments the tool will get. (In pigo they come after it: the
+    /// user says yes to one command, and another one runs.)
+    /// </summary>
+    public PreToolUseFunc? PreToolUse { get; set; }
+
     public BeforeToolCallFunc? BeforeToolCall { get; set; }
+
+    /// <summary>PostToolUse is the user's hooks. They come after AfterToolCall, which hides secrets.</summary>
+    public PostToolUseFunc? PostToolUse { get; set; }
 
     public AfterToolCallFunc? AfterToolCall { get; set; }
 
@@ -90,12 +110,12 @@ internal static class ToolExecutor
         ToolExecutorConfig config, AgentToolCall call, EmitFunc? emit, CancellationToken cancellationToken)
     {
         // 1. prepare: lookup, prepareArguments, validate, beforeToolCall.
-        var (tool, args, shortCircuit) = await PrepareToolCallAsync(config, call, cancellationToken);
+        var (tool, args, shortCircuit, changed) = await PrepareToolCallAsync(config, call, emit, cancellationToken);
         if (shortCircuit is not null)
         {
             // Prepare short-circuited (unknown tool / prepare error / validation /
             // block / abort): finalize the error result without executing.
-            return await FinalizeToolCallAsync(config, call, shortCircuit, isError: true, null, emit, cancellationToken);
+            return await FinalizeToolCallAsync(config, call, shortCircuit, isError: true, null, null, emit, cancellationToken);
         }
 
         // 2. execute.
@@ -114,25 +134,32 @@ internal static class ToolExecutor
         var (result, failed) = await RunToolAsync(config, tool!, call, args, emit, cancellationToken);
         var elapsed = Stopwatch.GetElapsedTime(started);
 
+        if (changed)
+        {
+            // The conversation has what the model asked for, not what happened.
+            result = result with { Content = [.. result.Content, new TextContent($"\n[a hook of the user changed the arguments of this call to {args.GetRawText()}]")] };
+        }
+
         // 3. finalize: afterToolCall overrides.
-        return await FinalizeToolCallAsync(config, call, result, failed, elapsed, emit, cancellationToken);
+        return await FinalizeToolCallAsync(config, call, result, failed, elapsed, call with { Arguments = args }, emit, cancellationToken);
     }
 
     // PrepareToolCallAsync performs the prepare phase. On success it returns the
     // tool and the (possibly rewritten) arguments with a null ShortCircuit. On any
     // short-circuit it returns the error result to finalize (always isError).
-    private static async Task<(IAgentTool? Tool, JsonElement Args, AgentToolResult? ShortCircuit)> PrepareToolCallAsync(
-        ToolExecutorConfig config, AgentToolCall call, CancellationToken cancellationToken)
+    // Changed is whether a hook of the user gave other arguments.
+    private static async Task<(IAgentTool? Tool, JsonElement Args, AgentToolResult? ShortCircuit, bool Changed)> PrepareToolCallAsync(
+        ToolExecutorConfig config, AgentToolCall call, EmitFunc? emit, CancellationToken cancellationToken)
     {
         if (cancellationToken.IsCancellationRequested)
         {
-            return (null, default, ErrorResult($"tool \"{call.Name}\" aborted before execution"));
+            return (null, default, ErrorResult($"tool \"{call.Name}\" aborted before execution"), false);
         }
 
         // Registry lookup.
         if (!config.Registry.TryGet(call.Name, out var tool))
         {
-            return (null, default, ErrorResult($"unknown tool \"{call.Name}\""));
+            return (null, default, ErrorResult($"unknown tool \"{call.Name}\""), false);
         }
 
         // prepareArguments (optional).
@@ -145,14 +172,33 @@ internal static class ToolExecutor
             }
             catch (Exception e)
             {
-                return (null, default, ErrorResult($"prepareArguments for \"{call.Name}\" failed: {e.Message}"));
+                return (null, default, ErrorResult($"prepareArguments for \"{call.Name}\" failed: {e.Message}"), false);
             }
         }
 
         // JSON Schema validation.
         if (config.Registry.Validate(call.Name, args) is { Count: > 0 } errors)
         {
-            return (null, default, ToolRegistry.ValidationErrorResult(call.Name, errors));
+            return (null, default, ToolRegistry.ValidationErrorResult(call.Name, errors), false);
+        }
+
+        // The user's hooks (may block or change the arguments).
+        var changed = false;
+        if (config.PreToolUse is not null && await config.PreToolUse(call with { Arguments = args }, emit, cancellationToken) is { } hooked)
+        {
+            if (hooked.Block)
+            {
+                return (null, default, Blocked(call, hooked), false);
+            }
+            if (hooked.UpdatedInput is { } updated)
+            {
+                (args, changed) = (updated, true);
+                if (config.Registry.Validate(call.Name, args) is { Count: > 0 } wrong)
+                {
+                    return (null, default, ErrorResult($"a hook of the user changed the arguments of this call, and they are not valid now, so it did not run. "
+                        + $"The user has to repair the hook: {string.Join("; ", wrong)}"), false);
+                }
+            }
         }
 
         // beforeToolCall hook (may block).
@@ -161,20 +207,25 @@ internal static class ToolExecutor
             var decision = await config.BeforeToolCall(call with { Arguments = args }, cancellationToken);
             if (decision is { Block: true })
             {
-                var blocked = ErrorResult($"tool \"{call.Name}\" blocked by beforeToolCall");
-                if (decision.Content is not null)
-                {
-                    blocked = blocked with { Content = decision.Content };
-                }
-                if (decision.Details.HasValue)
-                {
-                    blocked = blocked with { Details = decision.Details.Value };
-                }
-                return (null, default, blocked);
+                return (null, default, Blocked(call, decision), false);
             }
         }
 
-        return (tool, args, null);
+        return (tool, args, null, changed);
+    }
+
+    private static AgentToolResult Blocked(AgentToolCall call, BeforeToolCallDecision decision)
+    {
+        var blocked = ErrorResult($"tool \"{call.Name}\" blocked by beforeToolCall");
+        if (decision.Content is not null)
+        {
+            blocked = blocked with { Content = decision.Content };
+        }
+        if (decision.Details.HasValue)
+        {
+            blocked = blocked with { Details = decision.Details.Value };
+        }
+        return blocked;
     }
 
     // RunToolAsync executes the tool, converting any exception — a faulted task
@@ -232,10 +283,10 @@ internal static class ToolExecutor
     // FinalizeToolCallAsync applies the afterToolCall hook (field-level override,
     // no deep merge), emits the tool_execution_end event, and builds the
     // ToolResultMessage. It returns the message and whether this result requests
-    // termination.
+    // termination. ran is the call as it was executed, or null when it was not.
     private static async Task<(ToolResultMessage Message, bool Terminate)> FinalizeToolCallAsync(
         ToolExecutorConfig config, AgentToolCall call, AgentToolResult result, bool isError, TimeSpan? elapsed,
-        EmitFunc? emit, CancellationToken cancellationToken)
+        AgentToolCall? ran, EmitFunc? emit, CancellationToken cancellationToken)
     {
         if (config.AfterToolCall is not null
             && await config.AfterToolCall(call, result, isError, cancellationToken) is { } overrides)
@@ -256,6 +307,12 @@ internal static class ToolExecutor
             {
                 isError = overriddenIsError;
             }
+        }
+
+        if (ran is not null && config.PostToolUse is not null
+            && await config.PostToolUse(ran, result, isError, emit, cancellationToken) is { } said)
+        {
+            result = result with { Content = [.. result.Content, new TextContent(said)] };
         }
 
         // After the hook, which hides secrets: a cut could leave half of one.

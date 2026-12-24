@@ -44,6 +44,9 @@ public sealed class HeadlessConfig
 
     /// <summary>Out receives the run output (final text or JSON lines). Required.</summary>
     public TextWriter? Out { get; init; }
+
+    /// <summary>Observe sees every event, in both modes.</summary>
+    public Action<AgentEvent>? Observe { get; init; }
 }
 
 /// <summary>
@@ -89,6 +92,7 @@ public static class Headless
         await foreach (var ev in stream.Events(CancellationToken.None))
         {
             stats.Apply(ev);
+            config.Observe?.Invoke(ev);
             if (config.Mode == HeadlessMode.StreamJson && writeError is null)
             {
                 try
@@ -204,6 +208,10 @@ public static class Headless
                 {
                     envelope["text"] = updateText;
                 }
+                break;
+            case HookEvent e:
+                envelope["hook"] = e.Hook;
+                envelope["text"] = e.Text;
                 break;
             case WaitEvent e:
                 envelope["waitMs"] = (long)e.Wait.TotalMilliseconds;

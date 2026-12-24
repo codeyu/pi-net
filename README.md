@@ -189,6 +189,7 @@ argument-hint: <文件> [重点]
 | `/session` | 显示会话的 ID、文件和大小 |
 | `/copy` | 复制最后一条回复 |
 | `/jobs` | 列出后台命令；`/jobs stop <编号>` 停止一个 |
+| `/hooks` | 列出工具执行前后运行的[脚本](#hooks) |
 | `/export [文件]` | 把对话写成文件，`.md`、`.html` 或 `.jsonl`；不会覆盖已有的文件 |
 | `/import <文件>` | 从 `.jsonl` 文件新建一个会话，接着聊 |
 | `/trust` | 显示执行前是否会询问；`/trust on`、`once`、`off` 可以改变 |
@@ -326,6 +327,48 @@ model = "openrouter/free"
 - key 不能写在这个文件里。
 - 设置了 `api_key_env` 时只读这个变量，不会改用平时的变量。
 - 不读取项目目录里的配置文件：别人的仓库不应该决定你的 key 发到哪里。
+
+## Hooks
+
+在工具执行之前或之后，运行你自己的脚本。写在 `config.toml` 里：
+
+```toml
+# 禁止 rm -r。退出码 2 表示不可以，stderr 是给模型的原因
+[[hooks.PreToolUse]]
+matcher = "bash"
+command = '''
+if grep -Eq 'rm +-[a-zA-Z]*r'; then
+  echo "rm -r is not allowed here; move the folder to ./trash instead" >&2
+  exit 2
+fi
+'''
+
+# 修改 C# 文件后自动编译，失败时告诉模型
+[[hooks.PostToolUse]]
+matcher = "write|edit"
+timeout = 120    # 秒，默认 60
+command = 'case "$PINET_FILE" in *.cs) dotnet build -v q >&2 || exit 2 ;; esac'
+```
+
+| 设置 | 说明 |
+|------|------|
+| `matcher` | 对哪些工具有效：`bash`、`write\|edit`，或正则表达式；不写表示全部 |
+| `command` | 用 bash 执行的命令 |
+| `timeout` | 最多等多少秒 |
+
+命令从标准输入得到一行 JSON：`event_type`、`session_id`、`project_dir`、`tool_name`、`tool_input`，之后的 hook 还有 `tool_response` 和 `is_error`。常用的内容也在环境变量里：`PINET_EVENT`、`PINET_TOOL`、`PINET_FILE`、`PINET_PROJECT_DIR`。
+
+| 退出码 | `PreToolUse` | `PostToolUse` |
+|--------|-------------|---------------|
+| 0 | 可以执行 | 没有话说 |
+| 2 | 禁止，stderr 是原因 | 把 stderr 告诉模型 |
+| 其他，或超时 | **不执行**，并说明 hook 出错 | 只告诉你 |
+
+退出码为 0 时，可以打印 JSON：`{"decision":"block","reason":"…"}`、`{"updatedInput":{…}}`（修改参数，只用于 `PreToolUse`）、`{"additionalContext":"…"}`（只用于 `PostToolUse`）。
+
+项目可以有自己的 hook，写在项目的 `.pinet/hooks.toml`，格式相同，**信任目录之后才运行**。`/hooks` 列出所有 hook。修改后要重新启动 pinet。
+
+Hook 能防止常见的错误，但它不是沙箱：同样的事可以用别的命令做到。它以你的身份运行，请只使用你看过的脚本。
 
 ## 模型与服务商
 

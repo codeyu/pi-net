@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Implementation Notes — pi-net 第 76 篇（路线图第 12 组第 1 部分）</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: #FAF9F6;
+      color: #1a1a1a;
+      padding: 2.5rem 2rem;
+      line-height: 1.7;
+    }
+    .container { max-width: 800px; margin: 0 auto; }
+    h1 { font-size: 1.376rem; font-weight: 700; margin-bottom: 0.25rem; }
+    .meta { color: #8B8680; font-size: 0.8125rem; margin-bottom: 2rem; }
+    h2 {
+      font-size: 1rem;
+      font-weight: 600;
+      margin-top: 2rem;
+      margin-bottom: 0.76rem;
+      padding-bottom: 0.376rem;
+      border-bottom: 1px solid #E8E4DE;
+      display: flex; align-items: center; gap: 0.5rem;
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+    .dot.design { background: #5B8A72; }
+    .dot.deviation { background: #D97767; }
+    .dot.tradeoff { background: #4A6FA5; }
+    .dot.question { background: #D4A843; }
+    .item {
+      background: #FFFFFF;
+      border: 1px solid #E8E4DE;
+      border-radius: 8px;
+      padding: 1rem 1.25rem;
+      margin-bottom: 0.76rem;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.03);
+    }
+    .item h3 { font-size: 0.876rem; font-weight: 600; margin-bottom: 0.376rem; }
+    .item p { font-size: 0.8125rem; color: #4A4540; margin-bottom: 0.376rem; }
+    .label {
+      display: inline-block; font-size: 0.6876rem; font-weight: 500;
+      padding: 0.125rem 0.5rem; border-radius: 4px; margin-right: 0.376rem;
+    }
+    .label-design { background: #F5F8F6; color: #5B8A72; border: 1px solid #5B8A72; }
+    .label-deviation { background: #FFF5F0; color: #D97767; border: 1px solid #D97767; }
+    .label-tradeoff { background: #F0F4F8; color: #4A6FA5; border: 1px solid #4A6FA5; }
+    .label-question { background: #FDF8F0; color: #D4A843; border: 1px solid #D4A843; }
+    .none { color: #B0AAA4; font-style: italic; font-size: 0.8125rem; }
+    code { background: #F0EEE9; padding: 0.05rem 0.3rem; border-radius: 3px; font-size: 0.78rem; }
+    .footer { text-align: center; margin-top: 2.5rem; color: #B0AAA4; font-size: 0.6876rem; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Implementation Notes</h1>
+    <p class="meta">pi-net 第 76 篇 &mdash; 路线图第 12 组第 1 部分：工具执行前后的 hook &mdash; 2026-12-24</p>
+    <p class="meta">对应 pigo 第 257～261、266～268、270 个提交；结构仿照 pigo 的决策记录（MIT, &copy; smallnest），内容是 C# 实现中的决策。</p>
+
+    <h2><span class="dot design"></span> Design Decisions</h2>
+    <div class="item">
+      <h3><span class="label label-design">Design</span> Hook 在询问用户之前</h3>
+      <p>Hook 可以修改参数，用户要看到最后执行的内容。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Design</span> 独立的 <code>PreToolUse</code> / <code>PostToolUse</code>，不和 <code>BeforeToolCall</code> 链接在一起</h3>
+      <p>顺序固定在执行器里：密钥先隐藏，没有执行的调用没有 <code>PostToolUse</code>。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Design</span> 环境变量里也有常用的内容</h3>
+      <p>Git Bash 没有 <code>jq</code>。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Design</span> Hook 只在启动时读取</h3>
+      <p>agent 在运行中不能给自己换一套规则。</p>
+    </div>
+
+    <h2><span class="dot deviation"></span> Deviations</h2>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> <code>PreToolUse</code> 出错时不执行（fail-closed）</h3>
+      <p>pigo 继续执行；它自己的例子在没有 <code>jq</code> 时放行 <code>rm -rf</code>。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 不认识的字段和 decision 是错误</h3>
+      <p>别的 agent 用 <code>deny</code>，不能当成同意。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> matcher 不区分大小写，匹配整个名字，没有对应的工具时提示</h3>
+      <p>写错的 matcher 在 pigo 里永远不匹配，也没有提示。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 参数或文件被 hook 改变时告诉模型</h3>
+      <p>对话里只有模型自己写的内容。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 项目的 hook 在单独的 <code>.pinet/hooks.toml</code></h3>
+      <p>项目不能设置地址或模型。</p>
+    </div>
+
+    <h2><span class="dot tradeoff"></span> Tradeoffs</h2>
+    <div class="item">
+      <h3><span class="label label-tradeoff">Tradeoff</span> 坏了的日志 hook 会停止工具</h3>
+      <p>错误马上可见，比悄悄失去保护好。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-tradeoff">Tradeoff</span> 信任的目录里，<code>git pull</code> 可以带来新的 hook</h3>
+      <p>信任的目录里，工具本来就不询问。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-tradeoff">Tradeoff</span> 每个匹配的调用都要启动 bash</h3>
+      <p>Windows 上大约 0.1 秒。没有 hook 时没有代价。</p>
+    </div>
+
+    <div class="item">
+      <h3><span class="label label-question">Question</span> 要不要单独确认项目的每个 hook</h3>
+      <p>现在由目录的信任决定，与项目命令一致。</p>
+    </div>
+    <p class="footer">pi-net implementation notes</p>
+  </div>
+</body>
+</html>

@@ -34,6 +34,7 @@ public static class EventTypes
     public const string CompactionEnd = "compaction_end";
     public const string Reminder = "reminder";
     public const string Wait = "wait";
+    public const string Hook = "hook";
 }
 
 /// <summary>AgentStartEvent is emitted once when a loop run begins.</summary>
@@ -125,6 +126,12 @@ public sealed record CompactionEndEvent(int TokensBefore, int TokensAfter, int S
     public Usage? Usage { get; init; }
 
     public override string EventType => EventTypes.CompactionEnd;
+}
+
+/// <summary>HookEvent is emitted when a hook of the user has something to say, or failed. Hook is when it ran, Command what it is.</summary>
+public sealed record HookEvent(string Hook, string Command, string Text) : AgentEvent
+{
+    public override string EventType => EventTypes.Hook;
 }
 
 /// <summary>WaitEvent is emitted when the provider is busy or a limit is reached, and the request is sent again after Wait.</summary>

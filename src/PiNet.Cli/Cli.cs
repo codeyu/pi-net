@@ -174,6 +174,8 @@ internal static class CliApp
         ModelChoice choice;
         ActiveModel active;
         LoadedFiles<Skill> loadedSkills;
+        UserHooks hooks;
+        var approvals = new Approvals(new TrustStore(Path.Combine(home, "trust.json")), cwd, options.Approve);
         try
         {
             settings = Configuration.Resolve(
@@ -198,6 +200,19 @@ internal static class CliApp
                 settings.NoTools ? null : settings.AllowedTools, settings.NoTools ? null : settings.DisallowedTools);
             // Only now, so that a list of tools can name it before there is a skill.
             tools = [.. tools.Where(t => t is not SkillTool { Offered.Count: 0 })];
+            IReadOnlyList<Hook> project = [];
+            string? unusable = null;
+            try
+            {
+                project = Configuration.LoadProjectHooks(UserHooks.ProjectFile(cwd));
+            }
+            catch (ConfigException e) when (!approvals.IsTrusted)
+            {
+                // In a trusted folder pinet ends here: a hook may forbid what is about to
+                // happen. Elsewhere they would not run in any case.
+                unusable = e.Message;
+            }
+            hooks = new UserHooks(settings.Hooks, project, approvals, cwd, credentials.VariablesInUse) { Unusable = unusable };
         }
         catch (Exception e) when (e is ArgumentException or ConfigException)
         {
@@ -233,7 +248,6 @@ internal static class CliApp
                 await stderr.WriteLineAsync("pinet: " + e.Message);
                 return ExitFailure;
             }
-            var approvals = new Approvals(new TrustStore(Path.Combine(home, "trust.json")), cwd, options.Approve);
             InteractiveSession session;
             try
             {
@@ -249,11 +263,14 @@ internal static class CliApp
             var (slash, notices) = SessionCommands.Load(
                 Path.Combine(home, "commands"), loadedSkills, active, approvals, session,
                 () => SessionExport.For(credentials), cwd, jobs, credentials, counts);
+            hooks.SessionId = () => session.Header.Id;
+            hooks.Add(slash);
+            notices = [.. notices, .. hooks.Notices([.. tools.Select(t => t.Name)])];
             if (tools.Count > 0 && approvals.StartNotice is { } asks)
             {
                 notices = [asks, .. notices];
             }
-            return await frontEnd(new InteractiveSetup(active, tools, credentials, session, slash, approvals, notices, cwd) { Jobs = jobs, Counts = counts });
+            return await frontEnd(new InteractiveSetup(active, tools, credentials, session, slash, approvals, notices, cwd) { Jobs = jobs, Counts = counts, Hooks = hooks });
         }
 
         HeadlessMode mode;
@@ -322,15 +339,27 @@ internal static class CliApp
             await active.LoadAsync(cancellationToken); // which levels the model has
         }
         var loop = active.NewLoop(credentials);
+        hooks.SessionId = () => saved?.Header.Id;
+        foreach (var notice in hooks.Notices([.. tools.Select(t => t.Name)]))
+        {
+            await stderr.WriteLineAsync("pinet: " + notice);
+        }
         var config = new HeadlessConfig
         {
+            Observe = ev =>
+            {
+                if ((ev is ToolExecutionUpdateEvent { PartialResult.Details: SubAgentProgress of } ? of.Event : ev) is HookEvent hook)
+                {
+                    stderr.WriteLine("pinet: " + RunReader.HookLine(hook));
+                }
+            },
             Mode = mode,
             Out = stdout,
             SessionId = saved?.Header.Id,
             Run = new RunConfig
             {
                 Loop = loop,
-                Batch = NewBatch(WithSubAgents(tools, credentials, loop, cwd), credentials),
+                Batch = NewBatch(WithSubAgents(tools, credentials, loop, cwd, hooks: hooks), credentials, hooks: hooks),
                 Reminders = NewReminders(jobs, tools),
             },
         };
@@ -657,7 +686,7 @@ internal static class CliApp
     /// gate but never connects it). approve, when given, has the last word on
     /// whether a call may run; without it, as in headless mode, nobody is asked.
     /// </summary>
-    internal static BatchConfig NewBatch(IReadOnlyList<IAgentTool> tools, CredentialStore credentials, BeforeToolCallFunc? approve = null)
+    internal static BatchConfig NewBatch(IReadOnlyList<IAgentTool> tools, CredentialStore credentials, BeforeToolCallFunc? approve = null, UserHooks? hooks = null)
     {
         var registry = new ToolRegistry();
         foreach (var tool in tools)
@@ -665,6 +694,7 @@ internal static class CliApp
             registry.Register(tool);
         }
         var gate = new SandboxGate { Secrets = SecretsOf(credentials) };
+        var user = hooks?.For(gate.Secrets);
         return new BatchConfig
         {
             Executor = new ToolExecutorConfig
@@ -674,6 +704,8 @@ internal static class CliApp
                 BeforeToolCall = approve is null ? gate.BeforeToolCallAsync
                     : async (call, ct) => await gate.BeforeToolCallAsync(call, ct) ?? await approve(call, ct),
                 AfterToolCall = gate.AfterToolCallAsync,
+                PreToolUse = user is null ? null : user.BeforeAsync,
+                PostToolUse = user is null ? null : user.AfterAsync,
             },
         };
     }
@@ -685,7 +717,7 @@ internal static class CliApp
     /// the sub-agent's own stream and from there to the run's.
     /// </summary>
     internal static IReadOnlyList<IAgentTool> WithSubAgents(
-        IReadOnlyList<IAgentTool> tools, CredentialStore credentials, LoopConfig loop, string cwd, Func<EmitFunc, BeforeToolCallFunc>? approve = null)
+        IReadOnlyList<IAgentTool> tools, CredentialStore credentials, LoopConfig loop, string cwd, Func<EmitFunc, BeforeToolCallFunc>? approve = null, UserHooks? hooks = null)
     {
         IReadOnlyList<IAgentTool> childTools = [.. tools.Where(t => t is not (TaskTool or BashOutputTool or KillBashTool)).Select(t => t is BashTool bash ? bash.WithoutJobs() : t)];
         return [.. tools.Select(t => t is not TaskTool task ? t : task.For(() => new SubAgentSpec
@@ -697,7 +729,7 @@ internal static class CliApp
             NewRunConfig = emit => new RunConfig
             {
                 Loop = loop,
-                Batch = NewBatch(childTools, credentials, approve?.Invoke(emit)),
+                Batch = NewBatch(childTools, credentials, approve?.Invoke(emit), hooks),
                 Reminders = NewReminders(null, childTools),
             },
         }))];

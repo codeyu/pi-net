@@ -212,6 +212,8 @@ pigo 有不少提交只改文档（如 112～135 写电子书，314～329 建网
 | `map[string]chan res`，每个调用等自己的 channel | `Dictionary<long, TaskCompletionSource<JsonElement>>` | 第 75 篇 |
 | 写的时候加 `sync.Mutex` | `Channel<byte[]>` 和一个负责写的任务，调用者可以马上取消 | 第 75 篇 |
 | `TestMain` 让测试程序同时是子进程 | 测试项目自己的 `Main`（`GenerateProgramFile` 为 `false`） | 第 75 篇 |
+| `json.Unmarshal` 忽略不认识的字段 | `JsonUnmappedMemberHandling.Disallow`：不认识就是错误 | 第 76 篇 |
+| `regexp` 总是线性时间 | `RegexOptions.NonBacktracking`，不支持反向引用 | 第 76 篇 |
 | `glamour`（内部用 `goldmark`） | `Markdig` 解析，`MarkdownView` 显示 | 第 44 篇 |
 | `spinner.Tick` 消息循环 | `IApp.NextDueMs` 加 `Spinner.Frame(…, nowMs, …)` | 第 43 篇 |
 | `bool` 加位置两个字段 | 可空元组 `(int, int)?`，`null` 表示跟随 | 第 42 篇 |
@@ -328,6 +330,7 @@ pigo 有不少提交只改文档（如 112～135 写电子书，314～329 建网
 | 74 | 第 11 组：把工作交给子 agent | [0074](0074-task-tool.md) | [ ] | [ ] | [ ] | [ ] |
 | 75 | 第 11 组：两个进程怎样对话 | [0075](0075-json-rpc.md) | [ ] | [ ] | [ ] | [ ] |
 | 75.1 | .NET 专属：限额用完了，等到它恢复 | [0075-1](0075-1-wait-for-the-limit.md) | [ ] | [ ] | [ ] | [ ] |
+| 76 | 第 12 组：工具执行前后，运行你的脚本 | [0076](0076-tool-hooks.md) | [ ] | [ ] | [ ] | [ ] |
 
 ### 薄弱点清单
 

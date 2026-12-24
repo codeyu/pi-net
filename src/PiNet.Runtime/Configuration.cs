@@ -45,6 +45,9 @@ public sealed record Config
 
     /// <summary>Provider name → its settings.</summary>
     public required IReadOnlyDictionary<string, ProviderSettings> Providers { get; init; }
+
+    /// <summary>The user's own hooks, not those of a project.</summary>
+    public required IReadOnlyList<Hook> Hooks { get; init; }
 }
 
 /// <summary>ProviderSettings is one [providers.NAME] table.</summary>
@@ -75,6 +78,8 @@ public sealed record ConfigLayer
     public IReadOnlyList<string>? DisallowedTools { get; init; }
 
     public IReadOnlyDictionary<string, ProviderSettings>? Providers { get; init; }
+
+    public IReadOnlyList<Hook>? Hooks { get; init; }
 }
 
 /// <summary>ConfigException reports an invalid configuration.</summary>
@@ -169,6 +174,7 @@ public static partial class Configuration
                 "no_tui" => layer with { NoTui = Flag(name, value) },
                 "allowed_tools" => layer with { AllowedTools = List(name, value) },
                 "disallowed_tools" => layer with { DisallowedTools = List(name, value) },
+                "hooks" => layer with { Hooks = ReadHooks(value) },
                 "providers" => layer with { Providers = ReadProviders(value) },
                 "api_key" => throw new ConfigException("api_key does not belong in this file: set an environment variable, and name it with api_key_env under [providers.NAME] if it is not the usual one"),
                 "approve" => throw new ConfigException("approve cannot be set for every directory: use /trust on in the directories you trust, or --approve for one session"),
@@ -210,6 +216,7 @@ public static partial class Configuration
                 NoTui = layer.NoTui ?? merged.NoTui,
                 AllowedTools = layer.AllowedTools ?? merged.AllowedTools,
                 DisallowedTools = layer.DisallowedTools ?? merged.DisallowedTools,
+                Hooks = layer.Hooks ?? merged.Hooks,
             };
             foreach (var (name, settings) in layer.Providers ?? new Dictionary<string, ProviderSettings>())
             {
@@ -232,6 +239,7 @@ public static partial class Configuration
             AllowedTools = merged.AllowedTools,
             DisallowedTools = merged.DisallowedTools,
             Providers = providers,
+            Hooks = merged.Hooks ?? [],
         };
     }
 
@@ -277,6 +285,65 @@ public static partial class Configuration
         return providers;
     }
 
+    /// <summary>
+    /// LoadProjectHooks reads the hooks that came with a folder, from its
+    /// .pinet/hooks.toml. It is written as in config.toml, and has nothing else: see the
+    /// top of this file for why.
+    /// </summary>
+    /// <exception cref="ConfigException">As LoadFile.</exception>
+    public static IReadOnlyList<Hook> LoadProjectHooks(string path)
+    {
+        if (LoadFile(path) is not { } layer)
+        {
+            return [];
+        }
+        return layer with { Hooks = null } == new ConfigLayer()
+            ? [.. (layer.Hooks ?? []).Select(h => h with { OfProject = true })]
+            : throw new ConfigException($"{path}: only hooks belong in this file; the other settings are in your own config.toml");
+    }
+
+    private static List<Hook> ReadHooks(object value)
+    {
+        var hooks = new List<Hook>();
+        foreach (var (name, entries) in Table("hooks", value, "[[hooks.PreToolUse]]"))
+        {
+            if (!HookEvents.All.Contains(name))
+            {
+                throw new ConfigException($"hooks.{name}: there is no such event, only {string.Join(", ", HookEvents.All)}");
+            }
+            var where = "hooks." + name;
+            foreach (var entry in entries as TomlTableArray ?? throw new ConfigException($"{where} needs two brackets: [[{where}]]"))
+            {
+                var hook = new Hook(name, "");
+                foreach (var (key, setting) in entry)
+                {
+                    var field = $"{where}.{key}";
+                    hook = key switch
+                    {
+                        "command" => hook with { Command = Text(field, setting) },
+                        "matcher" => hook with { Matcher = Text(field, setting) },
+                        "timeout" => hook with { Timeout = setting is long and > 0 and <= 3600 and var seconds ? TimeSpan.FromSeconds(seconds) : throw new ConfigException($"{field} must be a number of seconds from 1 to 3600") },
+                        _ => throw new ConfigException($"unknown setting \"{field}\""),
+                    };
+                }
+                if (string.IsNullOrWhiteSpace(hook.Command))
+                {
+                    throw new ConfigException($"{where} needs a command");
+                }
+                try
+                {
+                    hook.Matches("");
+                }
+                catch (ArgumentException e)
+                {
+                    throw new ConfigException($"{where}.matcher cannot be used: {e.Message}", e);
+                }
+                hooks.Add(hook);
+            }
+        }
+        return hooks;
+    }
+
     /// <summary>Protocol checks the name of a protocol; name says where it was given.</summary>
     /// <exception cref="ConfigException">There is no such protocol.</exception>
     public static string Protocol(string name, string value) =>
@@ -291,8 +358,8 @@ public static partial class Configuration
 
     // The errors below never show the value: it may be a key in the wrong place.
 
-    private static TomlTable Table(string name, object value) =>
-        value as TomlTable ?? throw new ConfigException($"{name} must be a table, as in [providers.openrouter]");
+    private static TomlTable Table(string name, object value, string example = "[providers.openrouter]") =>
+        value as TomlTable ?? throw new ConfigException($"{name} must be a table, as in {example}");
 
     private static string Text(string name, object value) =>
         value as string ?? throw new ConfigException($"{name} must be text in quotes");
