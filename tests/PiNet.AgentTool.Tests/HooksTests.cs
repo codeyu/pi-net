@@ -13,7 +13,7 @@ public sealed class HooksTests : IDisposable
     private readonly List<AgentEvent> _events = [];
     private readonly List<string> _ran = [];
 
-    public void Dispose() => Directory.Delete(_dir, recursive: true);
+    public void Dispose() => TempFolder.Delete(_dir);
 
     private static Hook Pre(string command, string matcher = "") => new(HookEvents.PreToolUse, command) { Matcher = matcher };
 

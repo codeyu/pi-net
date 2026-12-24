@@ -202,7 +202,7 @@ public class SystemPromptTests
         }
         finally
         {
-            Directory.Delete(root, recursive: true);
+            TempFolder.Delete(root);
         }
     }
 
@@ -221,7 +221,7 @@ public class SystemPromptTests
         }
         finally
         {
-            Directory.Delete(wd, recursive: true);
+            TempFolder.Delete(wd);
         }
     }
 }

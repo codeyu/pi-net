@@ -20,7 +20,7 @@ public sealed class ConfigFileTests : IDisposable
     public void Dispose()
     {
         _server.Dispose();
-        Directory.Delete(_home, recursive: true);
+        TempFolder.Delete(_home);
     }
 
     private string Url => $"http://127.0.0.1:{((IPEndPoint)_server.LocalEndpoint).Port}/v1";

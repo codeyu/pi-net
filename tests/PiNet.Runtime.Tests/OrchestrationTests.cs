@@ -11,7 +11,7 @@ public sealed class OrchestrationTests : IDisposable
 {
     private readonly string _dir = Directory.CreateTempSubdirectory("pinet-orch-").FullName;
 
-    public void Dispose() => Directory.Delete(_dir, recursive: true);
+    public void Dispose() => TempFolder.Delete(_dir);
 
     private static JsonElement Args(string json) => JsonDocument.Parse(json).RootElement.Clone();
 

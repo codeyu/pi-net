@@ -15,7 +15,7 @@ public sealed class SessionTests : IDisposable
 
     private readonly SessionStore _store = new(Path.Combine(Path.GetTempPath(), "pinet-session-" + Guid.NewGuid().ToString("N"), "sessions"));
 
-    public void Dispose() => Directory.Delete(Path.GetDirectoryName(_store.Directory)!, recursive: true);
+    public void Dispose() => TempFolder.Delete(Path.GetDirectoryName(_store.Directory)!);
 
     private static JsonElement Args(string json) => JsonDocument.Parse(json).RootElement.Clone();
 

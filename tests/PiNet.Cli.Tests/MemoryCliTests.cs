@@ -12,7 +12,7 @@ public sealed class MemoryCliTests : IDisposable
     private readonly string _dir = Directory.CreateTempSubdirectory("pinet-memcli-").FullName;
     private readonly List<JsonNode> _requests = [];
 
-    public void Dispose() => Directory.Delete(_dir, true);
+    public void Dispose() => TempFolder.Delete(_dir);
 
     private string Home => Path.Combine(_dir, "home");
 
@@ -28,13 +28,7 @@ public sealed class MemoryCliTests : IDisposable
     private async Task<string> Run(string[] args, string[] replies, Func<InteractiveSetup, int>? interactive = null)
     {
         _requests.Clear();
-        using var server = new System.Net.HttpListener();
-        using (var probe = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0))
-        {
-            probe.Start();
-            server.Prefixes.Add($"http://localhost:{((System.Net.IPEndPoint)probe.LocalEndpoint).Port}/");
-        }
-        server.Start();
+        using var server = LocalServer.Start();
         var serving = Task.Run(async () =>
         {
             foreach (var delta in replies)

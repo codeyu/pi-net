@@ -19,7 +19,7 @@ public sealed class McpClientTests : IDisposable
         {
             try
             {
-                Directory.Delete(_dir, true);
+                TempFolder.Delete(_dir);
                 return;
             }
             catch (IOException) when (tries < 20)

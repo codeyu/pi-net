@@ -13,7 +13,7 @@ public sealed class SessionTreeTests : IDisposable
     {
         if (Directory.Exists(_store.Directory))
         {
-            Directory.Delete(_store.Directory, recursive: true);
+            TempFolder.Delete(_store.Directory);
         }
     }
 

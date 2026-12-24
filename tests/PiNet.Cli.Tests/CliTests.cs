@@ -25,7 +25,7 @@ public sealed class CliTests : IDisposable
     {
         if (Directory.Exists(_home))
         {
-            Directory.Delete(_home, recursive: true);
+            TempFolder.Delete(_home);
         }
     }
 
@@ -119,10 +119,8 @@ public sealed class CliTests : IDisposable
     // null is an error of the server. It returns what the server was asked.
     private async Task<(int Code, string Stdout, string Stderr, List<string> Requests)> Ask(string?[] answers, string home, params string[] args)
     {
-        using var server = new System.Net.HttpListener();
-        var url = $"http://localhost:{FreePort()}/";
-        server.Prefixes.Add(url);
-        server.Start();
+        using var server = LocalServer.Start();
+        var url = server.Prefixes.Single();
         var requests = new List<string>();
         var serving = Task.Run(async () =>
         {
@@ -334,7 +332,7 @@ public sealed class CliTests : IDisposable
         }
         finally
         {
-            Directory.Delete(cwd, true);
+            TempFolder.Delete(cwd);
         }
     }
 
@@ -644,10 +642,8 @@ public sealed class CliTests : IDisposable
     [InlineData(true)]
     public async Task TheModelLoadsASkillByItself(bool interactive)
     {
-        using var server = new System.Net.HttpListener();
-        var url = $"http://localhost:{FreePort()}/";
-        server.Prefixes.Add(url);
-        server.Start();
+        using var server = LocalServer.Start();
+        var url = server.Prefixes.Single();
         Write("test-skills/greet/SKILL.md", "---\ndescription: how to greet\n---\nSay ahoy. See words.md.");
         Write("test-skills/greet/words.md", "ahoy matey");
         var words = Path.Combine(Skills, "greet", "words.md");
@@ -684,7 +680,7 @@ public sealed class CliTests : IDisposable
         }
         finally
         {
-            Directory.Delete(cwd, true);
+            TempFolder.Delete(cwd);
         }
         await serving.WaitAsync(timeout.Token);
         Assert.Contains("1 skill can be loaded with the skill tool:\\n- greet: how to greet", requests[0]);
@@ -740,7 +736,7 @@ public sealed class CliTests : IDisposable
         }
         finally
         {
-            Directory.Delete(cwd, recursive: true);
+            TempFolder.Delete(cwd);
         }
     }
 
@@ -945,7 +941,7 @@ public sealed class CliTests : IDisposable
         }
         finally
         {
-            Directory.Delete(parent, recursive: true);
+            TempFolder.Delete(parent);
         }
     }
 
@@ -965,7 +961,7 @@ public sealed class CliTests : IDisposable
         }
         finally
         {
-            Directory.Delete(cwd, recursive: true);
+            TempFolder.Delete(cwd);
         }
     }
 
@@ -986,10 +982,8 @@ public sealed class CliTests : IDisposable
         // asks for a file that holds the key, then answers.
         Directory.CreateDirectory(_home);
         File.WriteAllText(Path.Combine(_home, "notes.txt"), "the key is fake-key-123456 ok");
-        using var server = new System.Net.HttpListener();
-        var url = $"http://localhost:{FreePort()}/";
-        server.Prefixes.Add(url);
-        server.Start();
+        using var server = LocalServer.Start();
+        var url = server.Prefixes.Single();
         var requests = new List<string>();
         var serving = Task.Run(async () =>
         {
@@ -1028,10 +1022,8 @@ public sealed class CliTests : IDisposable
     public async Task TheModelHearsThatABackgroundCommandHasEnded(bool interactive)
     {
         // As above: whoever runs this has a bash.
-        using var server = new System.Net.HttpListener();
-        var url = $"http://localhost:{FreePort()}/";
-        server.Prefixes.Add(url);
-        server.Start();
+        using var server = LocalServer.Start();
+        var url = server.Prefixes.Single();
         var requests = new List<string>();
         static string Bash(string arguments) => "{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"function\":{\"name\":\"bash\",\"arguments\":" + System.Text.Json.JsonSerializer.Serialize(arguments) + "}}]}";
         var serving = Task.Run(async () =>
@@ -1074,12 +1066,5 @@ public sealed class CliTests : IDisposable
             Assert.Equal((3, 2), ((int)end["stats"]!["requests"]!, (int)end["stats"]!["tools"]!["bash"]!["calls"]!));
             Assert.Contains("{\"type\":\"reminder\",\"about\":\"jobs\",\"text\":\"The background command bash_1 has ended", stdout.ToString());
         }
-    }
-
-    private static int FreePort()
-    {
-        using var probe = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
-        probe.Start();
-        return ((System.Net.IPEndPoint)probe.LocalEndpoint).Port;
     }
 }

@@ -131,7 +131,7 @@ public sealed class RemindersTests
         }
         finally
         {
-            Directory.Delete(folder, recursive: true);
+            TempFolder.Delete(folder);
         }
     }
 
@@ -150,15 +150,23 @@ public sealed class RemindersTests
         var folder = Directory.CreateTempSubdirectory("pinet-ends-").FullName;
         using var jobs = new BashJobs();
         var bash = new BashTool { Jobs = jobs, Dir = folder };
+        var told = "";
         async Task<BashJob> Start(string command)
         {
-            await bash.ExecuteAsync("1", JsonSerializer.SerializeToElement(new { command, run_in_background = true }), null, default);
+            var result = await bash.ExecuteAsync("1", JsonSerializer.SerializeToElement(new { command, run_in_background = true }), null, default);
+            told = result.Content.ContentToText();
             return jobs.All[^1];
         }
         Task Output(BashJob job) => new BashOutputTool(jobs).ExecuteAsync("1", JsonSerializer.SerializeToElement(new { bash_id = job.Id }), null, default);
         var source = Reminders.Jobs(jobs);
 
-        await Start("exit 4"); // bash_1: its first result has the end already
+        var first = await Start("exit 4");
+        if (!told.Contains("exited with code 4", StringComparison.Ordinal))
+        {
+            // Mostly its first result has the end already, but not on a slow computer.
+            await first.Ended.WaitAsync(TimeSpan.FromSeconds(20));
+            await Output(first);
+        }
         // They end when the test says so, however slow the computer is.
         var unseen = await Start("until [ -e go ]; do sleep 0.1; done; echo hi;\nexit 5");
         var read = await Start("until [ -e go ]; do sleep 0.1; done");
@@ -175,14 +183,7 @@ public sealed class RemindersTests
         running.Stop();
         await running.Ended.WaitAsync(TimeSpan.FromSeconds(20));
         Assert.Matches("^The background command bash_4 has ended \\(stopped\\): sleep 60 # x{189}…\n", source(new AgentContext())!.Text);
-        try
-        {
-            Directory.Delete(folder, recursive: true);
-        }
-        catch (IOException)
-        {
-            // Windows: a program that ends may hold its folder for a moment.
-        }
+        TempFolder.Delete(folder);
     }
 
     // ---- the results of one reply ----

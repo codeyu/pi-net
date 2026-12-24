@@ -20,7 +20,7 @@ public sealed class SearchToolsTests : IDisposable
         Write("debug.log", "hello log line\n");
     }
 
-    public void Dispose() => Directory.Delete(dir, recursive: true);
+    public void Dispose() => TempFolder.Delete(dir);
 
     private void Write(string rel, string content)
     {

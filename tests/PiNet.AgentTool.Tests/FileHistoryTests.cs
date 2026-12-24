@@ -9,7 +9,7 @@ public sealed class FileHistoryTests : IDisposable
     private readonly string _root = Directory.CreateTempSubdirectory("pinet-history-").FullName;
     private readonly FileHistory _history = new();
 
-    public void Dispose() => Directory.Delete(_root, recursive: true);
+    public void Dispose() => TempFolder.Delete(_root);
 
     private string At(string name) => Path.Combine(_root, name);
 
@@ -157,7 +157,7 @@ public sealed class FileHistoryTests : IDisposable
         Directory.CreateDirectory(At("d"));
         File.WriteAllText(At("d/a"), "old");
         await Write("d/a", "new");
-        Directory.Delete(At("d"), recursive: true);
+        TempFolder.Delete(At("d"));
         _history.End(Question("q"));
 
         _history.Rewind(0);

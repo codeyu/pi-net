@@ -18,7 +18,7 @@ public sealed class GoalsTests : IDisposable
         File.WriteAllText(Path.Combine(_dir, "a.txt"), "hello");
     }
 
-    public void Dispose() => Directory.Delete(_dir, recursive: true);
+    public void Dispose() => TempFolder.Delete(_dir);
 
     private static string Tool(string name, object args, int id = 1) => JsonSerializer.Serialize(new
     {
@@ -34,14 +34,8 @@ public sealed class GoalsTests : IDisposable
     // Every reply says that it took 100 + 10 tokens, unless tokens is false.
     private async Task Play(string[] replies, Action<InteractiveSetup> play, string[]? args = null, bool tokens = true)
     {
-        using var server = new System.Net.HttpListener();
-        using (var probe = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0))
-        {
-            probe.Start();
-            _baseUrl = $"http://localhost:{((System.Net.IPEndPoint)probe.LocalEndpoint).Port}/";
-        }
-        server.Prefixes.Add(_baseUrl);
-        server.Start();
+        using var server = LocalServer.Start();
+        _baseUrl = server.Prefixes.Single();
         var serving = Task.Run(async () =>
         {
             // One request too many gets an error, or the test would wait for ever.

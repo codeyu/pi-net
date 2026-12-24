@@ -22,7 +22,7 @@ public sealed class WriteToolTests : IDisposable
         {
             File.SetAttributes(f, FileAttributes.Normal);
         }
-        Directory.Delete(baseDir, recursive: true);
+        TempFolder.Delete(baseDir);
     }
 
     // RunWrite executes the tool through ToolExecutor, as the agent loop does.

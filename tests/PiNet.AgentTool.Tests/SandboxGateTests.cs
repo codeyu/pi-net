@@ -345,7 +345,7 @@ public class SandboxGateTests
         }
         finally
         {
-            Directory.Delete(dir, recursive: true);
+            TempFolder.Delete(dir);
         }
     }
 }

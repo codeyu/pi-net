@@ -25,7 +25,7 @@ public sealed class SessionExportTests : IDisposable
         SessionExport.Add(_slash, _session, () => _export, _dir);
     }
 
-    public void Dispose() => Directory.Delete(_dir, recursive: true);
+    public void Dispose() => TempFolder.Delete(_dir);
 
     private string Type(string line)
     {

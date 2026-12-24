@@ -24,7 +24,7 @@ public sealed class BranchCommandsTests : IDisposable
     {
         if (Directory.Exists(_store.Directory))
         {
-            Directory.Delete(_store.Directory, recursive: true);
+            TempFolder.Delete(_store.Directory);
         }
     }
 
@@ -157,7 +157,7 @@ public sealed class BranchCommandsTests : IDisposable
         Turn("q1", "a1");
         Turn("q2", "a2");
         var id = _session.Header.Id;
-        Directory.Delete(_store.Directory, recursive: true);
+        TempFolder.Delete(_store.Directory);
         File.WriteAllText(_store.Directory, "in the way");
         try
         {

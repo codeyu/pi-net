@@ -18,7 +18,7 @@ public sealed class UserHooksTests : IDisposable
         File.WriteAllText(Path.Combine(_dir, "a.txt"), "hello");
     }
 
-    public void Dispose() => Directory.Delete(_dir, recursive: true);
+    public void Dispose() => TempFolder.Delete(_dir);
 
     private void Own(string toml) => File.WriteAllText(Path.Combine(_dir, "home", "config.toml"), toml);
 
@@ -39,13 +39,7 @@ public sealed class UserHooksTests : IDisposable
 
     private async Task<(int Code, string Stdout, string Stderr)> Run(string[] args, string[] replies, Func<InteractiveSetup, int>? interactive = null)
     {
-        using var server = new System.Net.HttpListener();
-        using (var probe = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0))
-        {
-            probe.Start();
-            server.Prefixes.Add($"http://localhost:{((System.Net.IPEndPoint)probe.LocalEndpoint).Port}/");
-        }
-        server.Start();
+        using var server = LocalServer.Start();
         var serving = Task.Run(async () =>
         {
             foreach (var delta in replies)

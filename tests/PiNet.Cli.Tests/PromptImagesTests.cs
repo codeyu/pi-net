@@ -28,7 +28,7 @@ public sealed class PromptImagesTests : IDisposable
         File.WriteAllText(Path.Combine(_dir, "text.png"), "hello");
     }
 
-    public void Dispose() => Directory.Delete(_dir, recursive: true);
+    public void Dispose() => TempFolder.Delete(_dir);
 
     // Load shows the content: text as it is, an image as <type>.
     private string Load(string text, string? typed = null, Func<byte[]?>? clipboard = null)

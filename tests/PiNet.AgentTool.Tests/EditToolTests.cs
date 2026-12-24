@@ -10,7 +10,7 @@ public sealed class EditToolTests : IDisposable
 
     public EditToolTests() => Directory.CreateDirectory(root);
 
-    public void Dispose() => Directory.Delete(root, recursive: true);
+    public void Dispose() => TempFolder.Delete(root);
 
     private string Seed(string name, string content)
     {

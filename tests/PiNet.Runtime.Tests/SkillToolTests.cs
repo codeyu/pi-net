@@ -8,7 +8,7 @@ public sealed class SkillToolTests : IDisposable
 {
     private readonly string _dir = Directory.CreateTempSubdirectory("pinet-skilltool-").FullName;
 
-    public void Dispose() => Directory.Delete(_dir, true);
+    public void Dispose() => TempFolder.Delete(_dir);
 
     private static Skill New(string name, string description = "d", string body = "body", bool userOnly = false) =>
         new(name, description, new SkillFrontmatter { DisableModelInvocation = userOnly }, body, name + ".md");
@@ -115,7 +115,7 @@ public sealed class SkillToolTests : IDisposable
             Write($"full/z{i:00}", "");
         }
         Assert.EndsWith("z47\n…", skill.Instructions(""));
-        Directory.Delete(folder, true);
+        TempFolder.Delete(folder);
         Assert.Equal("See ref/a.md", skill.Instructions(""));
     }
 

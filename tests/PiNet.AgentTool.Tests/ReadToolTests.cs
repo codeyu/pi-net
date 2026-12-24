@@ -16,7 +16,7 @@ public sealed class ReadToolTests : IDisposable
         Directory.CreateDirectory(root);
     }
 
-    public void Dispose() => Directory.Delete(baseDir, recursive: true);
+    public void Dispose() => TempFolder.Delete(baseDir);
 
     // RunRead executes the tool the way the agent loop does, through
     // ToolExecutor, and returns the text plus the IsError flag the model sees.

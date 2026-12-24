@@ -2,26 +2,19 @@
 // tests use the SDK as a program does: from outside, over HTTP.
 
 using System.Net;
-using System.Net.Sockets;
 using System.Text.Json;
 
 namespace PiNet.Sdk.Tests;
 
 internal sealed class FakeModel : IDisposable
 {
-    private readonly HttpListener _server = new();
+    private readonly HttpListener _server = LocalServer.Start();
     private readonly Queue<string> _answers;
 
     public FakeModel(params string[] answers)
     {
         _answers = new(answers);
-        using (var probe = new TcpListener(IPAddress.Loopback, 0))
-        {
-            probe.Start();
-            Url = $"http://localhost:{((IPEndPoint)probe.LocalEndpoint).Port}/";
-        }
-        _server.Prefixes.Add(Url);
-        _server.Start();
+        Url = _server.Prefixes.Single();
         _ = ServeAsync();
     }
 

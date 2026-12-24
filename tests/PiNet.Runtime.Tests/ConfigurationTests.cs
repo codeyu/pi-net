@@ -9,7 +9,7 @@ public sealed class ConfigurationTests : IDisposable
 
     public ConfigurationTests() => Directory.CreateDirectory(_dir);
 
-    public void Dispose() => Directory.Delete(_dir, recursive: true);
+    public void Dispose() => TempFolder.Delete(_dir);
 
     private static Config Resolve(params ConfigLayer?[] layers) => Configuration.Resolve([Configuration.DefaultLayer(), .. layers]);
 

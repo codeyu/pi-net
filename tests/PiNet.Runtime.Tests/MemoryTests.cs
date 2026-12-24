@@ -11,7 +11,7 @@ public sealed class MemoryTests : IDisposable
 
     public MemoryTests() => _store = new(Path.Combine(_dir, "memory"), "p1");
 
-    public void Dispose() => Directory.Delete(_dir, true);
+    public void Dispose() => TempFolder.Delete(_dir);
 
     private static readonly UserMessage Question = new([new TextContent("q")]);
 

@@ -102,7 +102,7 @@ public class TuiAppTests
             Term.Dispose();
             if (Directory.Exists(Store.Directory))
             {
-                Directory.Delete(Store.Directory, recursive: true);
+                TempFolder.Delete(Store.Directory);
             }
         }
     }

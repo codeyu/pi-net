@@ -14,7 +14,7 @@ public sealed class StatusCommandTests : IDisposable
     public void Dispose()
     {
         _jobs.Dispose();
-        Directory.Delete(_dir, recursive: true);
+        TempFolder.Delete(_dir);
     }
 
     private string Status(ActiveModel? active = null, CredentialStore? credentials = null, Action<InteractiveSession>? prepare = null)

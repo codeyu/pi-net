@@ -211,7 +211,7 @@ public sealed class JsonRpcClientTests
         }
         finally
         {
-            Directory.Delete(here, true);
+            TempFolder.Delete(here);
         }
     }
 
@@ -239,7 +239,7 @@ public sealed class JsonRpcClientTests
         }
         finally
         {
-            Directory.Delete(dir, true);
+            TempFolder.Delete(dir);
         }
     }
 

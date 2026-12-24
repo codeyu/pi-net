@@ -15,7 +15,7 @@ public sealed class ReplTests : IDisposable
     {
         if (Directory.Exists(_store.Directory))
         {
-            Directory.Delete(_store.Directory, recursive: true);
+            TempFolder.Delete(_store.Directory);
         }
     }
 

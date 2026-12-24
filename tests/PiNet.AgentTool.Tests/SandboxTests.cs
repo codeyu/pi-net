@@ -14,7 +14,7 @@ public sealed class SandboxTests : IDisposable
         {
             Directory.Delete(d);
         }
-        Directory.Delete(baseDir, recursive: true);
+        TempFolder.Delete(baseDir);
     }
 
     private string NewDir(string name) => Directory.CreateDirectory(Path.Combine(baseDir, name)).FullName;

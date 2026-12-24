@@ -15,7 +15,7 @@ public sealed class SubAgentTests : IDisposable
     private readonly string _dir = Directory.CreateTempSubdirectory("pinet-sub-").FullName;
     private readonly List<JsonNode> _requests = [];
 
-    public void Dispose() => Directory.Delete(_dir, recursive: true);
+    public void Dispose() => TempFolder.Delete(_dir);
 
     private static string Tool(string name, object args) => JsonSerializer.Serialize(new
     {
@@ -46,13 +46,7 @@ public sealed class SubAgentTests : IDisposable
 
     private async Task<string> Run(string[] args, Queue<string> main, Queue<string> sub, Func<InteractiveSetup, int>? interactive = null)
     {
-        using var server = new global::System.Net.HttpListener();
-        using (var probe = new global::System.Net.Sockets.TcpListener(global::System.Net.IPAddress.Loopback, 0))
-        {
-            probe.Start();
-            server.Prefixes.Add($"http://localhost:{((global::System.Net.IPEndPoint)probe.LocalEndpoint).Port}/");
-        }
-        server.Start();
+        using var server = LocalServer.Start();
         var serving = Serve(server, main, sub);
         var (stdout, stderr) = (new StringWriter(), new StringWriter());
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));

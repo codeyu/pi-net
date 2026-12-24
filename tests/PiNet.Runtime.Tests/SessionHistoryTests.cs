@@ -13,7 +13,7 @@ public sealed class SessionHistoryTests : IDisposable
 
     private string Sessions => Path.Combine(_dir, "sessions");
 
-    public void Dispose() => Directory.Delete(_dir, true);
+    public void Dispose() => TempFolder.Delete(_dir);
 
     private static UserMessage User(string text) => new([new TextContent(text)]);
 

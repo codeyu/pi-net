@@ -19,7 +19,7 @@ public sealed class BashJobsTests : IDisposable
         {
             try
             {
-                Directory.Delete(_dir, recursive: true);
+                TempFolder.Delete(_dir);
                 return;
             }
             catch (IOException) when (i < 50)

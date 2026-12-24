@@ -28,14 +28,22 @@ public sealed class RetryTests
     private static AgentToolResult Text(string text) => new([new TextContent(text)]);
 
     private static async Task<(ToolResultMessage Message, List<AgentEvent> Events)> Run(
-        IAgentTool tool, string args = "{}", IReadOnlyList<TimeSpan>? delays = null, CancellationToken ct = default)
+        IAgentTool tool, string args = "{}", IReadOnlyList<TimeSpan>? delays = null, CancellationToken ct = default, Action? onRetry = null)
     {
         var registry = new ToolRegistry();
         registry.Register(tool);
         var events = new List<AgentEvent>();
         var (message, _) = await ToolExecutor.ExecuteToolCallAsync(
             new ToolExecutorConfig { Registry = registry, RetryDelays = delays ?? AtOnce }, new AgentToolCall("1", tool.Name, JsonSerializer.Deserialize<JsonElement>(args)),
-            (ev, _) => { events.Add(ev); return ValueTask.CompletedTask; }, ct);
+            (ev, _) =>
+            {
+                events.Add(ev);
+                if (ev is ToolExecutionUpdateEvent)
+                {
+                    onRetry?.Invoke();
+                }
+                return ValueTask.CompletedTask;
+            }, ct);
         return (message, events);
     }
 
@@ -88,7 +96,7 @@ public sealed class RetryTests
         }
         finally
         {
-            Directory.Delete(directory, recursive: true);
+            TempFolder.Delete(directory);
         }
     }
 
@@ -232,17 +240,16 @@ public sealed class RetryTests
                 "edit" => new EditTool { Root = directory },
                 _ => new WriteTool { Root = directory },
             };
-            var held = new FileStream(file, FileMode.Open, share == FileShare.None ? FileAccess.ReadWrite : FileAccess.Read, share);
-            var release = Task.Delay(900).ContinueWith(_ => held.Dispose(), TaskScheduler.Default);
-            var (message, events) = await Run(tool, args, [TimeSpan.FromSeconds(1.5)]);
-            await release;
+            using var held = new FileStream(file, FileMode.Open, share == FileShare.None ? FileAccess.ReadWrite : FileAccess.Read, share);
+            // Free as soon as the first try has failed, however long that took.
+            var (message, events) = await Run(tool, args, [TimeSpan.Zero], onRetry: held.Dispose);
             Assert.False(message.IsError, message.Content.ContentToText());
             Assert.Single(events.OfType<ToolExecutionUpdateEvent>());
             Assert.Equal(name == "read" ? "one" : "two", File.ReadAllText(file));
         }
         finally
         {
-            Directory.Delete(directory, recursive: true);
+            TempFolder.Delete(directory);
         }
     }
 }

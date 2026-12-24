@@ -17,7 +17,7 @@ public sealed class StatusBarTests : IDisposable
         {
             File.SetAttributes(file, FileAttributes.Normal); // git's objects are read-only
         }
-        Directory.Delete(_dir, recursive: true);
+        TempFolder.Delete(_dir);
     }
 
     private static ContextMeter Meter(int tokens) => new(new AgentContext { SystemPrompt = new string('x', tokens * 4) });

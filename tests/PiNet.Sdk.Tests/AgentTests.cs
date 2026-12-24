@@ -9,7 +9,7 @@ public sealed class AgentTests : IDisposable
     private const string Key = "fake-key-123456789";
     private readonly string _folder = Directory.CreateTempSubdirectory("pinet-sdk-").FullName;
 
-    public void Dispose() => Directory.Delete(_folder, recursive: true);
+    public void Dispose() => TempFolder.Delete(_folder);
 
     private Agent NewAgent(FakeModel model, IReadOnlyList<AgentFunction>? functions = null, IReadOnlyList<string>? tools = null,
         Func<ToolRequest, CancellationToken, ValueTask<bool>>? approve = null, int maxTurns = 50, string? instructions = null, bool readAgentsFile = false,
