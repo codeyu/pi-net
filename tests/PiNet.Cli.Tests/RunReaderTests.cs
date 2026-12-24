@@ -155,6 +155,8 @@ public class RunReaderTests
     [InlineData("find", """{"glob":"*.cs"}""", "find *.cs")]
     [InlineData("write", """{"path":"a","content":"long"}""", "write a")]
     [InlineData("edit", """{"path":"a","old_string":"x","new_string":"y","replace_all":true}""", """edit a {"replace_all":true}""")]
+    [InlineData("webfetch", """{"url":"https://a.example/x"}""", "webfetch https://a.example/x")]
+    [InlineData("websearch", """{"query":"tea","count":3}""", """websearch tea {"count":3}""")]
     [InlineData("bash_output", """{"bash_id":"bash_1","wait_ms":5}""", """bash_output bash_1 {"wait_ms":5}""")]
     [InlineData("kill_bash", """{"bash_id":"bash_1"}""", "kill_bash bash_1")]
     [InlineData("todo", """{"todos":[]}""", "todo")]
@@ -189,12 +191,14 @@ public class RunReaderTests
         Assert.Equal(new UserLine(UserLineKind.Blank, ""), UserLine.Read("  ", slash));
         Assert.Equal(new UserLine(UserLineKind.Exit, ""), UserLine.Read(" /exit ", slash));
         Assert.Equal(new UserLine(UserLineKind.Exit, ""), UserLine.Read("/quit", null));
-        Assert.Equal(new UserLine(UserLineKind.Prompt, "review it"), UserLine.Read("/review it", slash));
-        Assert.Equal(new UserLine(UserLineKind.Prompt, "exit"), UserLine.Read("exit", slash));
+        Assert.Equal((UserLineKind.Prompt, "review it"), Read("/review it"));
+        Assert.Equal((UserLineKind.Prompt, "exit"), Read("exit"));
         Assert.Equal(new UserLine(UserLineKind.Notice, "unknown command \"/exits\""), UserLine.Read("/exits", slash));
         Assert.Equal(UserLineKind.Notice, UserLine.Read("/model", slash).Kind);
         Assert.Contains("exit", slash.Shadowed);
         Assert.Contains("/quit — leave pinet", UserLine.Read("/help", slash).Text);
+
+        (UserLineKind, string?) Read(string line) => UserLine.Read(line, slash) is var read ? (read.Kind, read.Prompt?.Text) : default;
     }
 
     [Fact]

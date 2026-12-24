@@ -192,7 +192,7 @@ internal static class CliApp
                 throw new ArgumentException("--no-tools leaves nothing for --allowed-tools and --disallowed-tools to choose from");
             }
             tools = ToolPolicy.Apply(
-                BuiltinTools(cwd, settings.NoTools, credentials.VariablesInUse, options.Prompt.Length == 0 ? files : null, jobs),
+                BuiltinTools(cwd, settings.NoTools, credentials.VariablesInUse, options.Prompt.Length == 0 ? files : null, jobs, credentials.GetApiKeyAsync),
                 settings.NoTools ? null : settings.AllowedTools, settings.NoTools ? null : settings.DisallowedTools);
         }
         catch (Exception e) when (e is ArgumentException or ConfigException)
@@ -294,7 +294,20 @@ internal static class CliApp
             // Where nothing can be written, as in some containers, it still answers.
         }
         var agentContext = saved?.Context ?? new AgentContext { SystemPrompt = systemPrompt, Tools = [.. tools] };
-        agentContext.Messages.Add(new UserMessage([new TextContent(options.Prompt)]));
+        try
+        {
+            if (options.Prompt.Contains("@image:", StringComparison.Ordinal) || options.Prompt.Contains("![", StringComparison.Ordinal))
+            {
+                await active.LoadAsync(cancellationToken); // whether the model can see
+            }
+            agentContext.Messages.Add(new PromptImages(cwd, () => active.ImageObjection, () => Clipboard.For(_ => false).ReadImage?.Invoke())
+                .Load(options.Prompt, options.Prompt).ToMessage());
+        }
+        catch (ArgumentException e)
+        {
+            await stderr.WriteLineAsync("pinet: " + e.Message);
+            return ExitFailure;
+        }
         if (options.NoSession)
         {
             saved = null;
@@ -601,6 +614,8 @@ internal static class CliApp
             }
         }
         credentials.Use(providerName);
+        credentials.Use("tavily"); // for websearch
+        credentials.Use("brave");
         if (apiKey is not null)
         {
             credentials.UseKey(providerName, apiKey.Trim());
@@ -665,7 +680,8 @@ internal static class CliApp
     /// none when tools are disabled. Commands do not inherit hiddenVariables, which
     /// hold API keys; the list is read before every command.
     /// </summary>
-    internal static IReadOnlyList<IAgentTool> BuiltinTools(string cwd, bool disabled, IReadOnlyCollection<string>? hiddenVariables = null, FileHistory? history = null, BashJobs? jobs = null) =>
+    internal static IReadOnlyList<IAgentTool> BuiltinTools(string cwd, bool disabled, IReadOnlyCollection<string>? hiddenVariables = null, FileHistory? history = null, BashJobs? jobs = null,
+        Func<string, CancellationToken, ValueTask<string>>? getKey = null) =>
         disabled
             ? []
             :
@@ -678,6 +694,8 @@ internal static class CliApp
                 new BashTool { Dir = cwd, HiddenEnvironment = hiddenVariables ?? [], Jobs = jobs ??= new() },
                 new BashOutputTool(jobs),
                 new KillBashTool(jobs),
+                new WebFetchTool(),
+                new WebSearchTool(getKey ?? ((_, _) => ValueTask.FromResult(""))),
                 new TodoTool(),
             ];
 }

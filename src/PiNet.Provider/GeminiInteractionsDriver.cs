@@ -89,7 +89,9 @@ internal sealed class GeminiInteractionsDriver(
         switch (message)
         {
             case UserMessage user:
-                steps.Add(new JsonObject { ["type"] = "user_input", ["content"] = Text(user.Content.ContentToText()) });
+                steps.Add(new JsonObject { ["type"] = "user_input", ["content"] = user.Content.Any(c => c is ImageContent)
+                    ? Providers.UserContent(user, "text", image => new JsonObject { ["type"] = "image", ["data"] = image.Data, ["mime_type"] = image.MimeType })
+                    : Text(user.Content.ContentToText()) });
                 break;
             case AssistantMessage assistant:
                 var replay = Providers.IsFrom(assistant, Protocols.GeminiInteractions, provider, model);

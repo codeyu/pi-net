@@ -44,6 +44,17 @@ public class ModelCatalogTests
     }
 
     [Theory]
+    [InlineData("""{"id":"m","architecture":{"input_modalities":["text","image"]}}""", true)]
+    [InlineData("""{"id":"m","architecture":{"input_modalities":["text"]}}""", false)]
+    [InlineData("""{"id":"m","capabilities":{"vision":true}}""", true)]
+    [InlineData("""{"id":"m","capabilities":{"vision":false}}""", false)]
+    [InlineData("""{"id":"m","capabilities":{"image_input":{"supported":true}}}""", true)]
+    [InlineData("""{"id":"m","capabilities":{"image_input":{"supported":false}}}""", false)]
+    [InlineData("""{"id":"m","capabilities":{}}""", null)]
+    [InlineData("""{"id":"m"}""", null)]
+    public void WhetherItSeesImagesMayBeUnknown(string entry, bool? expected) => Assert.Equal(expected, One(entry).SupportsImages);
+
+    [Theory]
     [InlineData("""{"id":"m","context_length":1000}""", 1000)]
     [InlineData("""{"id":"m","context_window":1000}""", 1000)]
     [InlineData("""{"id":"m","context_size":1000}""", 1000)]

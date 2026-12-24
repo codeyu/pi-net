@@ -192,6 +192,12 @@ pigo 有不少提交只改文档（如 112～135 写电子书，314～329 建网
 | `sha256.Sum256(data)` | `SHA256.HashData(data)` | 第 66 篇 |
 | `defer jobs.KillAll()` | `using var jobs = new BashJobs()`（`IDisposable`） | 第 67 篇 |
 | `context.Background()` 启动不受这一轮影响的工作 | 不传入这一轮的 `CancellationToken` | 第 67 篇 |
+| `http.Client.CheckRedirect` | `AllowAutoRedirect = false`，自己写循环 | 第 68 篇 |
+| `io.LimitReader(resp.Body, n)` | 没有现成的，循环读取并计数 | 第 68 篇 |
+| `golang.org/x/net/html`、`html-to-markdown` | `AngleSharp` 解析，`HtmlMarkdown` 转换 | 第 68 篇 |
+| 栈会自动增长，上限 1 GB | 栈固定大小，溢出不能捕获，要限制递归 | 第 68 篇 |
+| `http.DetectContentType(data)` | 没有，自己比较开头的字节 | 第 69 篇 |
+| `*bool` 表示“不知道” | `bool?` | 第 69 篇 |
 | `glamour`（内部用 `goldmark`） | `Markdig` 解析，`MarkdownView` 显示 | 第 44 篇 |
 | `spinner.Tick` 消息循环 | `IApp.NextDueMs` 加 `Spinner.Frame(…, nowMs, …)` | 第 43 篇 |
 | `bool` 加位置两个字段 | 可空元组 `(int, int)?`，`null` 表示跟随 | 第 42 篇 |
@@ -299,6 +305,8 @@ pigo 有不少提交只改文档（如 112～135 写电子书，314～329 建网
 | 65 | 第 7 组：导出与分享 | [0065](0065-export-and-share.md) | [ ] | [ ] | [ ] | [ ] |
 | 66 | 第 8 组：diff 与 `/rewind` | [0066](0066-diff-and-rewind.md) | [ ] | [ ] | [ ] | [ ] |
 | 67 | 第 8 组：todo 与后台命令 | [0067](0067-todo-and-background.md) | [ ] | [ ] | [ ] | [ ] |
+| 68 | 第 8 组：读取网页和搜索 | [0068](0068-web-fetch-and-search.md) | [ ] | [ ] | [ ] | [ ] |
+| 69 | 第 8 组：图片 | [0069](0069-images.md) | [ ] | [ ] | [ ] | [ ] |
 
 ### 薄弱点清单
 

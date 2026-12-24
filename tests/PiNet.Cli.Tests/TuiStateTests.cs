@@ -41,7 +41,7 @@ public class TuiStateTests
         var start = state.Submit("hello", out var prompt);
 
         Assert.True(start);
-        Assert.Equal("hello", prompt);
+        Assert.Equal("hello", prompt?.Text);
         Assert.True(state.Running);
         Assert.Equal(1, state.RunId);
         Assert.Equal([new TranscriptEntry(EntryKind.User, "hello")], state.Transcript);
@@ -55,9 +55,9 @@ public class TuiStateTests
         var start = state.Submit("steer me", out var prompt);
 
         Assert.False(start);
-        Assert.Equal("", prompt);
+        Assert.Equal("", prompt?.Text);
         Assert.Equal(1, state.RunId);
-        Assert.Equal(["steer me"], state.DrainSteering());
+        Assert.Equal(["steer me"], state.DrainSteering().Select(p => p.Text));
         Assert.Empty(state.DrainSteering());
     }
 
@@ -179,7 +179,7 @@ public class TuiStateTests
         Assert.False(state.Submit("/nope", out _, slash));
 
         Assert.True(state.Running); // an unknown command does not disturb the run
-        Assert.Equal(["Run the tests: fast"], state.DrainSteering());
+        Assert.Equal(["Run the tests: fast"], state.DrainSteering().Select(p => p.Text));
         Assert.Equal(new TranscriptEntry(EntryKind.System, "unknown command \"/nope\""), state.Transcript[^1]);
     }
 
@@ -302,7 +302,7 @@ public class TuiStateTests
             {
                 var done = !Volatile.Read(ref submitting); // read before draining
                 var batch = state.DrainSteering();
-                drained.AddRange(batch);
+                drained.AddRange(batch.Select(p => p.Text));
                 if (done && batch.Count == 0)
                 {
                     break; // submits finished and the queue is empty: anything missing was lost

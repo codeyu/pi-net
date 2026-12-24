@@ -43,6 +43,8 @@ public sealed class ApprovalsTests : IDisposable
     [InlineData("grep", false)]
     [InlineData("todo", false)]
     [InlineData("bash_output", false)]
+    [InlineData("websearch", false)]
+    [InlineData("webfetch", true)]
     [InlineData("kill_bash", false)]
     [InlineData("find", false)]
     [InlineData("bash", true)]
@@ -180,4 +182,9 @@ public sealed class ApprovalsTests : IDisposable
         Assert.EndsWith("  30\n  … 2 more lines", write);
         Assert.Equal("""{"path":3}""", Approvals.Describe("write", Json("""{"path":3}""")));
     }
+
+    [Fact]
+    public void APageIsShownWithItsOwner() =>
+        Assert.Equal("https://github.com.evil.example/x\n(a page of github.com.evil.example)",
+            Approvals.Describe("webfetch", System.Text.Json.JsonDocument.Parse("""{"url":"https://github.com.evil.example/x"}""").RootElement));
 }

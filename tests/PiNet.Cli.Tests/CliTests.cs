@@ -77,7 +77,7 @@ public sealed class CliTests : IDisposable
         Assert.Equal(expected, setup!.Session.Header.Id);
         Assert.Equal(4, setup.Session.Context.Messages.Count);
         Assert.Equal("saved prompt", setup.Session.Context.SystemPrompt);
-        Assert.Equal(9, setup.Session.Context.Tools.Count);
+        Assert.Equal(11, setup.Session.Context.Tools.Count);
     }
 
     [Fact]
@@ -328,7 +328,7 @@ public sealed class CliTests : IDisposable
         var (_, _, _, setup) = await RunTui("--model", "ollama/llama3");
 
         var bash = Assert.Single(setup!.Tools.OfType<BashTool>());
-        Assert.Equal(["OLLAMA_API_KEY"], bash.HiddenEnvironment);
+        Assert.Equal(["OLLAMA_API_KEY", "TAVILY_API_KEY", "BRAVE_API_KEY"], bash.HiddenEnvironment);
         Assert.False(setup.Slash.Resolve("/model openrouter/free").Status is null);
         Assert.Equal("openrouter", setup.Active.ProviderName);
 
@@ -480,7 +480,7 @@ public sealed class CliTests : IDisposable
         Assert.Equal(7, code);
         Assert.NotNull(seen);
         Assert.Equal(("ollama/llama3", "ollama"), (seen.Active.Model, seen.Active.ProviderName)); // same model id the headless path uses
-        Assert.Equal(9, seen.Tools.Count);
+        Assert.Equal(11, seen.Tools.Count);
         Assert.Contains("- Working directory: " + cwd, seen.Session.Context.SystemPrompt);
     }
 
@@ -503,7 +503,7 @@ public sealed class CliTests : IDisposable
     [InlineData("bash", null, "bash bash_output kill_bash")]
     [InlineData("bash", "kill_bash", "bash bash_output")]
     [InlineData("Read, BASH", "bash", "read")]
-    [InlineData(null, "bash, write ,edit", "read grep find todo")]
+    [InlineData(null, "bash, write ,edit", "read grep find webfetch websearch todo")]
     public async Task ToolListsNarrowTheTools(string? allowed, string? disallowed, string expected)
     {
         string[] args = [.. allowed is null ? [] : new[] { "--allowed-tools", allowed }, .. disallowed is null ? [] : new[] { "--disallowed-tools=" + disallowed }];
@@ -749,7 +749,7 @@ public sealed class CliTests : IDisposable
     {
         var tools = CliApp.BuiltinTools("C:/work", disabled: false, ["SOME_KEY"]);
 
-        Assert.Equal(["read", "write", "edit", "grep", "find", "bash", "bash_output", "kill_bash", "todo"], tools.Select(t => t.Name));
+        Assert.Equal(["read", "write", "edit", "grep", "find", "bash", "bash_output", "kill_bash", "webfetch", "websearch", "todo"], tools.Select(t => t.Name));
         Assert.Equal("C:/work", tools.OfType<ReadTool>().Single().Root);
         Assert.Equal("C:/work", tools.OfType<BashTool>().Single().Dir);
         Assert.Equal(["SOME_KEY"], tools.OfType<BashTool>().Single().HiddenEnvironment);

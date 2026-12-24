@@ -28,7 +28,7 @@ internal static class Interactive
     public static int Run(InteractiveSetup setup)
     {
         using var terminal = Terminal.Open(TerminalOptions);
-        var app = NewApp(setup, terminal.Post, Clipboard.For(text => terminal.CopyToClipboard(text)));
+        using var app = NewApp(setup, terminal.Post, Clipboard.For(text => terminal.CopyToClipboard(text)));
         app.RefreshGit();
         _ = setup.Active.LoadAsync();
         terminal.Run(app, Terminal.DefaultFrameMs);
@@ -85,7 +85,7 @@ internal static class Interactive
         var status = new StatusBar(setup.Active, new ContextMeter(setup.Session.Context), setup.Cwd,
             Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
             () => setup.Cwd.Length > 0 ? GitState.Read(setup.Cwd, setup.Approvals.IsTrusted) : null);
-        var app = new TuiApp(Conversation.NewRunFn(setup), post, setup.Slash, pickers: NewPickers(setup.Active, setup.Session), status: status, clipboard: clipboard)
+        var app = new TuiApp(Conversation.NewRunFn(setup), post, setup.Slash, pickers: NewPickers(setup.Active, setup.Session), status: status, clipboard: clipboard, images: setup.Images)
             .WithHistory(setup.Session.Context.Messages);
         setup.Session.Moved = () => app.ShowConversation(setup.Session.Context.Messages);
         setup.Session.Clipboard = clipboard?.Write;

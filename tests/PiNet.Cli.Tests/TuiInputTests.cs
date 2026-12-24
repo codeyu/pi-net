@@ -20,7 +20,7 @@ public sealed class TuiInputTests : IDisposable
     {
         _app = new TuiApp((prompt, _) =>
         {
-            _prompts.Add(prompt!);
+            _prompts.Add(prompt!.Text);
             var stream = new EventStream<AgentEvent, IReadOnlyList<Message>>(0);
             stream.SetResult([]);
             stream.Close();

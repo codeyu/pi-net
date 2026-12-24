@@ -91,3 +91,5 @@
 | 65 | [路线图](roadmap.md)第 7 组 | 导出、分享，和 `-p` 的会话 | [0065-export-and-share.md](0065-export-and-share.md) |
 | 66 | [路线图](roadmap.md)第 8 组 | 看清改动，撤销改动 | [0066-diff-and-rewind.md](0066-diff-and-rewind.md) |
 | 67 | [路线图](roadmap.md)第 8 组 | 任务列表和后台命令 | [0067-todo-and-background.md](0067-todo-and-background.md) |
+| 68 | [路线图](roadmap.md)第 8 组 | 读取网页和搜索 | [0068-web-fetch-and-search.md](0068-web-fetch-and-search.md) |
+| 69 | [路线图](roadmap.md)第 8 组 | 把图片发给模型 | [0069-images.md](0069-images.md) |

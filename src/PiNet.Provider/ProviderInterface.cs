@@ -48,6 +48,10 @@ public sealed record Model
     [JsonPropertyName("supportsTools"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool SupportsTools { get; init; }
 
+    /// <summary>SupportsImages reports whether the model can see images; null when that is not known.</summary>
+    [JsonPropertyName("supportsImages"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? SupportsImages { get; init; }
+
     /// <summary>
     /// ThinkingLevels are the levels the model has, Off if it can do without
     /// thinking. Empty when it has none, null when that is not known. Runtime-only:

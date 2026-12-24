@@ -110,6 +110,7 @@ public static class ModelCatalog
                     DisplayName = Text(entry, "display_name") ?? Text(entry, "displayName") ?? (Text(entry, "id") is null ? null : Text(entry, "name")),
                     ContextWindow = Window(entry),
                     SupportsTools = SupportsTools(entry),
+                    SupportsImages = SupportsImages(entry),
                     ThinkingLevels = Levels(entry),
                 });
             }
@@ -137,6 +138,13 @@ public static class ModelCatalog
     private static bool SupportsTools(JsonElement entry) =>
         Get(entry, "supported_parameters") is { ValueKind: JsonValueKind.Array } parameters ? Has(parameters, "tools")
         : Get(entry, "supportedGenerationMethods") is not { ValueKind: JsonValueKind.Array } methods || Has(methods, "generateContent");
+
+    // OpenRouter; Mistral; Anthropic. Null when the list does not say.
+    private static bool? SupportsImages(JsonElement entry) =>
+        Get(entry, "architecture") is { } architecture && Get(architecture, "input_modalities") is { ValueKind: JsonValueKind.Array } inputs ? Has(inputs, "image")
+        : Get(entry, "capabilities") is not { } capabilities ? null
+        : Get(capabilities, "vision") is { ValueKind: JsonValueKind.True or JsonValueKind.False } vision ? vision.GetBoolean()
+        : Get(capabilities, "image_input") is { } input ? Supported(input) : null;
 
     // Null when the list does not say.
     private static IReadOnlySet<ThinkingLevel>? Levels(JsonElement entry)

@@ -86,7 +86,8 @@ internal sealed class ResponsesDriver(
         switch (message)
         {
             case UserMessage user:
-                input.Add(new JsonObject { ["role"] = "user", ["content"] = user.Content.ContentToText() });
+                input.Add(new JsonObject { ["role"] = "user", ["content"] = Providers.UserContent(user, "input_text",
+                    image => new JsonObject { ["type"] = "input_image", ["image_url"] = Providers.DataUrl(image) }) });
                 break;
             case AssistantMessage assistant:
                 var replay = Providers.IsFrom(assistant, Protocols.OpenAIResponses, provider, model);

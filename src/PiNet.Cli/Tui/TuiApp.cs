@@ -33,11 +33,12 @@ internal sealed record ModelsMessage;
 /// <summary>TuiApp is the interactive UI: a transcript above; a hint, the input line and the status bar below.</summary>
 internal sealed class TuiApp(
     RunFn run, Action<object> post, SlashRegistry? slash = null, TuiTheme? theme = null, IReadOnlyDictionary<string, Picker>? pickers = null,
-    StatusBar? status = null, Clipboard? clipboard = null) : IApp
+    StatusBar? status = null, Clipboard? clipboard = null, PromptImages? images = null) : IApp, IDisposable
 {
     private readonly TuiTheme _theme = theme ?? TuiTheme.Build(ThemeMode.Dark);
 
     private readonly InputBox _input = new();
+    private readonly PastedImages _pasted = new();
     private CancellationTokenSource? _cancel;
     private readonly TranscriptScroll _scroll = new();
 
@@ -149,7 +150,15 @@ internal sealed class TuiApp(
                 _picker?.Replace(_choosing!.Items());
                 return true;
             case EventKind.Paste:
-                Paste(ev.Paste ?? "");
+                // Some terminals send an empty paste when the clipboard has an image.
+                if (string.IsNullOrEmpty(ev.Paste))
+                {
+                    PasteFromClipboard();
+                }
+                else
+                {
+                    Paste(ev.Paste);
+                }
                 return true;
             case EventKind.Mouse:
                 HandleMouse(ev.Mouse);
@@ -179,7 +188,12 @@ internal sealed class TuiApp(
     // paste itself. With the mouse on, a right click comes here.
     private void PasteFromClipboard()
     {
-        if (clipboard?.Read() is { } text)
+        var text = clipboard?.Read();
+        if (string.IsNullOrEmpty(text) && _picker is null && clipboard?.ReadImage?.Invoke() is { } image)
+        {
+            PasteImage(image);
+        }
+        else if (text is not null)
         {
             Paste(text);
         }
@@ -188,6 +202,22 @@ internal sealed class TuiApp(
             _flash = "to paste, use your terminal's own key, often Ctrl+Shift+V";
         }
     }
+
+    private void PasteImage(byte[] image)
+    {
+        State.DisarmCtrlC();
+        try
+        {
+            _input.PasteImage(_pasted.Save(image));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            _flash = "image not pasted: " + e.Message;
+        }
+    }
+
+    /// <summary>Dispose deletes the images that were pasted; the session has its own copies.</summary>
+    public void Dispose() => _pasted.Dispose();
 
     private void Copy(string text) =>
         _flash = clipboard?.Write(text) == true ? $"copied {new System.Globalization.StringInfo(text).LengthInTextElements} characters" : "not copied: the clipboard is not available";
@@ -237,7 +267,9 @@ internal sealed class TuiApp(
                     return true;
             }
         }
-        if (key.IsCtrl('v'))
+        // Windows Terminal keeps Ctrl+V for itself, and pastes nothing when the
+        // clipboard has an image.
+        if (key.IsCtrl('v') || (key.Code == KeyCode.Char && key.Modifiers == Modifiers.Alt && key.Rune.Value == 'v'))
         {
             PasteFromClipboard();
             return true;
@@ -271,7 +303,7 @@ internal sealed class TuiApp(
                 return true;
             }
             // What was typed decides, not a paste: "/usr/bin …" in one is no command.
-            if (State.Submit(prompt, out var run, text.TrimStart().StartsWith('/') ? slash : null))
+            if (State.Submit(prompt, out var run, text.TrimStart().StartsWith('/') ? slash : null, images))
             {
                 StartRun(run);
             }
@@ -565,7 +597,7 @@ internal sealed class TuiApp(
     }
 
     // StartRun launches the run and drains its stream on a background task.
-    private void StartRun(string? prompt)
+    private void StartRun(Prompt? prompt)
     {
         var runId = State.RunId;
         var started = run(prompt, State.DrainSteering);

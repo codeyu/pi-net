@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Implementation Notes — pi-net 第 68、69 篇（路线图第 8 组第 3 部分）</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: #FAF9F6;
+      color: #1a1a1a;
+      padding: 2.5rem 2rem;
+      line-height: 1.7;
+    }
+    .container { max-width: 800px; margin: 0 auto; }
+    h1 { font-size: 1.375rem; font-weight: 700; margin-bottom: 0.25rem; }
+    .meta { color: #8B8680; font-size: 0.8125rem; margin-bottom: 2rem; }
+    h2 {
+      font-size: 1rem;
+      font-weight: 600;
+      margin-top: 2rem;
+      margin-bottom: 0.75rem;
+      padding-bottom: 0.375rem;
+      border-bottom: 1px solid #E8E4DE;
+      display: flex; align-items: center; gap: 0.5rem;
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+    .dot.design { background: #5B8A72; }
+    .dot.deviation { background: #D97757; }
+    .dot.tradeoff { background: #4A6FA5; }
+    .dot.question { background: #D4A843; }
+    .item {
+      background: #FFFFFF;
+      border: 1px solid #E8E4DE;
+      border-radius: 8px;
+      padding: 1rem 1.25rem;
+      margin-bottom: 0.75rem;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.03);
+    }
+    .item h3 { font-size: 0.875rem; font-weight: 600; margin-bottom: 0.375rem; }
+    .item p { font-size: 0.8125rem; color: #4A4540; margin-bottom: 0.375rem; }
+    .label {
+      display: inline-block; font-size: 0.6875rem; font-weight: 500;
+      padding: 0.125rem 0.5rem; border-radius: 4px; margin-right: 0.375rem;
+    }
+    .label-design { background: #F5F8F6; color: #5B8A72; border: 1px solid #5B8A72; }
+    .label-deviation { background: #FFF5F0; color: #D97757; border: 1px solid #D97757; }
+    .label-tradeoff { background: #F0F4F8; color: #4A6FA5; border: 1px solid #4A6FA5; }
+    .label-question { background: #FDF8F0; color: #D4A843; border: 1px solid #D4A843; }
+    .none { color: #B0AAA4; font-style: italic; font-size: 0.8125rem; }
+    code { background: #F0EEE9; padding: 0.05rem 0.3rem; border-radius: 3px; font-size: 0.78rem; }
+    .footer { text-align: center; margin-top: 2.5rem; color: #B0AAA4; font-size: 0.6875rem; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Implementation Notes</h1>
+    <p class="meta">pi-net 第 68、69 篇 &mdash; 路线图第 8 组第 3 部分：网页、搜索和图片 &mdash; 2026-12-24</p>
+    <p class="meta">对应 pigo 第 71、73、74、353 个提交和图片粘贴的提交；结构仿照 pigo 的决策记录（MIT, &copy; smallnest），内容是 C# 实现中的决策。</p>
+
+    <h2><span class="dot design"></span> Design Decisions</h2>
+    <div class="item">
+      <h3><span class="label label-design">Design</span> webfetch 要询问，websearch 不询问</h3>
+      <p>网址会把数据送到任何人的服务器；搜索词只送到搜索公司。问题里单独写出主机名，带 <code>user@</code> 的网址直接拒绝。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Design</span> AngleSharp 解析，自己转换</h3>
+      <p>它是 MIT 许可证，在 net10.0 上没有其他依赖。留下什么由 <code>HtmlMarkdown</code> 决定；不留粗体、斜体和看不见的文字。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Design</span> 只跟随同一个协议、主机和端口的重定向</h3>
+      <p>其他重定向作为普通结果返回，模型再请求时用户会再被询问。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Design</span> 图片的引用留在文字里</h3>
+      <p>所有文字拼起来等于输入，会话恢复和输入历史不用改。<code>RunFn</code> 和插话队列从 <code>string</code> 改成 <code>Prompt</code>。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Design</span> 粘贴的图片变成 <code>@image:"路径"</code></h3>
+      <p>只有一条加载图片的路。临时文件夹在退出时删除，会话里有自己的副本。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Design</span> <code>SupportsImages</code> 是 <code>bool?</code></h3>
+      <p>只有服务商明确说不能时才拒绝；以前的图片在发送时换成一句说明。</p>
+    </div>
+
+    <h2><span class="dot deviation"></span> Deviations</h2>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> DuckDuckGo 的 202 是错误</h3>
+      <p>pigo 当作“没有结果”。实际测试时，第二次搜索就遇到了。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 没有 <code>prompt</code> 参数，加了 <code>offset</code></h3>
+      <p><code>prompt</code> 只是原样返回。<code>offset</code> 让模型读完长网页。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> <code>http://</code> 在本机、内网和特别的端口上不改成 https</h3>
+      <p>否则不能读取正在开发的页面。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 按内容判断图片类型，限制 7.5 MB</h3>
+      <p>Anthropic 每张图最多 10 MB base64，是主要服务商里最小的。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> Windows 剪贴板和 <code>@image:clipboard</code></h3>
+      <p>pigo 只支持 macOS 和 Linux 的 TUI。Windows Terminal 占用 Ctrl+V，所以加了 Alt+V。</p>
+    </div>
+
+    <h2><span class="dot tradeoff"></span> Tradeoffs</h2>
+    <div class="item">
+      <h3><span class="label label-tradeoff">Tradeoff</span> 不禁止内网地址</h3>
+      <p>询问时能看到网址；信任之后，<code>bash</code> 本来就能访问同样的地址。禁止会让内部文档不能读。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-tradeoff">Tradeoff</span> 自己写 PNG 编码，不用图像库</h3>
+      <p>只支持 24 位和 32 位的位图，约 100 行。代价是不能缩小太大的图片。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-tradeoff">Tradeoff</span> 搜索结果解析 DuckDuckGo 的网页</h3>
+      <p>不需要 key，但不稳定，页面改变时会报错。Tavily 和 Brave 是可靠的选择。</p>
+    </div>
+
+    <h2><span class="dot question"></span> Open Questions</h2>
+    <div class="item">
+      <h3><span class="label label-question">Question</span> 图片每次请求都会再发送</h3>
+      <p>会用很多 token。第 9 组限制工具结果总量时，可以考虑去掉很早的图片。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-question">Question</span> 没有真实验证的部分</h3>
+      <p>Tavily、Brave、OpenAI 和 Anthropic 的图片、macOS 和 Linux 的粘贴、真正的 Windows Terminal 里的 Alt+V。</p>
+    </div>
+
+    <p class="footer">pi-net implementation notes</p>
+  </div>
+</body>
+</html>

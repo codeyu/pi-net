@@ -155,6 +155,33 @@ public static class Providers
     }
 
     /// <summary>
+    /// UserContent is the content of a user message: a string, which everybody
+    /// understands, or with images a list of parts. Each protocol names them its way.
+    /// </summary>
+    internal static JsonNode UserContent(UserMessage message, string textType, Func<ImageContent, JsonObject> encodeImage)
+    {
+        if (!message.Content.Any(c => c is ImageContent))
+        {
+            return message.Content.ContentToText();
+        }
+        var parts = new JsonArray();
+        foreach (var content in message.Content)
+        {
+            if (content is ImageContent image)
+            {
+                parts.Add(encodeImage(image));
+            }
+            else if (content is TextContent text && !string.IsNullOrWhiteSpace(text.Text))
+            {
+                parts.Add(new JsonObject { ["type"] = textType, ["text"] = text.Text });
+            }
+        }
+        return parts;
+    }
+
+    internal static string DataUrl(ImageContent image) => $"data:{image.MimeType};base64,{image.Data}";
+
+    /// <summary>
     /// IsFrom says whether a message came from the same model, at the same
     /// provider, over the same protocol. Only then may its reasoning be sent back:
     /// it is encrypted or signed, and anybody else refuses the request.
@@ -283,7 +310,14 @@ internal sealed class OpenAICompatDriver(
         switch (m)
         {
             case UserMessage user:
-                return new JsonObject { ["role"] = "user", ["content"] = user.Content.ContentToText() };
+                return new JsonObject
+                {
+                    ["role"] = "user",
+                    ["content"] = Providers.UserContent(user, "text", image => new JsonObject
+                    {
+                        ["type"] = "image_url", ["image_url"] = new JsonObject { ["url"] = Providers.DataUrl(image) },
+                    }),
+                };
             case AssistantMessage assistant:
                 var entry = new JsonObject { ["role"] = "assistant", ["content"] = assistant.Content.ContentToText() };
                 var replay = Providers.IsFrom(assistant, Protocols.OpenAI, provider, model);
@@ -477,7 +511,15 @@ internal sealed class AnthropicCompatDriver(
         switch (m)
         {
             case UserMessage user:
-                return new JsonObject { ["role"] = "user", ["content"] = user.Content.ContentToText() };
+                return new JsonObject
+                {
+                    ["role"] = "user",
+                    ["content"] = Providers.UserContent(user, "text", image => new JsonObject
+                    {
+                        ["type"] = "image",
+                        ["source"] = new JsonObject { ["type"] = "base64", ["media_type"] = image.MimeType, ["data"] = image.Data },
+                    }),
+                };
             case AssistantMessage assistant:
                 var blocks = new JsonArray();
                 var replay = Providers.IsFrom(assistant, Protocols.Anthropic, provider, model);

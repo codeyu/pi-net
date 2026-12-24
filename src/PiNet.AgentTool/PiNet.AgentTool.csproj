@@ -24,6 +24,7 @@
     <!-- The last version under plain MIT. From 9.0 on the binaries come with a
          maintenance fee for users who earn money with them, which would then
          concern those who use pinet at work. -->
+    <PackageReference Include="AngleSharp" Version="1.11.3" />
     <PackageReference Include="JsonSchema.Net" Version="8.0.5" />
   </ItemGroup>
 

@@ -27,7 +27,7 @@ public sealed class TuiMenuTests : IDisposable
         }
         _app = new TuiApp((prompt, _) =>
         {
-            _prompts.Add(prompt!);
+            _prompts.Add(prompt!.Text);
             return new StartedRun(_stream = new(0), new CancellationTokenSource(), () => { });
         }, _ => { }, _slash, pickers: new Dictionary<string, Picker> { ["/models"] = new("choose a model", () => [.. _models], () => "b/two", id =>
         {

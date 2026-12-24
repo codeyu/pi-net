@@ -331,7 +331,7 @@ public sealed class ConfigFileTests : IDisposable
 
         var (_, _, setup) = await Run();
 
-        Assert.Equal(["GROQ_API_KEY", "OPENROUTER_API_KEY"], setup!.Tools.OfType<BashTool>().Single().HiddenEnvironment.Order());
+        Assert.Equal(["BRAVE_API_KEY", "GROQ_API_KEY", "OPENROUTER_API_KEY", "TAVILY_API_KEY"], setup!.Tools.OfType<BashTool>().Single().HiddenEnvironment.Order());
     }
 
     [Fact]

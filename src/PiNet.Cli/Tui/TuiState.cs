@@ -92,7 +92,7 @@ internal sealed class TuiState : IRunView
     private readonly List<(string Id, TranscriptEntry Entry)> _pending = [];
 
     private readonly List<TranscriptEntry> _transcript = [];
-    private readonly List<string> _steering = [];
+    private readonly List<Prompt> _steering = [];
     private readonly Lock _steeringLock = new();
 
     public TuiState() => _reader = new(this);
@@ -161,19 +161,20 @@ internal sealed class TuiState : IRunView
     /// aborts it (abortStartedRun), and sends "/name" typed during a run to the
     /// model unexpanded.
     /// </summary>
-    public bool Submit(string input, out string? prompt, SlashRegistry? slash = null)
+    public bool Submit(string input, out Prompt? prompt, SlashRegistry? slash = null, PromptImages? images = null)
     {
         CtrlCArmed = false;
-        prompt = input.Trim();
-        if (prompt.Length == 0)
+        prompt = "";
+        input = input.Trim();
+        if (input.Length == 0)
         {
             return false;
         }
-        _transcript.Add(new TranscriptEntry(EntryKind.User, prompt));
-        var line = Running && slash?.NeedsIdle(prompt) == true
+        _transcript.Add(new TranscriptEntry(EntryKind.User, input));
+        var line = Running && slash?.NeedsIdle(input) == true
             ? new(UserLineKind.Notice, "a run is in progress: press Ctrl+C to stop it, or wait")
-            : UserLine.Read(prompt, slash);
-        prompt = line.Kind == UserLineKind.Compact ? null : line.Text;
+            : UserLine.Read(input, slash, images);
+        prompt = line.Kind == UserLineKind.Compact ? null : line.Prompt;
         if (Running && line.Kind == UserLineKind.Compact)
         {
             line = new(UserLineKind.Notice, "a run is in progress: it summarizes older messages itself when it needs room");
@@ -200,7 +201,7 @@ internal sealed class TuiState : IRunView
         {
             lock (_steeringLock)
             {
-                _steering.Add(line.Text);
+                _steering.Add(line.Prompt!);
             }
             prompt = "";
             return false;
@@ -226,7 +227,7 @@ internal sealed class TuiState : IRunView
     /// calls it from its own thread between turns, hence the lock: Go's version
     /// reads the slice from the loop goroutine while Update appends to it.
     /// </summary>
-    public IReadOnlyList<string> DrainSteering()
+    public IReadOnlyList<Prompt> DrainSteering()
     {
         lock (_steeringLock)
         {

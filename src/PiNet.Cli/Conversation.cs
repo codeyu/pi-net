@@ -80,7 +80,7 @@ internal sealed class ActiveModel
         {
             Model = id,
             Provider = provider,
-            Stream = CliApp.NewStreamFn(Provider, provider, credentials),
+            Stream = WithoutUnseenImages(CliApp.NewStreamFn(Provider, provider, credentials), () => Directory?.Find(provider, id)),
             GetApiKey = credentials.GetApiKeyAsync,
             ThinkingLevel = EffectiveThinking,
             GetContextWindow = async cancellationToken =>
@@ -93,6 +93,20 @@ internal sealed class ActiveModel
             },
         };
     }
+
+    /// <summary>Why the model cannot take an image; null when it can, or when its provider does not say.</summary>
+    public string? ImageObjection => Info?.SupportsImages == false ? $"{Model} cannot see images; /model or --model chooses one that can" : null;
+
+    // An earlier image stays in the conversation when the user goes on with a model
+    // that cannot see. The provider would refuse every request from then on, as pigo
+    // does itself.
+    private static StreamFn WithoutUnseenImages(StreamFn stream, Func<Model?> info) => (model, context, config, cancellationToken) =>
+        stream(model, info()?.SupportsImages != false ? context : context with
+        {
+            Messages = [.. context.Messages.Select(m => m is UserMessage user && user.Content.Any(c => c is ImageContent)
+                ? user with { Content = [.. user.Content.Select(c => c is ImageContent ? new TextContent("[an image that you cannot see]") : c)] }
+                : m)],
+        }, config, cancellationToken);
 
     /// <summary>The settings of each provider.</summary>
     public IReadOnlyDictionary<string, ProviderSettings> Settings { get; }
@@ -117,6 +131,9 @@ internal sealed record InteractiveSetup(
     /// <summary>Welcome is the first line a front end shows.</summary>
     public string Welcome => $"pinet {CliApp.Version} · session {Session.Header.Id}"
         + (Session.Context.Messages.Count is var count and > 0 ? $", resumed with {count} messages" : "") + " · /help lists the commands, /exit leaves";
+
+    /// <summary>Images loads the images in what the user types.</summary>
+    public PromptImages Images => new(Cwd, () => Active.ImageObjection, () => Clipboard.For(_ => false).ReadImage?.Invoke());
 }
 
 /// <summary>
@@ -323,14 +340,18 @@ internal enum UserLineKind
 /// <summary>UserLine is an input line understood: the same line does the same in every front end.</summary>
 internal readonly record struct UserLine(UserLineKind Kind, string Text)
 {
+    /// <summary>What a prompt sends: Text and its images.</summary>
+    public Prompt? Prompt { get; init; }
+
     internal static readonly string[] ExitCommands = ["exit", "quit"];
 
     /// <summary>
     /// Read expands a "/name" line, or carries it out when it is an action such as
     /// /model. An unknown command is a notice, so a typo is not sent to the model.
-    /// Without slash, everything but /exit is a prompt.
+    /// Without slash, everything but /exit is a prompt, and without images a reference
+    /// to one is only text. An image that cannot be sent is a notice too.
     /// </summary>
-    public static UserLine Read(string line, SlashRegistry? slash)
+    public static UserLine Read(string line, SlashRegistry? slash, PromptImages? images = null)
     {
         line = line.Trim();
         if (line.Length == 0)
@@ -347,21 +368,33 @@ internal readonly record struct UserLine(UserLineKind Kind, string Text)
         }
         if (slash?.Resolve(line) is not { } resolved)
         {
-            return new(UserLineKind.Prompt, line);
+            return Ask(line, line, images);
         }
         return (resolved.Error ?? resolved.Status) is { } notice
             ? new(UserLineKind.Notice, notice)
-            : new(UserLineKind.Prompt, resolved.Prompt);
+            : Ask(resolved.Prompt, line, images);
+    }
+
+    private static UserLine Ask(string text, string typed, PromptImages? images)
+    {
+        try
+        {
+            return new(UserLineKind.Prompt, text) { Prompt = images?.Load(text, typed) ?? text };
+        }
+        catch (ArgumentException e)
+        {
+            return new(UserLineKind.Notice, "not sent: " + e.Message);
+        }
     }
 }
 
 /// <summary>
 /// RunFn starts an agent run for prompt, or, when that is null, only summarizes the
 /// older messages (/compact). steering is consulted by the loop between
-/// turns and returns (and clears) the queued steering text. Injected so a front
+/// turns and returns (and clears) the queued steering. Injected so a front
 /// end is testable without a real provider.
 /// </summary>
-internal delegate StartedRun RunFn(string? prompt, Func<IReadOnlyList<string>> steering);
+internal delegate StartedRun RunFn(Prompt? prompt, Func<IReadOnlyList<Prompt>> steering);
 
 /// <summary>
 /// StartedRun is one run in flight. Settled is called once the stream has ended
@@ -450,7 +483,7 @@ internal static class Conversation
                     }
                 });
             }
-            var question = new UserMessage([new TextContent(prompt)]);
+            var question = prompt.ToMessage();
             agentContext.Messages.Add(question);
             var config = new RunConfig
             {
@@ -458,7 +491,7 @@ internal static class Conversation
                 Batch = batch,
                 // Bridge the front end's steering queue into the loop's per-turn hook.
                 GetSteeringMessages = _ => ValueTask.FromResult<IReadOnlyList<Message>>(
-                    [.. steering().Select(text => new UserMessage([new TextContent(text)]))]),
+                    [.. steering().Select(p => p.ToMessage())]),
             };
             var stream = AgentRunner.StartRun(agentContext, config, cancel.Token);
             events.SetResult(stream);

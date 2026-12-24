@@ -85,6 +85,13 @@ internal sealed partial class InputBox
         _text.Insert(text);
     }
 
+    /// <summary>PasteImage inserts a placeholder for the image in a file.</summary>
+    public void PasteImage(string path)
+    {
+        _pastes.Add($"@image:\"{path}\"");
+        _text.Insert($"[Image #{_pastes.Count}]");
+    }
+
     /// <summary>
     /// ContinueLine turns a backslash at the end into a line break and reports
     /// whether it did. It is the way to a new line that works in every terminal:
@@ -238,6 +245,6 @@ internal sealed partial class InputBox
     /// <summary>HandleMouse places the caret or selects.</summary>
     public void HandleMouse(MouseEvent mouse) => _text.HandleMouse(mouse, 1);
 
-    [GeneratedRegex(@"\[Pasted text #(\d+) \+\d+ lines\]")]
+    [GeneratedRegex(@"\[(?:Pasted text #(?=\d+ )|Image #(?=\d+\]))(\d+)(?: \+\d+ lines)?\]")]
     private static partial Regex Placeholder();
 }

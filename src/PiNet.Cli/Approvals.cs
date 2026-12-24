@@ -18,10 +18,12 @@ internal sealed class Approvals(TrustStore store, string cwd, bool approved = fa
     /// <summary>
     /// Tools that change nothing and run without asking. kill_bash ends only what the
     /// user has allowed bash to start. Any other tool asks, also
-    /// one that is added later. (pigo lists the tools that ask, so the tools of its
+    /// one that is added later. webfetch asks: what is in the address goes to
+    /// whoever runs that site, and a page or file can talk the model into putting your
+    /// data there. A search goes only to the search engine. (pigo lists the tools that ask, so the tools of its
     /// plugins never do.)
     /// </summary>
-    internal static readonly string[] FreeTools = ["read", "grep", "find", "todo", "bash_output", "kill_bash"];
+    internal static readonly string[] FreeTools = ["read", "grep", "find", "todo", "bash_output", "kill_bash", "websearch"];
 
     internal const string Refused =
         "the user did not allow this tool call, so it did not run. Do not try to get the same effect another way; ask the user how to go on";
@@ -61,11 +63,11 @@ internal sealed class Approvals(TrustStore store, string cwd, bool approved = fa
             try
             {
                 return _session || store.Find(cwd) is { Trusted: true } ? null
-                    : "pinet asks before it runs a command or changes a file here; /trust on stops that for this folder";
+                    : "pinet asks before it runs a command, changes a file or opens a web page here; /trust on stops that for this folder";
             }
             catch (TrustException e)
             {
-                return $"pinet asks before it runs a command or changes a file: the trust file is damaged ({e.Message})";
+                return $"pinet asks before it runs a command, changes a file or opens a web page: the trust file is damaged ({e.Message})";
             }
         }
     }
@@ -179,6 +181,8 @@ internal sealed class Approvals(TrustStore store, string cwd, bool approved = fa
                 (args.TryGetProperty("run_in_background", out var on) && on.ValueKind == JsonValueKind.True ? "(goes on in the background until pinet ends)\n" : "") + command,
             "write" when Text("path") is { } path => path + "\n" + Cut(Text("content") ?? "", "  "),
             "edit" when Text("path") is { } path => path + "\n" + Cut(Text("old_string") ?? "", "- ") + "\n" + Cut(Text("new_string") ?? "", "+ "),
+            // Not the address alone: the part before the first "/" says whose page it is.
+            "webfetch" when Text("url") is { } url && Uri.TryCreate(url, UriKind.Absolute, out var address) => $"{url}\n(a page of {address.IdnHost})",
             _ => args.ValueKind == JsonValueKind.Undefined ? "" : RunReader.ReadableJson(args),
         };
         return Visible(what);

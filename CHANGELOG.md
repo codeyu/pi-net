@@ -18,6 +18,8 @@
 - **带颜色的 diff**：`edit` 之后只显示改动的部分，行式 REPL 也能看到。
 - **后台命令**：`bash` 可以启动开发服务器而不用等待；用 `/jobs` 查看和停止，pinet 退出时全部停止。
 - **任务列表**：步骤多的工作会列出步骤，显示做到了哪里。
+- **网页和搜索**：`webfetch` 读取网页，`websearch` 搜索（DuckDuckGo，或者用 Tavily、Brave 的 key）。
+- **图片**：`@image:<路径>`、`@image:clipboard`；在全屏界面里用 Alt+V 粘贴。
 - **模型**：29 家服务商，包括 OpenRouter、Anthropic、OpenAI、Google、DeepSeek 和本地 Ollama，也可以添加自己的；用 `/model`、`/models` 切换。
 - **在线列出模型**：`/models <服务商> [词]`；自动使用每个模型的上下文上限，最多 200000。
 - **思考等级**：`/think`、`--thinking-level`。
@@ -28,7 +30,8 @@
 
 ### 已知的限制
 
-- 不能粘贴或发送图片。
+- 图片粘贴只在 Windows 上测试过；太大的图片不会自动缩小。
+- `webfetch` 不运行 JavaScript。
 - 服务商没有说明上下文上限时按 128000 计算，本地的 Ollama 就是这样。
 - 不显示模型思考的内容。
 - 恢复会话时不恢复当时的模型。

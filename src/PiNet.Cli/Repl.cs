@@ -60,7 +60,7 @@ internal sealed class Repl(
                 output.WriteLine();
                 return CliApp.ExitOk;
             }
-            var line = UserLine.Read(typed, setup.Slash);
+            var line = UserLine.Read(typed, setup.Slash, setup.Images);
             switch (line.Kind)
             {
                 case UserLineKind.Exit:
@@ -72,7 +72,7 @@ internal sealed class Repl(
                     await RunPromptAsync(null);
                     break;
                 case UserLineKind.Prompt:
-                    await RunPromptAsync(line.Text);
+                    await RunPromptAsync(line.Prompt);
                     break;
             }
         }
@@ -100,7 +100,7 @@ internal sealed class Repl(
         return true;
     }
 
-    private async Task RunPromptAsync(string? prompt)
+    private async Task RunPromptAsync(Prompt? prompt)
     {
         // There is no steering here: what is typed during a run stays in the
         // console and is the next prompt.

@@ -28,6 +28,24 @@ public class ProtocolTests
 
     private static string Types(JsonNode blocks) => string.Join(' ', blocks.AsArray().Select(b => (string?)b!["type"] ?? (string?)b["role"]));
 
+    // --- images -----------------------------------------------------------------
+
+    [Theory]
+    [InlineData("openai", "messages/1/content", """[{"type":"text","text":"see"},{"type":"image_url","image_url":{"url":"data:image/png;base64,QUJD"}},{"type":"text","text":"now"}]""")]
+    [InlineData("anthropic", "messages/0/content", """[{"type":"text","text":"see"},{"type":"image","source":{"type":"base64","media_type":"image/png","data":"QUJD"}},{"type":"text","text":"now"}]""")]
+    [InlineData("openai-responses", "input/0/content", """[{"type":"input_text","text":"see"},{"type":"input_image","image_url":"data:image/png;base64,QUJD"},{"type":"input_text","text":"now"}]""")]
+    [InlineData("gemini-interactions", "input/0/content", """[{"type":"text","text":"see"},{"type":"image","data":"QUJD","mime_type":"image/png"},{"type":"text","text":"now"}]""")]
+    public void EachProtocolHasItsOwnFormForAnImage(string protocol, string path, string expected)
+    {
+        var message = new UserMessage([new TextContent("see"), new ImageContent("QUJD", "image/png"), new TextContent(" "), new TextContent("now")]);
+        JsonNode node = Encode(protocol, [message]);
+        foreach (var step in path.Split('/'))
+        {
+            node = int.TryParse(step, out var index) ? node[index]! : node[step]!;
+        }
+        Assert.Equal(expected, node.ToJsonString().Replace("\\u002B", "+")); // blank text is refused by some, so it is not sent
+    }
+
     // --- the registry -----------------------------------------------------------
 
     [Fact]
