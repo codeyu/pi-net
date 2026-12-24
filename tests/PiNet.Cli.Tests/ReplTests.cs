@@ -320,6 +320,19 @@ public sealed class ReplTests : IDisposable
     }
 
     [Fact]
+    public async Task ASubAgentsCallsSayWhoseTheyAre()
+    {
+        var provider = new FauxProvider(
+            ToolCallTurn("1", "task", """{"description":"find it","prompt":"p"}"""), // the main agent
+            ToolCallTurn("1", "echo", "{}"), TextTurn("the report"), // its sub-agent
+            ToolCallTurn("1", "echo", "{}"), TextTurn("done")); // an id used again belongs to no task
+
+        var text = await Run(provider, "go\n", tools: [EchoTool(), new TaskTool()]);
+
+        Assert.Contains("→ task find it\n  [find it] echo\n← task [find it]: the report\n→ echo\n← echo: echo\ndone\n", text);
+    }
+
+    [Fact]
     public async Task TreeChangesWhatTheModelSees()
     {
         var provider = new FauxProvider(TextTurn("a1"), TextTurn("a2"), TextTurn("a3"));

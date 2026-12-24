@@ -37,6 +37,9 @@ public sealed class RunStats
     {
         switch (ev)
         {
+            case ToolExecutionUpdateEvent { PartialResult.Details: SubAgentProgress of }:
+                Apply(of.Event); // sub-agents cost as much as the main one
+                break;
             case TurnStartEvent or CompactionStartEvent:
                 Requests++;
                 break;

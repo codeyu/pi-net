@@ -226,6 +226,14 @@ public static class Headless
                 envelope["toolCallId"] = e.ToolCallId;
                 envelope["toolName"] = e.ToolName;
                 break;
+            case ToolExecutionUpdateEvent e:
+                envelope["toolCallId"] = e.ToolCallId;
+                envelope["toolName"] = e.ToolName;
+                if (e.PartialResult.Details is SubAgentProgress of)
+                {
+                    envelope["event"] = EventEnvelope(of.Event);
+                }
+                break;
             case ToolExecutionEndEvent e:
                 envelope["toolCallId"] = e.ToolCallId;
                 envelope["toolName"] = e.ToolName;

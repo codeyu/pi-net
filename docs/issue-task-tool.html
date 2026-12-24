@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Implementation Notes — pi-net 第 74 篇（路线图第 11 组第 1 部分）</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: #FAF9F6;
+      color: #1a1a1a;
+      padding: 2.5rem 2rem;
+      line-height: 1.7;
+    }
+    .container { max-width: 800px; margin: 0 auto; }
+    h1 { font-size: 1.375rem; font-weight: 700; margin-bottom: 0.25rem; }
+    .meta { color: #8B8680; font-size: 0.8125rem; margin-bottom: 2rem; }
+    h2 {
+      font-size: 1rem;
+      font-weight: 600;
+      margin-top: 2rem;
+      margin-bottom: 0.75rem;
+      padding-bottom: 0.375rem;
+      border-bottom: 1px solid #E8E4DE;
+      display: flex; align-items: center; gap: 0.5rem;
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+    .dot.design { background: #5B8A72; }
+    .dot.deviation { background: #D97757; }
+    .dot.tradeoff { background: #4A6FA5; }
+    .dot.question { background: #D4A843; }
+    .item {
+      background: #FFFFFF;
+      border: 1px solid #E8E4DE;
+      border-radius: 8px;
+      padding: 1rem 1.25rem;
+      margin-bottom: 0.75rem;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.03);
+    }
+    .item h3 { font-size: 0.875rem; font-weight: 600; margin-bottom: 0.375rem; }
+    .item p { font-size: 0.8125rem; color: #4A4540; margin-bottom: 0.375rem; }
+    .label {
+      display: inline-block; font-size: 0.6875rem; font-weight: 500;
+      padding: 0.125rem 0.5rem; border-radius: 4px; margin-right: 0.375rem;
+    }
+    .label-design { background: #F5F8F6; color: #5B8A72; border: 1px solid #5B8A72; }
+    .label-deviation { background: #FFF5F0; color: #D97757; border: 1px solid #D97757; }
+    .label-tradeoff { background: #F0F4F8; color: #4A6FA5; border: 1px solid #4A6FA5; }
+    .label-question { background: #FDF8F0; color: #D4A843; border: 1px solid #D4A843; }
+    .none { color: #B0AAA4; font-style: italic; font-size: 0.8125rem; }
+    code { background: #F0EEE9; padding: 0.05rem 0.3rem; border-radius: 3px; font-size: 0.78rem; }
+    .footer { text-align: center; margin-top: 2.5rem; color: #B0AAA4; font-size: 0.6875rem; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Implementation Notes</h1>
+    <p class="meta">pi-net 第 74 篇 &mdash; 路线图第 11 组第 1 部分：把工作交给子 agent &mdash; 2026-12-24</p>
+    <p class="meta">对应 pigo 第 285～289 个提交和 291 的一部分；结构仿照 pigo 的决策记录（MIT, &copy; smallnest），内容是 C# 实现中的决策。</p>
+
+    <h2><span class="dot design"></span> Design Decisions</h2>
+    <div class="item">
+      <h3><span class="label label-design">Design</span> 子 agent 的事件放在一个包装里，走工具的进度回调</h3>
+      <p><code>SubAgentProgress(AgentEvent)</code>。进度、询问、统计和 <code>stream-json</code> 都从这里取，不需要新的事件类型。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Design</span> 列表里的 <code>task</code> 只有说明，每次运行再接上模型和工具</h3>
+      <p><code>TaskTool.For</code>。这样 <code>/model</code> 只影响下一次运行；数量限制由所有运行共用。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Design</span> 子 agent 的工具来自主 agent 已经筛选过的列表</h3>
+      <p>所以 <code>--allowed-tools</code> 自动有效。去掉 <code>task</code> 和后台命令。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Design</span> <code>edit</code> 和 <code>write</code> 共用一把锁</h3>
+      <p><code>Sequential</code> 只管一个 agent 的一批调用。只有几毫秒，所以不需要每个文件一把。</p>
+    </div>
+
+    <h2><span class="dot deviation"></span> Deviations</h2>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 子 agent 的调用同样询问用户</h3>
+      <p>pigo 不询问。交给子 agent 不应该绕过确认。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 子 agent 知道工作目录和 <code>AGENTS.md</code></h3>
+      <p>pigo 只发一段通用说明。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> <code>todo</code> 改成并行</h3>
+      <p>一个串行工具会让同一条消息里的子 agent 排队。结果保持调用的顺序，所以后一个列表仍然有效。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 没有后台命令</h3>
+      <p>子 agent 结束以后，没有人知道这个命令。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> <code>description</code> 是必填的</h3>
+      <p>界面用它区分几个子 agent。</p>
+    </div>
+
+    <h2><span class="dot tradeoff"></span> Tradeoffs</h2>
+    <div class="item">
+      <h3><span class="label label-tradeoff">Tradeoff</span> 默认最多 4 个</h3>
+      <p>和 pigo 一样。对免费额度太多，可以用 <code>PINET_MAX_SUBAGENTS</code> 改。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-tradeoff">Tradeoff</span> <code>-p</code> 输出文字时没有进度</h3>
+      <p>它本来就不显示工具调用。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-tradeoff">Tradeoff</span> 会话里只有报告</h3>
+      <p>子 agent 的过程不保存。</p>
+    </div>
+
+    <div class="item">
+      <h3><span class="label label-question">Question</span> 429 没有 <code>Retry-After</code> 时等多久</h3>
+      <p>Gemini 免费额度每分钟 15 次，三个子 agent 很快就会用完。现在短时间内试两次就放弃。这是传输层的问题，单独处理。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-question">Question</span> 进程隔离是否值得</h3>
+      <p>第 2 部分决定。</p>
+    </div>
+    <p class="footer">pi-net implementation notes</p>
+  </div>
+</body>
+</html>

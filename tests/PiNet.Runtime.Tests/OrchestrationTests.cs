@@ -23,7 +23,7 @@ public sealed class OrchestrationTests : IDisposable
         Description = "delegate to " + name,
         SystemPrompt = "you are " + name,
         Tools = tools,
-        NewRunConfig = () => NewRunConfig(provider, tools),
+        NewRunConfig = _ => NewRunConfig(provider, tools),
     });
 
     private static async Task<List<AgentEvent>> Run(AgentContext context, RunConfig config, CancellationToken ct = default)
@@ -168,16 +168,18 @@ public sealed class OrchestrationTests : IDisposable
     }
 
     [Fact]
-    public async Task ChildTextIsForwardedAsUpdatesAndEachCallStartsAfresh()
+    public async Task ChildEventsArePassedOnWithoutTheGrowingTextAndEachCallStartsAfresh()
     {
         var child = new FauxProvider(TextTurn("one"), TextTurn("two"));
         var tool = SubAgent("x", child);
         var updates = new List<string>();
 
-        await tool.ExecuteAsync("1", Args("""{"prompt":"a"}"""), r => updates.Add(TextOf(r.Content)), default);
-        await tool.ExecuteAsync("2", Args("""{"prompt":"b"}"""), r => updates.Add(TextOf(r.Content)), default);
+        void Update(AgentToolResult r) => updates.Add(Assert.IsType<SubAgentProgress>(r.Details).Event.EventType);
+        await tool.ExecuteAsync("1", Args("""{"prompt":"a"}"""), Update, default);
+        await tool.ExecuteAsync("2", Args("""{"prompt":"b"}"""), Update, default);
 
-        Assert.Equal(["one", "two"], updates);
+        string[] one = ["agent_start", "turn_start", "message_start", "message_end", "turn_end", "agent_end"];
+        Assert.Equal([.. one, .. one], updates);
         Assert.Equal("b", TextOf(((UserMessage)Assert.Single(child.RequestAt(1).Context.Messages)).Content));
     }
 
@@ -243,7 +245,7 @@ public sealed class OrchestrationTests : IDisposable
             received = tools;
             return NewRunConfig(new FauxProvider());
         });
-        spec.NewRunConfig();
+        spec.NewRunConfig((_, _) => ValueTask.CompletedTask);
 
         Assert.Equal(("reader", "reads", "you read files"), (spec.Name, spec.Description, spec.SystemPrompt));
         Assert.Equal(expected, string.Join(",", spec.Tools.Select(t => t.Name)));

@@ -42,6 +42,11 @@ internal static class ToolCard
         {
             rows.AddRange(MarkdownView.Wrap([new Span(entry.Detail, theme.ToolResult)], width));
         }
+        if (entry.SubCalls > 0)
+        {
+            var count = $"{entry.SubCalls} tool {(entry.SubCalls == 1 ? "call" : "calls")}";
+            rows.Add([new Span(TextLayout.Truncate(entry.Status == ToolStatus.Running ? $"{count} · {entry.SubCall}" : count, width), theme.ToolResult)]);
+        }
         return rows;
     }
 

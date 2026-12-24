@@ -144,7 +144,7 @@ public sealed record Skill(string Name, string Description, SkillFrontmatter Fro
             Description = Description,
             SystemPrompt = Body,
             Tools = resolved,
-            NewRunConfig = () => newRunConfig(resolved),
+            NewRunConfig = _ => newRunConfig(resolved),
         };
     }
 

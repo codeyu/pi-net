@@ -69,8 +69,12 @@ public sealed class TodoTool : IAgentTool
     /// <inheritdoc/>
     public JsonElement Schema => SchemaElement;
 
-    /// <summary>In order: of two lists in one batch, the last one counts.</summary>
-    public ToolExecutionMode ExecutionMode => ToolExecutionMode.Sequential;
+    /// <summary>
+    /// Parallel, because one sequential tool makes its whole batch sequential, and
+    /// models like to update the list and start several sub-agents in one message. Of
+    /// two lists in one batch the last one still counts: results keep their order.
+    /// </summary>
+    public ToolExecutionMode ExecutionMode => ToolExecutionMode.Parallel;
 
     private sealed record TodoArgs([property: JsonPropertyName("todos")] IReadOnlyList<TodoItem?>? Todos);
 

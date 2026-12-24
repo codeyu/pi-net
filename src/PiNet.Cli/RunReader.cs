@@ -6,6 +6,7 @@
 using System.Text.Json;
 using PiNet.AgentCore;
 using PiNet.AgentTool;
+using PiNet.Runtime;
 
 namespace PiNet.Cli;
 
@@ -22,8 +23,14 @@ internal interface IRunView
     void ToolStarted(string id, string label, string detail);
 
     /// <summary>
+    /// The sub-agent of a tool that is still running starts its calls-th tool. task is
+    /// what it works on, label that call on one line.
+    /// </summary>
+    void SubAgentCall(string id, string task, int calls, string label);
+
+    /// <summary>
     /// A tool finished. Tools can run side by side, so this may not be the one
-    /// started last. isDiff: text ends with a diff.
+    /// started last; the name of a sub-agent's tool has its task. isDiff: text ends with a diff.
     /// </summary>
     void ToolEnded(string id, string name, string text, bool isError, bool isDiff);
 
@@ -50,6 +57,9 @@ internal sealed class RunReader(IRunView view)
     // The tool calls of the current turn already shown as started and as ended.
     private readonly List<string> _started = [];
     private readonly List<string> _ended = [];
+
+    // What the tools that have sub-agents are about, and how many calls those made.
+    private readonly Dictionary<string, (string Task, int Calls)> _subAgents = [];
 
     /// <summary>Apply shows one event of a live run.</summary>
     public void Apply(AgentEvent ev)
@@ -82,13 +92,21 @@ internal sealed class RunReader(IRunView view)
                 break;
             case ToolExecutionStartEvent start:
                 _started.Add(start.ToolCallId);
+                _subAgents.Remove(start.ToolCallId);
+                if (start.ToolName == "task")
+                {
+                    _subAgents[start.ToolCallId] = (OneLine(Approvals.Visible(Approvals.Text(start.Args as JsonElement? ?? default, "description") ?? "")), 0);
+                }
                 ShowCall(start.ToolCallId, start.ToolName, start.Args as JsonElement? ?? default);
+                break;
+            case ToolExecutionUpdateEvent { PartialResult.Details: SubAgentProgress of } update:
+                ShowSubAgent(update.ToolCallId, of.Event);
                 break;
             // A call that is refused (unknown tool, bad arguments) ends without
             // having started. It waits for the end of the turn, which has the call.
             case ToolExecutionEndEvent end when _started.Contains(end.ToolCallId):
                 _ended.Add(end.ToolCallId);
-                view.ToolEnded(end.ToolCallId, end.ToolName, ContentText(end.Result.Content), end.IsError, HasDiff(end.Result.Details));
+                view.ToolEnded(end.ToolCallId, _subAgents.TryGetValue(end.ToolCallId, out var sub) ? $"{end.ToolName} [{sub.Task}]" : end.ToolName, ContentText(end.Result.Content), end.IsError, HasDiff(end.Result.Details));
                 break;
             case TurnEndEvent turn:
                 ShowText(turn.Message);
@@ -117,6 +135,23 @@ internal sealed class RunReader(IRunView view)
     {
         _started.Clear();
         _ended.Clear();
+    }
+
+    // Of a sub-agent the user sees which tools it uses, and its questions. What it
+    // writes meanwhile is not for the user; its report is the result of the call.
+    private void ShowSubAgent(string id, AgentEvent ev)
+    {
+        var (task, calls) = _subAgents.GetValueOrDefault(id, ("", 0));
+        switch (ev)
+        {
+            case ToolApprovalEvent question:
+                view.Ask(question.ToolName, $"(sub-agent: {task})\n{Approvals.Describe(question.ToolName, question.Args)}", question.Answer);
+                break;
+            case ToolExecutionStartEvent start:
+                _subAgents[id] = (task, calls + 1);
+                view.SubAgentCall(id, task, calls + 1, Label(start.ToolName, start.Args as JsonElement? ?? default));
+                break;
+        }
     }
 
     /// <summary>Replay shows a stored assistant message, tool result, reminder or compaction as a live run would have.</summary>
@@ -187,11 +222,11 @@ internal sealed class RunReader(IRunView view)
     {
         ["bash"] = "command", ["read"] = "path", ["write"] = "path", ["edit"] = "path", ["grep"] = "pattern", ["find"] = "glob",
         ["bash_output"] = "bash_id", ["kill_bash"] = "bash_id",
-        ["webfetch"] = "url", ["websearch"] = "query", ["skill"] = "name",
+        ["webfetch"] = "url", ["websearch"] = "query", ["skill"] = "name", ["task"] = "description",
     };
 
     // Too long for one line; Detail has them, and an edit's result shows its diff.
-    private static readonly string[] LongArguments = ["content", "old_string", "new_string"];
+    private static readonly string[] LongArguments = ["content", "old_string", "new_string", "prompt"];
 
     /// <summary>
     /// Label is a tool call on one line: its name, its main argument and the others

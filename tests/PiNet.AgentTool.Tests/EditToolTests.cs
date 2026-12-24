@@ -3,6 +3,7 @@ using System.Text.Json;
 
 namespace PiNet.AgentTool.Tests;
 
+[Collection("file changes")] // all edits share one lock
 public sealed class EditToolTests : IDisposable
 {
     private readonly string root = Path.Combine(Path.GetTempPath(), "pinet-edit-" + Guid.NewGuid().ToString("N"));
@@ -42,6 +43,40 @@ public sealed class EditToolTests : IDisposable
         // Diff present.
         Assert.Contains("-beta", text);
         Assert.Contains("+BETA", text);
+    }
+
+    [Fact]
+    public async Task EditsOfSubAgentsSideBySideAreAllKept()
+    {
+        // Each edit writes the whole file: without a lock the last one wins.
+        var p = Seed("f.txt", string.Concat(Enumerable.Range(10, 40).Select(i => $"line {i}\n")) + new string('x', 50_000));
+
+        var results = await Task.WhenAll(Enumerable.Range(10, 40).Select(i => Task.Run(() =>
+            RunEdit(new EditTool { Root = root }, new { path = "f.txt", old_string = $"line {i}", new_string = $"done {i}" }))));
+
+        Assert.All(results, r => Assert.False(r.IsError, r.Text));
+        Assert.Equal(Enumerable.Range(10, 40).Select(i => $"done {i}"), File.ReadAllLines(p)[..40]);
+    }
+
+    [Fact]
+    public async Task AWriteWaitsForAnEditAndAFailureLetsTheNextOneGo()
+    {
+        await RunEdit(new EditTool { Root = root }, new { path = "none.txt", old_string = "a", new_string = "b" });
+        await FileChanges.OneAtATime.WaitAsync().WaitAsync(TimeSpan.FromSeconds(10));
+        Task<AgentToolResult> write;
+        try
+        {
+            write = new WriteTool { Root = root }.ExecuteAsync("1", JsonSerializer.SerializeToElement(new { path = "w.txt", content = "x" }), null, default);
+            await Task.Delay(100);
+            Assert.False(File.Exists(Path.Combine(root, "w.txt")));
+        }
+        finally
+        {
+            FileChanges.OneAtATime.Release();
+        }
+        await write.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.True(File.Exists(Path.Combine(root, "w.txt")));
+        await RunEdit(new EditTool { Root = root }, new { path = "w.txt", old_string = "x", new_string = "y" }).WaitAsync(TimeSpan.FromSeconds(10));
     }
 
     [Fact]

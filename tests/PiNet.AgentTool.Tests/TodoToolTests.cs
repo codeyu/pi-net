@@ -22,6 +22,10 @@ public class TodoToolTests
         Assert.Equal("(no tasks)", (await Run("""{"todos":[]}""")).Text);
     }
 
+    [Fact]
+    public void ItDoesNotMakeSubAgentsInTheSameMessageWait() =>
+        Assert.Equal(ToolExecutionMode.Parallel, new TodoTool().ExecutionMode);
+
     [Theory]
     [InlineData("{}", "todos is required")]
     [InlineData("""{"todos":"a"}""", "invalid arguments")]

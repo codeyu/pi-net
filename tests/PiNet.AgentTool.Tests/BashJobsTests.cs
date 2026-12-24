@@ -231,6 +231,13 @@ public sealed class BashJobsTests : IDisposable
     {
         if (!HasBash) return;
         await Assert.ThrowsAsync<InvalidOperationException>(() => Call(new BashTool { Dir = _dir }, new { command = Beat, run_in_background = true }));
+
+        var with = new BashTool { Dir = _dir, Shell = "sh", HiddenEnvironment = ["A"], WaitDelay = TimeSpan.FromSeconds(9), Jobs = new() };
+        var without = with.WithoutJobs();
+        Assert.Contains("background", with.Description + with.Schema);
+        Assert.DoesNotContain("background", without.Description + without.Schema);
+        Assert.Equal((_dir, "sh", TimeSpan.FromSeconds(9)), (without.Dir, without.Shell, without.WaitDelay));
+        Assert.Equal(["A"], without.HiddenEnvironment);
         await Task.Delay(200);
         Assert.Equal(0, Beats);
     }

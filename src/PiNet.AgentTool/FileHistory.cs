@@ -172,3 +172,9 @@ public sealed class FileHistory
         }
     }
 }
+
+/// <summary>FileChanges keeps edits and writes from getting in each other's way. They take milliseconds, so one lock for all files is enough.</summary>
+internal static class FileChanges
+{
+    internal static readonly SemaphoreSlim OneAtATime = new(1, 1);
+}

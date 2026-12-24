@@ -123,6 +123,7 @@ public sealed class WriteTool : IAgentTool
 
         // Count bytes, not chars: "中" is 1 char but 3 bytes on disk (Go: len).
         var bytes = Utf8NoBom.GetBytes(a.Content ?? "");
+        await FileChanges.OneAtATime.WaitAsync(cancellationToken);
         try
         {
             await File.WriteAllBytesAsync(full, bytes, cancellationToken);
@@ -130,6 +131,10 @@ public sealed class WriteTool : IAgentTool
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             throw TransientException.For($"cannot write \"{a.Path}\": {e.Message}", e);
+        }
+        finally
+        {
+            FileChanges.OneAtATime.Release();
         }
 
         var verb = overwrote ? "Overwrote" : "Created";

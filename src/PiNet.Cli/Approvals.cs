@@ -17,13 +17,14 @@ internal sealed class Approvals(TrustStore store, string cwd, bool approved = fa
 {
     /// <summary>
     /// Tools that change nothing and run without asking. kill_bash ends only what the
-    /// user has allowed bash to start. Any other tool asks, also
+    /// user has allowed bash to start. task starts a sub-agent, whose calls are checked
+    /// here one by one. Any other tool asks, also
     /// one that is added later. webfetch asks: what is in the address goes to
     /// whoever runs that site, and a page or file can talk the model into putting your
     /// data there. A search goes only to the search engine. (pigo lists the tools that ask, so the tools of its
     /// plugins never do.)
     /// </summary>
-    internal static readonly string[] FreeTools = ["read", "grep", "find", "todo", "bash_output", "kill_bash", "websearch", "skill"];
+    internal static readonly string[] FreeTools = ["read", "grep", "find", "todo", "bash_output", "kill_bash", "websearch", "skill", "task"];
 
     internal const string Refused =
         "the user did not allow this tool call, so it did not run. Do not try to get the same effect another way; ask the user how to go on";
@@ -173,9 +174,7 @@ internal sealed class Approvals(TrustStore store, string cwd, bool approved = fa
     /// </summary>
     internal static string Describe(string tool, JsonElement args)
     {
-        string? Text(string name) =>
-            args.ValueKind == JsonValueKind.Object && args.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String
-                ? value.GetString() : null;
+        string? Text(string name) => Approvals.Text(args, name);
         var what = tool switch
         {
             "bash" when Text("command") is { } command =>
@@ -188,6 +187,10 @@ internal sealed class Approvals(TrustStore store, string cwd, bool approved = fa
         };
         return Visible(what);
     }
+
+    internal static string? Text(JsonElement args, string name) =>
+        args.ValueKind == JsonValueKind.Object && args.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String
+            ? value.GetString() : null;
 
     private static string Cut(string text, string prefix)
     {

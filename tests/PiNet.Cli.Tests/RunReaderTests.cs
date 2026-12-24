@@ -173,6 +173,7 @@ public class RunReaderTests
     [InlineData("bash_output", """{"bash_id":"bash_1","wait_ms":5}""", """bash_output bash_1 {"wait_ms":5}""")]
     [InlineData("kill_bash", """{"bash_id":"bash_1"}""", "kill_bash bash_1")]
     [InlineData("todo", """{"todos":[]}""", "todo")]
+    [InlineData("task", """{"description":"find it","prompt":"long"}""", "task find it")]
     [InlineData("other", """{"path":"a"}""", """other {"path":"a"}""")]
     public void ALabelBeginsWithWhatTheCallIsAbout(string tool, string arguments, string expected) =>
         Assert.Equal(expected, RunReader.Label(tool, Json(arguments)));

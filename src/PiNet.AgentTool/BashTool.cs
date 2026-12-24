@@ -56,6 +56,18 @@ public sealed class BashTool : IAgentTool
         }
         """);
 
+    private static readonly JsonElement ForegroundSchema = JsonSerializer.Deserialize<JsonElement>("""
+        {
+          "type": "object",
+          "properties": {
+            "command":    {"type": "string", "description": "Shell command line to run."},
+            "timeout_ms": {"type": "integer", "description": "Timeout in milliseconds (capped at 10 minutes).", "minimum": 0}
+          },
+          "required": ["command"],
+          "additionalProperties": false
+        }
+        """);
+
     // What a result has at most, in characters. (Go: bashMaxOutputBytes)
     internal const int MaxOutput = 30_000;
 
@@ -96,11 +108,21 @@ public sealed class BashTool : IAgentTool
         "Run a shell command, streaming stdout/stderr. Supports a timeout " +
         "and cancellation. A non-zero exit code is reported as an error. " +
         "Long output loses its middle: filter it, or write it to a file. " +
-        "Set run_in_background for a command that does not end by itself, such as a server or a watcher; do not use \"&\" for that. " +
-        "It is stopped when this program ends.";
+        (Jobs is null ? "A command must end by itself: do not start a server or a watcher."
+            : "Set run_in_background for a command that does not end by itself, such as a server or a watcher; do not use \"&\" for that. " +
+                "It is stopped when this program ends.");
 
     /// <inheritdoc/>
-    public JsonElement Schema => SchemaElement;
+    public JsonElement Schema => Jobs is null ? ForegroundSchema : SchemaElement;
+
+    /// <summary>
+    /// WithoutJobs is this tool without background commands, for a sub-agent: it
+    /// would be gone when its command ends, and nobody else knows of the command.
+    /// </summary>
+    public BashTool WithoutJobs() => new()
+    {
+        Dir = Dir, Shell = Shell, WaitDelay = WaitDelay, HiddenEnvironment = HiddenEnvironment, ShellResolver = ShellResolver,
+    };
 
     /// <summary>Commands can have side effects → sequential.</summary>
     public ToolExecutionMode ExecutionMode => ToolExecutionMode.Sequential;

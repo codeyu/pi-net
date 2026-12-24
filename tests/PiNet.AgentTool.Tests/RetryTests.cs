@@ -7,6 +7,7 @@ using System.Text.Json;
 
 namespace PiNet.AgentTool.Tests;
 
+[Collection("file changes")] // these count on when a file is free
 public sealed class RetryTests
 {
     private sealed class Tool(Func<int, CancellationToken, Task<AgentToolResult>> run) : IAgentTool

@@ -47,6 +47,7 @@ public sealed class ApprovalsTests : IDisposable
     [InlineData("webfetch", true)]
     [InlineData("kill_bash", false)]
     [InlineData("find", false)]
+    [InlineData("task", false)]
     [InlineData("bash", true)]
     [InlineData("write", true)]
     [InlineData("edit", true)]

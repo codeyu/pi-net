@@ -29,10 +29,19 @@ public sealed class SubAgentSpec
 
     /// <summary>
     /// Builds the loop configuration for one child run. It is called once per
-    /// call of the tool, and its registry must contain Tools.
+    /// call of the tool, and its registry must contain Tools. It is given a way to
+    /// put events on the child's own stream, such as a question to the user.
     /// </summary>
-    public required Func<RunConfig> NewRunConfig { get; init; }
+    public required Func<EmitFunc, RunConfig> NewRunConfig { get; init; }
 }
+
+/// <summary>
+/// SubAgentProgress is the Details of a tool's update: something happened in the
+/// sub-agent that the tool runs. All of its events are passed on, except the text
+/// as it grows. (pigo: an event type of its own, which reaches the tool's code
+/// through the context and has one word such as "Reading".)
+/// </summary>
+public sealed record SubAgentProgress(AgentEvent Event);
 
 /// <summary>SubAgentException reports a delegation that did not succeed; the parent's model sees it as a tool error.</summary>
 public sealed class SubAgentException(string name, string message, Exception? inner = null)
@@ -89,7 +98,11 @@ public sealed class SubAgentTool(SubAgentSpec spec) : IAgentTool
             Messages = [new UserMessage([new TextContent(prompt)])],
             Tools = [.. spec.Tools],
         };
-        var stream = AgentLoop.Start(context, spec.NewRunConfig(), cancellationToken);
+        // The stream exists only after the run was started with this very emit.
+        var started = new TaskCompletionSource<LoopEventStream>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var config = spec.NewRunConfig(async (ev, ct) => await (await started.Task).EmitAsync(ev, ct));
+        var stream = AgentLoop.Start(context, config, cancellationToken);
+        started.SetResult(stream);
 
         // The stream is unbuffered, so it is read to the end, whatever happens:
         // the token stops the child, which then closes the stream. The last
@@ -99,14 +112,10 @@ public sealed class SubAgentTool(SubAgentSpec spec) : IAgentTool
         AssistantMessage? last = null;
         await foreach (var ev in stream.Events(CancellationToken.None))
         {
-            switch (ev)
+            last = (ev as TurnEndEvent)?.Message ?? last;
+            if (ev is not MessageUpdateEvent)
             {
-                case TurnEndEvent turnEnd:
-                    last = turnEnd.Message;
-                    break;
-                case MessageUpdateEvent { Message: AssistantMessage partial } when TextOf(partial) is { Length: > 0 } text:
-                    onUpdate?.Invoke(new AgentToolResult([new TextContent(text)]));
-                    break;
+                onUpdate?.Invoke(new AgentToolResult([]) { Details = new SubAgentProgress(ev) });
             }
         }
         try

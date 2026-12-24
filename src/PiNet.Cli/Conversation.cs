@@ -480,13 +480,15 @@ internal static class Conversation
             // A question goes out on the run's own stream, which exists only after
             // the run was started with this very hook.
             var events = new TaskCompletionSource<EventStream<AgentEvent, IReadOnlyList<Message>>>(TaskCreationOptions.RunContinuationsAsynchronously);
-            var batch = CliApp.NewBatch(setup.Tools, setup.Credentials, (call, ct) => setup.Approvals.CheckAsync(call,
-                async question => await (await events.Task).EmitAsync(question, ct), ct));
+            BeforeToolCallFunc Approve(EmitFunc emit) => (call, ct) => setup.Approvals.CheckAsync(call, question => emit(question, ct), ct);
             // Taken now: /model during this run is for the next one.
             var (model, providerName) = (setup.Active.Model, setup.Active.ProviderName);
             var cancel = new CancellationTokenSource();
             var agentContext = setup.Session.Context;
             var loop = setup.Active.NewLoop(setup.Credentials);
+            var batch = CliApp.NewBatch(
+                CliApp.WithSubAgents(setup.Tools, setup.Credentials, loop, setup.Cwd, Approve), setup.Credentials,
+                Approve(async (ev, ct) => await (await events.Task).EmitAsync(ev, ct)));
             if (prompt is null)
             {
                 return new StartedRun(AgentRunner.Compact(agentContext, loop, cancel.Token), cancel, () =>

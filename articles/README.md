@@ -97,3 +97,4 @@
 | 71 | [路线图](roadmap.md)第 9 组 | 失败重试、统计和 `/status` | [0071-retry-and-status.md](0071-retry-and-status.md) |
 | 72 | [路线图](roadmap.md)第 10 组 | 让模型自己选用 skill | [0072-skills-by-the-model.md](0072-skills-by-the-model.md) |
 | 73 | [路线图](roadmap.md)第 10 组 | 命令模板的参数和项目命令 | [0073-command-templates.md](0073-command-templates.md) |
+| 74 | [路线图](roadmap.md)第 11 组 | 把工作交给子 agent：`task` 工具 | [0074-task-tool.md](0074-task-tool.md) |

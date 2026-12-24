@@ -194,7 +194,7 @@ internal static class CliApp
             }
             loadedSkills = settings.NoSkills ? new([], []) : Skill.LoadDirectory(skills ?? SkillsDirectory(getEnv));
             tools = ToolPolicy.Apply(
-                BuiltinTools(cwd, settings.NoTools, credentials.VariablesInUse, options.Prompt.Length == 0 ? files : null, jobs, credentials.GetApiKeyAsync, loadedSkills.Items),
+                BuiltinTools(cwd, settings.NoTools, credentials.VariablesInUse, options.Prompt.Length == 0 ? files : null, jobs, credentials.GetApiKeyAsync, loadedSkills.Items, SubAgentsAtOnce(getEnv)),
                 settings.NoTools ? null : settings.AllowedTools, settings.NoTools ? null : settings.DisallowedTools);
             // Only now, so that a list of tools can name it before there is a skill.
             tools = [.. tools.Where(t => t is not SkillTool { Offered.Count: 0 })];
@@ -321,6 +321,7 @@ internal static class CliApp
         {
             await active.LoadAsync(cancellationToken); // which levels the model has
         }
+        var loop = active.NewLoop(credentials);
         var config = new HeadlessConfig
         {
             Mode = mode,
@@ -328,8 +329,8 @@ internal static class CliApp
             SessionId = saved?.Header.Id,
             Run = new RunConfig
             {
-                Loop = active.NewLoop(credentials),
-                Batch = NewBatch(tools, credentials),
+                Loop = loop,
+                Batch = NewBatch(WithSubAgents(tools, credentials, loop, cwd), credentials),
                 Reminders = NewReminders(jobs, tools),
             },
         };
@@ -438,8 +439,15 @@ internal static class CliApp
     /// does, so only the working directory's own AGENTS.md is read, never one in
     /// a parent such as the home folder.
     /// </summary>
-    internal static string BuildSystemPrompt(string cwd) =>
-        SystemPrompt.Build(new PromptConfig { WorkingDir = cwd, Root = cwd });
+    internal static string BuildSystemPrompt(string cwd, string baseInstruction = "") =>
+        SystemPrompt.Build(new PromptConfig { WorkingDir = cwd, Root = cwd, BaseInstruction = baseInstruction });
+
+    /// <summary>SubAgentsAtOnce is $PINET_MAX_SUBAGENTS, for providers that allow few requests at a time.</summary>
+    /// <exception cref="ArgumentException">It is not a number from 1 to 16. (pigo takes 4 then, and says nothing.)</exception>
+    internal static int SubAgentsAtOnce(Func<string, string?> getEnv) =>
+        getEnv("PINET_MAX_SUBAGENTS") is not { Length: > 0 } value ? TaskTool.DefaultAtOnce
+            : int.TryParse(value, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var number) && number is >= 1 and <= 16 ? number
+            : throw new ArgumentException($"PINET_MAX_SUBAGENTS: \"{value}\" is not a number from 1 to 16");
 
     /// <summary>
     /// TryParse reads the flags with the rules of Go's spf13/pflag (POSIX/GNU
@@ -670,9 +678,34 @@ internal static class CliApp
         };
     }
 
-    /// <summary>NewReminders is what both modes tell the model by themselves.</summary>
-    internal static IReadOnlyList<ReminderSource> NewReminders(BashJobs jobs, IReadOnlyList<IAgentTool> tools) =>
-        [.. tools.OfType<SkillTool>().Select(Reminders.Skills), Reminders.Jobs(jobs), Reminders.Todo];
+    /// <summary>
+    /// WithSubAgents is tools for one run, with a task tool that works. A sub-agent
+    /// has the model and the tools of the run, without the task tool, so it cannot
+    /// start others. approve makes the check for its calls; the questions go out on
+    /// the sub-agent's own stream and from there to the run's.
+    /// </summary>
+    internal static IReadOnlyList<IAgentTool> WithSubAgents(
+        IReadOnlyList<IAgentTool> tools, CredentialStore credentials, LoopConfig loop, string cwd, Func<EmitFunc, BeforeToolCallFunc>? approve = null)
+    {
+        IReadOnlyList<IAgentTool> childTools = [.. tools.Where(t => t is not (TaskTool or BashOutputTool or KillBashTool)).Select(t => t is BashTool bash ? bash.WithoutJobs() : t)];
+        return [.. tools.Select(t => t is not TaskTool task ? t : task.For(() => new SubAgentSpec
+        {
+            Name = task.Name,
+            Description = task.Description,
+            SystemPrompt = BuildSystemPrompt(cwd, TaskTool.BaseInstruction),
+            Tools = childTools,
+            NewRunConfig = emit => new RunConfig
+            {
+                Loop = loop,
+                Batch = NewBatch(childTools, credentials, approve?.Invoke(emit)),
+                Reminders = NewReminders(null, childTools),
+            },
+        }))];
+    }
+
+    /// <summary>NewReminders is what both modes tell the model by themselves. A sub-agent has no jobs.</summary>
+    internal static IReadOnlyList<ReminderSource> NewReminders(BashJobs? jobs, IReadOnlyList<IAgentTool> tools) =>
+        [.. tools.OfType<SkillTool>().Select(Reminders.Skills), .. jobs is null ? Array.Empty<ReminderSource>() : [Reminders.Jobs(jobs)], Reminders.Todo];
 
     /// <summary>SecretsOf are the keys in credentials, to be hidden wherever they turn up.</summary>
     internal static SecretRegistry SecretsOf(CredentialStore credentials)
@@ -691,7 +724,7 @@ internal static class CliApp
     /// hold API keys; the list is read before every command.
     /// </summary>
     internal static IReadOnlyList<IAgentTool> BuiltinTools(string cwd, bool disabled, IReadOnlyCollection<string>? hiddenVariables = null, FileHistory? history = null, BashJobs? jobs = null,
-        Func<string, CancellationToken, ValueTask<string>>? getKey = null, IReadOnlyList<Skill>? skills = null) =>
+        Func<string, CancellationToken, ValueTask<string>>? getKey = null, IReadOnlyList<Skill>? skills = null, int subAgentsAtOnce = TaskTool.DefaultAtOnce) =>
         disabled
             ? []
             :
@@ -708,5 +741,6 @@ internal static class CliApp
                 new WebSearchTool(getKey ?? ((_, _) => ValueTask.FromResult(""))),
                 new TodoTool(),
                 new SkillTool(skills ?? []),
+                new TaskTool(subAgentsAtOnce),
             ];
 }

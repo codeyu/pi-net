@@ -139,6 +139,9 @@ internal sealed class Repl(
 
     void IRunView.ToolStarted(string id, string label, string detail) => Line("→ " + label, ConsoleColor.Green);
 
+    // Sub-agents work side by side, so every line says whose call it is.
+    void IRunView.SubAgentCall(string id, string task, int calls, string label) => Line($"  [{task}] {label}", ConsoleColor.Green);
+
     // Tools can finish in another order than they started, so the line has the name.
     void IRunView.ToolEnded(string id, string name, string text, bool isError, bool isDiff)
     {

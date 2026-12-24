@@ -116,6 +116,21 @@ public sealed class EditTool : IAgentTool
             throw new UnauthorizedAccessException(error);
         }
 
+        // Sub-agents work side by side: of two edits at once, the one that wrote
+        // first would be lost.
+        await FileChanges.OneAtATime.WaitAsync(cancellationToken);
+        try
+        {
+            return await EditAsync(a.Path, a.ReplaceAll, full, oldString, newString, cancellationToken);
+        }
+        finally
+        {
+            FileChanges.OneAtATime.Release();
+        }
+    }
+
+    private async Task<AgentToolResult> EditAsync(string path, bool replaceAll, string full, string oldString, string newString, CancellationToken cancellationToken)
+    {
         byte[] data;
         try
         {
@@ -123,11 +138,11 @@ public sealed class EditTool : IAgentTool
         }
         catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException)
         {
-            throw new FileNotFoundException($"file \"{a.Path}\" does not exist", a.Path, e);
+            throw new FileNotFoundException($"file \"{path}\" does not exist", path, e);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            throw TransientException.For($"cannot read \"{a.Path}\": {e.Message}", e);
+            throw TransientException.For($"cannot read \"{path}\": {e.Message}", e);
         }
 
         // Keep a byte-order mark exactly as found: Go edits raw bytes, so it never
@@ -140,22 +155,22 @@ public sealed class EditTool : IAgentTool
         }
         catch (DecoderFallbackException e)
         {
-            throw new IOException($"\"{a.Path}\" is not valid UTF-8 text; refusing to edit it", e);
+            throw new IOException($"\"{path}\" is not valid UTF-8 text; refusing to edit it", e);
         }
 
         var count = CountOrdinal(original, oldString);
         if (count == 0)
         {
-            throw new InvalidOperationException($"old_string not found in \"{a.Path}\"");
+            throw new InvalidOperationException($"old_string not found in \"{path}\"");
         }
-        if (count > 1 && !a.ReplaceAll)
+        if (count > 1 && !replaceAll)
         {
             throw new InvalidOperationException(
-                $"old_string is not unique in \"{a.Path}\" ({count} matches); provide more context or set replace_all");
+                $"old_string is not unique in \"{path}\" ({count} matches); provide more context or set replace_all");
         }
 
         string updated;
-        if (a.ReplaceAll)
+        if (replaceAll)
         {
             updated = original.Replace(oldString, newString, StringComparison.Ordinal);
         }
@@ -173,14 +188,14 @@ public sealed class EditTool : IAgentTool
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            throw TransientException.For($"cannot write \"{a.Path}\": {e.Message}", e);
+            throw TransientException.For($"cannot write \"{path}\": {e.Message}", e);
         }
 
-        var diff = LineDiff.Unified(a.Path, original, updated);
-        var replaced = a.ReplaceAll ? count : 1;
-        return new AgentToolResult([new TextContent($"Edited {a.Path} ({replaced} replacement(s))\n{diff}".TrimEnd('\n'))])
+        var diff = LineDiff.Unified(path, original, updated);
+        var replaced = replaceAll ? count : 1;
+        return new AgentToolResult([new TextContent($"Edited {path} ({replaced} replacement(s))\n{diff}".TrimEnd('\n'))])
         {
-            Details = new EditDetails(a.Path, replaced, diff),
+            Details = new EditDetails(path, replaced, diff),
         };
     }
 

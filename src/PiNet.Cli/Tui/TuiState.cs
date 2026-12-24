@@ -35,6 +35,12 @@ internal sealed record TranscriptEntry(EntryKind Kind, string Text, bool Streami
     /// <summary>A tool call's arguments in full.</summary>
     public string Detail { get; init; } = "";
 
+    /// <summary>How many tools the call's sub-agent has used.</summary>
+    public int SubCalls { get; init; }
+
+    /// <summary>The last of them, on one line.</summary>
+    public string SubCall { get; init; } = "";
+
     /// <summary>Whether a tool result ends with a diff.</summary>
     public bool IsDiff { get; init; }
 
@@ -349,6 +355,17 @@ internal sealed class TuiState : IRunView
         var entry = new TranscriptEntry(EntryKind.ToolCall, label) { Detail = detail };
         _transcript.Add(entry);
         _pending.Add((id, entry));
+    }
+
+    void IRunView.SubAgentCall(string id, string task, int calls, string label)
+    {
+        if (_pending.FindLastIndex(p => p.Id == id) is var pending and >= 0)
+        {
+            var old = _pending[pending].Entry;
+            var entry = old with { SubCalls = calls, SubCall = label };
+            _transcript[_transcript.FindLastIndex(e => ReferenceEquals(e, old))] = entry;
+            _pending[pending] = (id, entry);
+        }
     }
 
     // A result goes under its own call, also when several tools run side by side.
