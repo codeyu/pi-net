@@ -61,7 +61,7 @@ public static class Providers
 
     /// <summary>Address fills in what the registry knows about a provider.</summary>
     /// <exception cref="ProviderConfigException">There is no address for this protocol.</exception>
-    internal static (string Protocol, string BaseUrl) Address(string name, string? protocol, string? baseUrl)
+    public static (string Protocol, string BaseUrl) Address(string name, string? protocol, string? baseUrl)
     {
         var spec = ProviderRegistry.Find(name);
         protocol ??= spec?.DefaultProtocol ?? Protocols.OpenAI;

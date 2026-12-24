@@ -320,7 +320,8 @@ public class WebToolTests
     [InlineData(HttpStatusCode.OK, "{}", "does not understand")]
     public async Task ASearchThatFailsSaysWhyWithoutTheKey(HttpStatusCode status, string body, string why)
     {
-        var error = await Assert.ThrowsAsync<IOException>(() => Search(new { query = "x" }, body, "tavily", status));
+        var error = await Assert.ThrowsAnyAsync<IOException>(() => Search(new { query = "x" }, body, "tavily", status));
+        Assert.Equal(status == HttpStatusCode.TooManyRequests, error is TransientException);
         Assert.Contains(why, error.Message);
         Assert.DoesNotContain("fake-", error.ToString());
     }

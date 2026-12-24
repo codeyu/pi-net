@@ -241,14 +241,15 @@ internal static class CliApp
                 await stderr.WriteLineAsync("pinet: " + e.Message);
                 return ExitFailure;
             }
+            var counts = new Counts();
             var (slash, notices) = SessionCommands.Load(
                 Path.Combine(home, "commands"), settings.NoSkills ? null : skills ?? SkillsDirectory(getEnv), active, approvals, session,
-                () => SessionExport.For(credentials), cwd, jobs);
+                () => SessionExport.For(credentials), cwd, jobs, credentials, counts);
             if (tools.Count > 0 && approvals.StartNotice is { } asks)
             {
                 notices = [asks, .. notices];
             }
-            return await frontEnd(new InteractiveSetup(active, tools, credentials, session, slash, approvals, notices, cwd) { Jobs = jobs });
+            return await frontEnd(new InteractiveSetup(active, tools, credentials, session, slash, approvals, notices, cwd) { Jobs = jobs, Counts = counts });
         }
 
         HeadlessMode mode;

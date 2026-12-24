@@ -168,6 +168,7 @@ description: 审查一个文件
 | `/rewind` | 撤销某个问题之后 `write` 和 `edit` 的改动，对话也回到那里 |
 | `/fork` | 从你之前的某个问题之前开始，新建一个会话 |
 | `/clone` | 把当前对话复制成一个新会话 |
+| `/status` | 显示模型、key 来自哪个变量、上下文、当前目录，以及用了多少 token；不能正常工作时先看这里 |
 | `/session` | 显示会话的 ID、文件和大小 |
 | `/copy` | 复制最后一条回复 |
 | `/jobs` | 列出后台命令；`/jobs stop <编号>` 停止一个 |
@@ -232,7 +233,7 @@ pinet --continue -p "刚才说的第二点，展开讲讲"
 
 不想保存时，加 `--no-session`。
 
-`--output-format stream-json` 会把每个事件输出成一行 JSON，方便脚本或其他程序处理；第一行里有 `sessionId`，可以交给 `--resume`：
+`--output-format stream-json` 会把每个事件输出成一行 JSON，方便脚本或其他程序处理；第一行里有 `sessionId`，可以交给 `--resume`；最后一行里有 `stats`，是请求次数、token 和每个工具的时间：
 
 ```powershell
 pinet -p "跑一下测试" --output-format stream-json
@@ -396,6 +397,8 @@ API key 只从环境变量或 `--api-key` 读取，pinet 自己不会把它写�
 文件类工具以当前目录为根，不能访问当前目录以外的路径；`bash` 在当前目录下执行，不受这个限制。
 
 很长的结果只保留开头和结尾，并告诉模型少了多少：`bash` 最多 30000 个字符，其他工具最多 100000 个；一次回复的所有结果加起来，最多占上下文的一半。
+
+网页暂时打不开、搜索服务繁忙，或者文件被其他程序占用时，pinet 会自动再试两次。`bash` 的命令从不自动重复执行。
 
 后台命令结束时，或者任务列表因为压缩而看不到时，pinet 会自动告诉模型，并在界面上显示 `told the model: …`。
 

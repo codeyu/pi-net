@@ -94,3 +94,4 @@
 | 68 | [路线图](roadmap.md)第 8 组 | 读取网页和搜索 | [0068-web-fetch-and-search.md](0068-web-fetch-and-search.md) |
 | 69 | [路线图](roadmap.md)第 8 组 | 把图片发给模型 | [0069-images.md](0069-images.md) |
 | 70 | [路线图](roadmap.md)第 9 组 | 提醒模型，限制工具结果 | [0070-reminders-and-limits.md](0070-reminders-and-limits.md) |
+| 71 | [路线图](roadmap.md)第 9 组 | 失败重试、统计和 `/status` | [0071-retry-and-status.md](0071-retry-and-status.md) |

@@ -148,7 +148,8 @@ internal sealed class Approvals(TrustStore store, string cwd, bool approved = fa
         }
     }
 
-    private string Status()
+    /// <summary>Status says whether pinet asks here.</summary>
+    internal string Status()
     {
         try
         {

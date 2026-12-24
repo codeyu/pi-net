@@ -127,7 +127,7 @@ public sealed class EditTool : IAgentTool
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            throw new IOException($"cannot read \"{a.Path}\": {e.Message}", e);
+            throw TransientException.For($"cannot read \"{a.Path}\": {e.Message}", e);
         }
 
         // Keep a byte-order mark exactly as found: Go edits raw bytes, so it never
@@ -173,7 +173,7 @@ public sealed class EditTool : IAgentTool
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            throw new IOException($"cannot write \"{a.Path}\": {e.Message}", e);
+            throw TransientException.For($"cannot write \"{a.Path}\": {e.Message}", e);
         }
 
         var diff = LineDiff.Unified(a.Path, original, updated);

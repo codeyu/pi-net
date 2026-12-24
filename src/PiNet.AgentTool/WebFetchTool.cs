@@ -98,9 +98,9 @@ public sealed partial class WebFetchTool(HttpClient? client = null) : IAgentTool
         {
             throw new IOException($"{url.Host} did not send the page within {Timeout.TotalSeconds:0} seconds", e);
         }
-        catch (HttpRequestException e)
+        catch (Exception e) when (TransientException.IsConnection(e))
         {
-            throw new IOException($"{url} could not be reached: {e.GetBaseException().Message}", e);
+            throw TransientException.For($"{url} could not be reached: {e.GetBaseException().Message}", e);
         }
     }
 
@@ -152,7 +152,7 @@ public sealed partial class WebFetchTool(HttpClient? client = null) : IAgentTool
             }
             if (!response.IsSuccessStatusCode)
             {
-                throw new IOException($"{url} answered HTTP {status} {response.ReasonPhrase}");
+                throw TransientException.ForStatus($"{url} answered HTTP {status} {response.ReasonPhrase}", response);
             }
             return Result(url, status, await ReadAsync(url, response, cancellationToken), offset);
         }

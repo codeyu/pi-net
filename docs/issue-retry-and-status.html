@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Implementation Notes — pi-net 第 71 篇（路线图第 9 组第 2 部分）</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: #FAF9F6;
+      color: #1a1a1a;
+      padding: 2.5rem 2rem;
+      line-height: 1.7;
+    }
+    .container { max-width: 800px; margin: 0 auto; }
+    h1 { font-size: 1.375rem; font-weight: 700; margin-bottom: 0.25rem; }
+    .meta { color: #8B8680; font-size: 0.8125rem; margin-bottom: 2rem; }
+    h2 {
+      font-size: 1rem;
+      font-weight: 600;
+      margin-top: 2rem;
+      margin-bottom: 0.75rem;
+      padding-bottom: 0.375rem;
+      border-bottom: 1px solid #E8E4DE;
+      display: flex; align-items: center; gap: 0.5rem;
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+    .dot.design { background: #5B8A72; }
+    .dot.deviation { background: #D97757; }
+    .dot.tradeoff { background: #4A6FA5; }
+    .dot.question { background: #D4A843; }
+    .item {
+      background: #FFFFFF;
+      border: 1px solid #E8E4DE;
+      border-radius: 8px;
+      padding: 1rem 1.25rem;
+      margin-bottom: 0.75rem;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.03);
+    }
+    .item h3 { font-size: 0.875rem; font-weight: 600; margin-bottom: 0.375rem; }
+    .item p { font-size: 0.8125rem; color: #4A4540; margin-bottom: 0.375rem; }
+    .label {
+      display: inline-block; font-size: 0.6875rem; font-weight: 500;
+      padding: 0.125rem 0.5rem; border-radius: 4px; margin-right: 0.375rem;
+    }
+    .label-design { background: #F5F8F6; color: #5B8A72; border: 1px solid #5B8A72; }
+    .label-deviation { background: #FFF5F0; color: #D97757; border: 1px solid #D97757; }
+    .label-tradeoff { background: #F0F4F8; color: #4A6FA5; border: 1px solid #4A6FA5; }
+    .label-question { background: #FDF8F0; color: #D4A843; border: 1px solid #D4A843; }
+    .none { color: #B0AAA4; font-style: italic; font-size: 0.8125rem; }
+    code { background: #F0EEE9; padding: 0.05rem 0.3rem; border-radius: 3px; font-size: 0.78rem; }
+    .footer { text-align: center; margin-top: 2.5rem; color: #B0AAA4; font-size: 0.6875rem; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Implementation Notes</h1>
+    <p class="meta">pi-net 第 71 篇 &mdash; 路线图第 9 组第 2 部分：失败重试、统计和 /status &mdash; 2026-12-24</p>
+    <p class="meta">对应 pigo 第 152～154、174、176～179、224、349、372、375、376 个提交；结构仿照 pigo 的决策记录（MIT, &copy; smallnest），内容是 C# 实现中的决策。</p>
+
+    <h2><span class="dot design"></span> Design Decisions</h2>
+    <div class="item">
+      <h3><span class="label label-design">Design</span> 只有 <code>TransientException</code> 会重试</h3>
+      <p>工具抛出它，就是保证这次调用没有改变任何东西。没有声明的工具不会重试，所以默认是安全的。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Design</span> 统计只听事件</h3>
+      <p><code>RunStats</code> 不在循环里。交互界面在 <code>StartedRun.DrainAsync</code> 里统计，<code>-p</code> 在 <code>Headless</code> 里统计。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Design</span> 时间由执行器测量</h3>
+      <p>放在 <code>ToolExecutionEndEvent.Elapsed</code>，包括重试，不包括等用户同意。没有执行的调用是 <code>null</code>，不计入次数。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Design</span> <code>/status</code> 在共同的核心里</h3>
+      <p>两种界面都有。它要等运行结束，因为运行的线程正在改变对话。</p>
+    </div>
+
+    <h2><span class="dot deviation"></span> Deviations</h2>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> <code>bash</code> 从不重试</h3>
+      <p>pigo 按错误文字判断，而文字里有命令的输出。在 pigo 的副本里验证过：输出 <code>connection refused</code> 并失败的命令会执行 3 次。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 等待 0.5 秒和 2 秒，并遵守 <code>Retry-After</code></h3>
+      <p>pigo 等 20 和 40 毫秒。要求等待超过 10 秒时不重试，把时间告诉模型。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 超时不重试</h3>
+      <p>pigo 重试。但已经等了 30 秒。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 统计 token，包括写摘要的请求</h3>
+      <p>pigo 的统计里没有 token。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 不显示 key 的后 4 位</h3>
+      <p>显示它来自哪个变量，这才是用户要改的地方。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> <code>stats</code> 放在 <code>agent_end</code> 里</h3>
+      <p>pigo 有单独的 <code>telemetry</code> 事件，还有一份带版本号但没有使用的导出格式。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> <code>/fork</code> 之后统计不归零</h3>
+      <p>token 已经用掉了。</p>
+    </div>
+
+    <h2><span class="dot tradeoff"></span> Tradeoffs</h2>
+    <div class="item">
+      <h3><span class="label label-tradeoff">Tradeoff</span> “key 从哪里来”有两份代码</h3>
+      <p><code>KeySource</code> 和 <code>GetApiKeyAsync</code> 的顺序必须一样，由测试保证。合成一份会让返回 key 的方法更复杂。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-tradeoff">Tradeoff</span> 名称解析失败不重试</h3>
+      <p>多数是网址写错。刚好断网时，模型要自己再试。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-tradeoff">Tradeoff</span> 文件占用只在 Windows 上识别</h3>
+      <p>其他系统很少出现。</p>
+    </div>
+
+    <h2><span class="dot question"></span> Open Questions</h2>
+    <div class="item">
+      <h3><span class="label label-question">Question</span> 费用</h3>
+      <p>需要每个模型的价格，而且要保持更新。没有做。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-question">Question</span> 行式界面看不到重试</h3>
+      <p>工具的中间输出只有全屏界面显示。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-question">Question</span> 没有真实验证 Claude 和 OpenAI 的 token 数</h3>
+      <p>没有这些服务商的 key。</p>
+    </div>
+
+    <p class="footer">pi-net implementation notes</p>
+  </div>
+</body>
+</html>

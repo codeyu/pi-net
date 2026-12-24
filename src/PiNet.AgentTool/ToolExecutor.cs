@@ -9,6 +9,7 @@
 // exception) is turned into an error tool result rather than an exception, so
 // the loop always has a ToolResultMessage to feed back to the model.
 
+using System.Diagnostics;
 using System.Text.Json;
 
 namespace PiNet.AgentTool;
@@ -68,6 +69,13 @@ public sealed class ToolExecutorConfig
     /// is from. Most tools have a lower limit of their own.
     /// </summary>
     public int MaxResult { get; set; } = 100_000;
+
+    /// <summary>
+    /// RetryDelays is how long to wait before each new try of a call that failed with a
+    /// <see cref="TransientException"/>; empty tries once. (pigo waits 20 and 40 ms, in
+    /// which hardly any server recovers.)
+    /// </summary>
+    public IReadOnlyList<TimeSpan> RetryDelays { get; set; } = [TimeSpan.FromMilliseconds(500), TimeSpan.FromSeconds(2)];
 }
 
 internal static class ToolExecutor
@@ -87,7 +95,7 @@ internal static class ToolExecutor
         {
             // Prepare short-circuited (unknown tool / prepare error / validation /
             // block / abort): finalize the error result without executing.
-            return await FinalizeToolCallAsync(config, call, shortCircuit, isError: true, emit, cancellationToken);
+            return await FinalizeToolCallAsync(config, call, shortCircuit, isError: true, null, emit, cancellationToken);
         }
 
         // 2. execute.
@@ -102,10 +110,12 @@ internal static class ToolExecutor
                 return (ErrorToolResult(call, "aborted before execution: " + e.Message), false);
             }
         }
-        var (result, failed) = await RunToolAsync(tool!, call, args, emit, cancellationToken);
+        var started = Stopwatch.GetTimestamp();
+        var (result, failed) = await RunToolAsync(config, tool!, call, args, emit, cancellationToken);
+        var elapsed = Stopwatch.GetElapsedTime(started);
 
         // 3. finalize: afterToolCall overrides.
-        return await FinalizeToolCallAsync(config, call, result, failed, emit, cancellationToken);
+        return await FinalizeToolCallAsync(config, call, result, failed, elapsed, emit, cancellationToken);
     }
 
     // PrepareToolCallAsync performs the prepare phase. On success it returns the
@@ -169,9 +179,10 @@ internal static class ToolExecutor
 
     // RunToolAsync executes the tool, converting any exception — a faulted task
     // or one thrown synchronously before the task exists — into an error result
-    // instead of propagating it (Go: returned error + recovered panic).
+    // instead of propagating it (Go: returned error + recovered panic). A call that
+    // changed nothing and may work in a moment is made again.
     private static async Task<(AgentToolResult Result, bool IsError)> RunToolAsync(
-        IAgentTool tool, AgentToolCall call, JsonElement args, EmitFunc? emit, CancellationToken cancellationToken)
+        ToolExecutorConfig config, IAgentTool tool, AgentToolCall call, JsonElement args, EmitFunc? emit, CancellationToken cancellationToken)
     {
         void OnUpdate(AgentToolResult partial)
         {
@@ -194,13 +205,27 @@ internal static class ToolExecutor
             }
         }
 
-        try
+        for (var tries = 1; ; tries++)
         {
-            return (await tool.ExecuteAsync(call.Id, args, OnUpdate, cancellationToken), false);
-        }
-        catch (Exception e)
-        {
-            return (ErrorResult($"tool \"{call.Name}\" failed: {e.Message}"), true);
+            try
+            {
+                return (await tool.ExecuteAsync(call.Id, args, OnUpdate, cancellationToken), false);
+            }
+            catch (TransientException e) when (tries <= config.RetryDelays.Count)
+            {
+                var wait = e.Wait ?? config.RetryDelays[tries - 1];
+                OnUpdate(ErrorResult($"{e.Message}; trying again")); // for the user: it can take a while
+                await Task.Delay(wait, cancellationToken).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                if (cancellationToken.IsCancellationRequested)
+                {
+                    return (ErrorResult($"tool \"{call.Name}\" failed: {e.Message}"), true);
+                }
+            }
+            catch (Exception e)
+            {
+                // So that the model does not start over with the same call at once.
+                return (ErrorResult($"tool \"{call.Name}\" failed{(tries > 1 ? $" {tries} times" : "")}: {e.Message}"), true);
+            }
         }
     }
 
@@ -209,7 +234,7 @@ internal static class ToolExecutor
     // ToolResultMessage. It returns the message and whether this result requests
     // termination.
     private static async Task<(ToolResultMessage Message, bool Terminate)> FinalizeToolCallAsync(
-        ToolExecutorConfig config, AgentToolCall call, AgentToolResult result, bool isError,
+        ToolExecutorConfig config, AgentToolCall call, AgentToolResult result, bool isError, TimeSpan? elapsed,
         EmitFunc? emit, CancellationToken cancellationToken)
     {
         if (config.AfterToolCall is not null
@@ -244,7 +269,7 @@ internal static class ToolExecutor
         {
             try
             {
-                await emit(new ToolExecutionEndEvent(call.Id, call.Name, result, isError), cancellationToken);
+                await emit(new ToolExecutionEndEvent(call.Id, call.Name, result, isError) { Elapsed = elapsed }, cancellationToken);
             }
             catch (Exception)
             {

@@ -81,17 +81,19 @@ public static class Headless
         var stream = AgentLoop.Start(agentContext, config.Run, cancellationToken);
 
         AssistantMessage? lastAssistant = null;
+        var stats = new RunStats();
         // writeError holds the first stream-json write failure. Draining goes on
         // after it so the loop's producer never blocks on an emit nobody reads
         // (the no-leak contract holds even on a broken pipe).
         Exception? writeError = null;
         await foreach (var ev in stream.Events(CancellationToken.None))
         {
+            stats.Apply(ev);
             if (config.Mode == HeadlessMode.StreamJson && writeError is null)
             {
                 try
                 {
-                    await WriteEventJsonAsync(output, ev, config.SessionId);
+                    await WriteEventJsonAsync(output, ev, config.SessionId, stats);
                 }
                 catch (Exception e) when (e is IOException or ObjectDisposedException)
                 {
@@ -143,16 +145,34 @@ public static class Headless
     // WriteEventJsonAsync serializes one AgentEvent as a single line of JSON,
     // terminated by a newline. The envelope always carries a "type"
     // discriminant so a consumer can dispatch without positional knowledge.
-    private static async Task WriteEventJsonAsync(TextWriter output, AgentEvent ev, string? sessionId)
+    private static async Task WriteEventJsonAsync(TextWriter output, AgentEvent ev, string? sessionId, RunStats stats)
     {
         var envelope = EventEnvelope(ev);
         if (ev is AgentStartEvent && sessionId is not null)
         {
             envelope["sessionId"] = sessionId;
         }
+        if (ev is AgentEndEvent)
+        {
+            envelope["stats"] = StatsJson(stats);
+        }
         await output.WriteAsync(envelope.ToJsonString(LineOptions) + "\n");
         await output.FlushAsync(CancellationToken.None);
     }
+
+    private static JsonObject StatsJson(RunStats stats) => new()
+    {
+        ["requests"] = stats.Requests,
+        ["requestsCounted"] = stats.Counted, // the tokens are of these
+        ["inputTokens"] = stats.InputTokens,
+        ["outputTokens"] = stats.OutputTokens,
+        ["cutOff"] = stats.CutOff,
+        ["summaries"] = stats.Summaries,
+        ["tools"] = new JsonObject(stats.Tools.Select(t => KeyValuePair.Create<string, JsonNode?>(t.Key, new JsonObject
+        {
+            ["calls"] = t.Value.Calls, ["failed"] = t.Value.Failed, ["elapsedMs"] = (long)t.Value.Time.TotalMilliseconds,
+        }))),
+    };
 
     /// <summary>
     /// EventEnvelope maps an AgentEvent onto a JSON object with a "type"
@@ -210,6 +230,10 @@ public static class Headless
                 envelope["toolCallId"] = e.ToolCallId;
                 envelope["toolName"] = e.ToolName;
                 envelope["isError"] = e.IsError;
+                if (e.Elapsed is { } elapsed)
+                {
+                    envelope["elapsedMs"] = (long)elapsed.TotalMilliseconds;
+                }
                 break;
         }
         return envelope;

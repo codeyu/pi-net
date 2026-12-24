@@ -118,7 +118,7 @@ public sealed class ReadTool : IAgentTool
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            throw new IOException($"cannot open \"{a.Path}\": {e.Message}", e);
+            throw TransientException.For($"cannot open \"{a.Path}\": {e.Message}", e);
         }
 
         await using (stream)

@@ -129,7 +129,7 @@ public sealed class WriteTool : IAgentTool
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            throw new IOException($"cannot write \"{a.Path}\": {e.Message}", e);
+            throw TransientException.For($"cannot write \"{a.Path}\": {e.Message}", e);
         }
 
         var verb = overwrote ? "Overwrote" : "Created";

@@ -925,7 +925,14 @@ public sealed class CliTests : IDisposable
         var credentials = new CredentialStore(getEnvironmentVariable: n => n == "OPENROUTER_API_KEY" ? "fake-key-123456" : null);
 
         var code = await CliApp.RunAsync(interactive ? args : [.. args, "--output-format", "stream-json", "-p", "go"], stdout, stderr, _home, credentials, timeout.Token,
-            interactive: setup => Conversation.NewRunFn(setup)("go", () => []).DrainAsync(_ => { }).GetAwaiter().GetResult() is null ? 0 : 1,
+            interactive: setup =>
+            {
+                var error = Conversation.NewRunFn(setup)("go", () => []).DrainAsync(_ => { }).GetAwaiter().GetResult();
+                var status = UserLine.Read("/status", setup.Slash).Text;
+                Assert.Contains("used since pinet started: 3 requests, tokens unknown\n  bash: 2 calls, ", status);
+                Assert.Contains("API key: from OPENROUTER_API_KEY", status);
+                return error is null ? 0 : 1;
+            },
             home: _home, skills: Skills, getEnv: _ => null);
 
         Assert.True(code == 0, stderr.ToString());
@@ -934,6 +941,8 @@ public sealed class CliTests : IDisposable
         Assert.Contains("The background command bash_1 has ended (exited with code 6): sleep 0.8; exit 6", requests[2]);
         if (!interactive)
         {
+            var end = System.Text.Json.Nodes.JsonNode.Parse(stdout.ToString().Trim().Split('\n')[^1])!;
+            Assert.Equal((3, 2), ((int)end["stats"]!["requests"]!, (int)end["stats"]!["tools"]!["bash"]!["calls"]!));
             Assert.Contains("{\"type\":\"reminder\",\"about\":\"jobs\",\"text\":\"The background command bash_1 has ended", stdout.ToString());
         }
     }

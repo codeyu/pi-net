@@ -404,6 +404,23 @@ public sealed class CredentialStore(
     }
 
     /// <summary>
+    /// KeySource says where GetApiKeyAsync finds the key of a provider, in words for the
+    /// user, or null when there is none. It has nothing of the key in it. (pigo shows its
+    /// last four characters, which say nothing about which variable to correct.)
+    /// </summary>
+    public string? KeySource(string provider)
+    {
+        lock (gate)
+        {
+            return given.GetValueOrDefault(provider) is { Length: > 0 } ? "--api-key"
+                : sources.ContainsKey(provider) ? "a login"
+                : variables.GetValueOrDefault(provider) is { } chosen ? getEnv(chosen) is { Length: > 0 } ? chosen : null
+                : EnvironmentVariablesFor(provider).FirstOrDefault(name => getEnv(name) is { Length: > 0 })
+                    ?? (config.Keys.GetValueOrDefault(provider) is { Length: > 0 } ? "the file with keys" : null);
+        }
+    }
+
+    /// <summary>
     /// HasCredentialAsync reports whether any credential (OAuth/env/config) is
     /// available for a provider, without exposing the value.
     /// </summary>

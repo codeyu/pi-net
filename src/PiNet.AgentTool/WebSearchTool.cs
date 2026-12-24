@@ -129,9 +129,9 @@ public sealed class WebSearchTool(Func<string, CancellationToken, ValueTask<stri
         {
             throw new IOException($"{engine} did not answer within {Timeout.TotalSeconds:0} seconds", e);
         }
-        catch (HttpRequestException e)
+        catch (Exception e) when (TransientException.IsConnection(e))
         {
-            throw new IOException($"{engine} could not be reached: {e.GetBaseException().Message}", e);
+            throw TransientException.For($"{engine} could not be reached: {e.GetBaseException().Message}", e);
         }
         catch (Exception e) when (e is JsonException or InvalidOperationException or KeyNotFoundException)
         {
@@ -257,7 +257,7 @@ public sealed class WebSearchTool(Func<string, CancellationToken, ValueTask<stri
         }
         if (response.StatusCode != HttpStatusCode.OK)
         {
-            throw new IOException($"{engine} answered HTTP {(int)response.StatusCode} {response.ReasonPhrase}");
+            throw TransientException.ForStatus($"{engine} answered HTTP {(int)response.StatusCode} {response.ReasonPhrase}", response);
         }
         return (await WebFetchTool.ReadBodyAsync(response.Content, cancellationToken)).Body;
     }

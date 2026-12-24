@@ -46,6 +46,10 @@ internal sealed class ActiveModel
 
     public IProvider Provider { get; private set; }
 
+    /// <summary>How the provider is reached.</summary>
+    public (string Protocol, string BaseUrl) Address =>
+        Providers.Address(ProviderName, Settings.GetValueOrDefault(ProviderName)?.Protocol, Settings.GetValueOrDefault(ProviderName)?.BaseUrl);
+
     /// <summary>What the providers say about their models; null knows nothing.</summary>
     public ModelDirectory? Directory { get; init; }
 
@@ -134,6 +138,9 @@ internal sealed record InteractiveSetup(
 
     /// <summary>What runs in the background, which the model hears about when it ends.</summary>
     public BashJobs Jobs { get; init; } = new();
+
+    /// <summary>What the runs have used, for /status.</summary>
+    public Counts Counts { get; init; } = new();
 
     /// <summary>Images loads the images in what the user types.</summary>
     public PromptImages Images => new(Cwd, () => Active.ImageObjection, () => Clipboard.For(_ => false).ReadImage?.Invoke());
@@ -407,6 +414,9 @@ internal delegate StartedRun RunFn(Prompt? prompt, Func<IReadOnlyList<Prompt>> s
 internal sealed record StartedRun(
     EventStream<AgentEvent, IReadOnlyList<Message>> Stream, CancellationTokenSource Cancel, Action Settled)
 {
+    /// <summary>Observe sees every event first, also those the front end does not get to see.</summary>
+    public Action<AgentEvent>? Observe { get; init; }
+
     /// <summary>
     /// DrainAsync passes every event to onEvent, settles the run, and returns the
     /// error it ended with, if any. The stream is unbuffered, so it must be read to
@@ -420,6 +430,7 @@ internal sealed record StartedRun(
         {
             await foreach (var ev in Stream.Events(CancellationToken.None))
             {
+                Observe?.Invoke(ev);
                 if (error is not null)
                 {
                     continue;
@@ -484,7 +495,8 @@ internal static class Conversation
                     {
                         setup.Session.Save(model, providerName);
                     }
-                });
+                })
+                { Observe = setup.Counts.Apply };
             }
             var question = prompt.ToMessage();
             agentContext.Messages.Add(question);
@@ -503,7 +515,8 @@ internal static class Conversation
             {
                 setup.Session.Files.End(question); // first: saving can fail
                 setup.Session.Save(model, providerName);
-            });
+            })
+            { Observe = setup.Counts.Apply };
         };
     }
 }
@@ -525,12 +538,13 @@ internal static class SessionCommands
     /// </summary>
     internal static (SlashRegistry Registry, IReadOnlyList<string> Notices) Load(
         string commands, string? skills, ActiveModel active, Approvals approvals, InteractiveSession session,
-        Func<SessionExport> export, string cwd, BashJobs jobs)
+        Func<SessionExport> export, string cwd, BashJobs jobs, CredentialStore credentials, Counts counts)
     {
         var registry = new SlashRegistry();
         Add(registry, active, approvals);
         BranchCommands.Add(registry, active, session);
         JobsCommand.Add(registry, jobs);
+        StatusCommand.Add(registry, active, credentials, approvals, session, jobs, counts);
         SessionExport.Add(registry, session, export, cwd);
         var notices = new List<string>();
         void Notice(string text, IReadOnlyList<string> items)
@@ -611,7 +625,7 @@ internal static class SessionCommands
         return text + "\nthinking: " + ThinkingText(active);
     }
 
-    private static string ThinkingText(ActiveModel active)
+    internal static string ThinkingText(ActiveModel active)
     {
         var levels = active.Info?.ThinkingLevels;
         var has = levels is null ? "" : levels.Count == 0 ? "; the model has no levels" : $"; the model has: {string.Join(", ", levels.Order().Select(l => l.ToWire()))}";

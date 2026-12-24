@@ -76,7 +76,7 @@ internal static class Compaction
     // numbers, a window below 16384 is always over the limit.
     private static int KeepRecent(int window) => window <= 0 ? MaxKeepRecent : Math.Min(MaxKeepRecent, window / 4);
 
-    private static int Limit(int window) => window - Math.Min(MaxReserve, window / 4);
+    internal static int Limit(int window) => window - Math.Min(MaxReserve, window / 4);
 
     /// <summary>
     /// CompactIfNeededAsync compacts when the next request would come close to the
@@ -124,9 +124,12 @@ internal static class Compaction
         var previous = last < 0 ? null : (CompactionMessage)messages[last];
         var old = messages.GetRange(start, cut - start);
         string summary;
+        Usage? usage = null;
         try
         {
-            summary = await SummarizeAsync(old, previous?.Summary, config, ct);
+            var reply = await SummarizeAsync(old, previous?.Summary, config, ct);
+            usage = reply.Usage;
+            summary = SummaryOf(reply);
             if (EstimateText(summary) >= old.Sum(Estimate) + EstimateText(previous?.Summary ?? ""))
             {
                 throw new InvalidOperationException("the summary is as long as what it replaces");
@@ -134,7 +137,7 @@ internal static class Compaction
         }
         catch (Exception e) when (!ct.IsCancellationRequested)
         {
-            await emit(new CompactionEndEvent(before, before, 0, messages.Count - start, e.Message), ct);
+            await emit(new CompactionEndEvent(before, before, 0, messages.Count - start, e.Message) { Usage = usage }, ct);
             return false;
         }
         var (read, modified) = Files(old, previous);
@@ -146,7 +149,7 @@ internal static class Compaction
             ReadFiles = read,
             ModifiedFiles = modified,
         });
-        await emit(new CompactionEndEvent(before, EstimateContext(context), old.Count, messages.Count - cut - 1), ct);
+        await emit(new CompactionEndEvent(before, EstimateContext(context), old.Count, messages.Count - cut - 1) { Usage = usage }, ct);
         return true;
     }
 
@@ -261,7 +264,7 @@ internal static class Compaction
         return i;
     }
 
-    private static async Task<string> SummarizeAsync(IReadOnlyList<Message> messages, string? previous, LoopConfig config, CancellationToken ct)
+    private static async Task<AssistantMessage> SummarizeAsync(IReadOnlyList<Message> messages, string? previous, LoopConfig config, CancellationToken ct)
     {
         var prompt = $"<conversation>\n{Transcript(messages)}\n</conversation>\n\n"
             + (previous is null ? FirstTime : $"<previous-summary>\n{previous}\n</previous-summary>\n\n{Update}")
@@ -272,7 +275,11 @@ internal static class Compaction
         await foreach (var _ in stream.Events(ct))
         {
         }
-        var reply = await stream.ResultAsync(ct);
+        return await stream.ResultAsync(ct);
+    }
+
+    private static string SummaryOf(AssistantMessage reply)
+    {
         var summary = reply.Content.ContentToText().Trim();
         return reply.StopReason switch
         {

@@ -23,6 +23,9 @@ public sealed class ContextMeter
     /// <summary>About how many tokens are in use.</summary>
     public int Tokens { get; private set; }
 
+    /// <summary>SummarizesAbove is the size at which the older messages are summarized; null when they never are.</summary>
+    public static int? SummarizesAbove(int window) => window > 0 ? Compaction.Limit(window) : null;
+
     /// <summary>Refresh reads the context. Call it only while no run is using it.</summary>
     public void Refresh() => Tokens = Compaction.EstimateContext(_context);
 

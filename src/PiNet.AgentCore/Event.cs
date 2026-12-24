@@ -101,6 +101,9 @@ public sealed record ToolExecutionUpdateEvent(string ToolCallId, string ToolName
 /// <summary>ToolExecutionEndEvent is emitted when a tool finishes.</summary>
 public sealed record ToolExecutionEndEvent(string ToolCallId, string ToolName, AgentToolResult Result, bool IsError) : AgentEvent
 {
+    /// <summary>How long the tool worked, without the time the user took to allow it. Null when it did not run.</summary>
+    public TimeSpan? Elapsed { get; init; }
+
     public override string EventType => EventTypes.ToolExecutionEnd;
 }
 
@@ -117,6 +120,9 @@ public sealed record CompactionStartEvent(int Tokens) : AgentEvent
 /// </summary>
 public sealed record CompactionEndEvent(int TokensBefore, int TokensAfter, int Summarized, int Kept, string? Error = null) : AgentEvent
 {
+    /// <summary>What the request for the summary took, if there was one and the provider said.</summary>
+    public Usage? Usage { get; init; }
+
     public override string EventType => EventTypes.CompactionEnd;
 }
 
