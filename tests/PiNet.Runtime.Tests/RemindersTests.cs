@@ -147,8 +147,9 @@ public sealed class RemindersTests
     [Fact]
     public async Task ACommandThatEndsIsReportedOnce()
     {
+        var folder = Directory.CreateTempSubdirectory("pinet-ends-").FullName;
         using var jobs = new BashJobs();
-        var bash = new BashTool { Jobs = jobs };
+        var bash = new BashTool { Jobs = jobs, Dir = folder };
         async Task<BashJob> Start(string command)
         {
             await bash.ExecuteAsync("1", JsonSerializer.SerializeToElement(new { command, run_in_background = true }), null, default);
@@ -158,20 +159,30 @@ public sealed class RemindersTests
         var source = Reminders.Jobs(jobs);
 
         await Start("exit 4"); // bash_1: its first result has the end already
-        var unseen = await Start("sleep 2.5; echo hi;\nexit 5");
-        var read = await Start("sleep 2");
+        // They end when the test says so, however slow the computer is.
+        var unseen = await Start("until [ -e go ]; do sleep 0.1; done; echo hi;\nexit 5");
+        var read = await Start("until [ -e go ]; do sleep 0.1; done");
         var running = await Start("sleep 60 # " + new string('x', 300));
         await Output(running);
         Assert.Null(source(new AgentContext()));
 
+        File.WriteAllText(Path.Combine(folder, "go"), "");
         await Task.WhenAll(unseen.Ended, read.Ended).WaitAsync(TimeSpan.FromSeconds(20));
         await Output(read);
 
-        Assert.Equal("The background command bash_2 has ended (exited with code 5): sleep 2.5; echo hi; exit 5\nbash_output returns what it wrote.", source(new AgentContext())?.Text);
+        Assert.Equal("The background command bash_2 has ended (exited with code 5): until [ -e go ]; do sleep 0.1; done; echo hi; exit 5\nbash_output returns what it wrote.", source(new AgentContext())?.Text);
         Assert.Null(source(new AgentContext()));
         running.Stop();
         await running.Ended.WaitAsync(TimeSpan.FromSeconds(20));
         Assert.Matches("^The background command bash_4 has ended \\(stopped\\): sleep 60 # x{189}…\n", source(new AgentContext())!.Text);
+        try
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+        catch (IOException)
+        {
+            // Windows: a program that ends may hold its folder for a moment.
+        }
     }
 
     // ---- the results of one reply ----

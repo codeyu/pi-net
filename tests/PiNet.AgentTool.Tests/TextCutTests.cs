@@ -105,11 +105,13 @@ public class TextCutTests
     public async Task OutputThatFitsIsWhole(int length)
     {
         if (!HasBash) return;
-        var args = JsonSerializer.SerializeToElement(new { command = $"seq 10001 99999 | head -c {length}" });
+        // Exactly as much as needed, 6 characters a line. Not with "| head": where SIGPIPE is
+        // ignored, as in GitHub Actions, seq then complains about the broken pipe.
+        var args = JsonSerializer.SerializeToElement(new { command = $"seq 10001 {10_000 + length / 6}" });
 
         var result = await new BashTool().ExecuteAsync("1", args, null, default);
 
-        Assert.Equal(string.Concat(Enumerable.Range(10001, length / 6).Select(i => $"{i}\n"))[..(length / 6 * 6)], ((TextContent)result.Content[0]).Text);
+        Assert.Equal(string.Concat(Enumerable.Range(10001, length / 6).Select(i => $"{i}\n")), ((TextContent)result.Content[0]).Text);
     }
 
     private sealed class Tool(IReadOnlyList<Content> content, bool fails = false) : IAgentTool

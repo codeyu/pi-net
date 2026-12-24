@@ -96,9 +96,18 @@ internal static class JsonRpcTestProgram
         var log = Environment.GetEnvironmentVariable("MCP_LOG");
         void Log(string text)
         {
-            if (log is not null)
+            // Several servers can share a log, and on Windows only one can have it open.
+            for (var tries = 0; log is not null; tries++)
             {
-                File.AppendAllText(log, text + "\n");
+                try
+                {
+                    File.AppendAllText(log, text + "\n");
+                    return;
+                }
+                catch (IOException) when (tries < 500)
+                {
+                    Thread.Sleep(2);
+                }
             }
         }
         Log("start");

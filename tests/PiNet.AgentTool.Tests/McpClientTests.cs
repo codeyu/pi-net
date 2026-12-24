@@ -174,8 +174,14 @@ public sealed class McpClientTests : IDisposable
             await using var one = new McpClient(Server("new"), _dir, project, "1", ["PINETTEST_MCP_CHOSEN"]);
             await using var two = new McpClient(Server("new") with { Cwd = ".", EnvVars = ["PINETTEST_MCP_CHOSEN"] }, _dir, project, "1", ["PINETTEST_MCP_CHOSEN"]);
             await Task.WhenAll(one.ConnectAsync(default), two.ConnectAsync(default));
-            Assert.Equal("|p|" + _dir, await Call(one, "env"));
-            Assert.Equal("t|p|" + project, await Call(two, "env"));
+            // Only the end of the folder: on macOS /var/x is really /private/var/x, and a program sees that.
+            static void Check(string chosen, string folder, string env)
+            {
+                Assert.StartsWith(chosen + "|p|", env);
+                Assert.EndsWith(folder, env);
+            }
+            Check("", _dir, await Call(one, "env"));
+            Check("t", project, await Call(two, "env"));
         }
         finally
         {
