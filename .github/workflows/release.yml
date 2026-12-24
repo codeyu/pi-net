@@ -1,5 +1,5 @@
 # Publishes PiNet.Cli and PiNet to nuget.org when a version tag such as v0.1.0 or
-# v0.1.0-beta.1 is pushed.
+# v0.1.0-beta.1 is pushed, then writes the release on GitHub.
 # See docs/releasing.md for what has to be set up once, and what to do before the tag.
 name: Release
 
@@ -38,6 +38,10 @@ jobs:
             exit 1
           fi
           echo "VERSION=$version" >> "$GITHUB_ENV"
+      - name: Take the release notes from the changelog
+        run: |
+          awk -v heading="## $VERSION（" '/^## /{on = index($0, heading) == 1; next} on' CHANGELOG.md > notes.md
+          grep -q '[^[:space:]]' notes.md || { echo "::error::CHANGELOG.md says nothing about $VERSION."; exit 1; }
       - run: dotnet test
       - run: dotnet pack src/PiNet.Cli -c Release -p:ContinuousIntegrationBuild=true -o release
       - run: dotnet pack src/PiNet.Sdk -c Release -p:ContinuousIntegrationBuild=true -o release
@@ -65,6 +69,11 @@ jobs:
           name: package
           path: release/*.nupkg
           if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          name: notes
+          path: notes.md
+          if-no-files-found: error
 
   publish:
     needs: pack
@@ -85,3 +94,24 @@ jobs:
       - run: dotnet nuget push *.nupkg --source https://api.nuget.org/v3/index.json --api-key "$NUGET_API_KEY"
         env:
           NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
+
+  # Apart from publish, so that the job which can write to the repository cannot
+  # publish, and this one can be run again alone.
+  announce:
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write # creates the release
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: notes
+      - name: Create the release on GitHub
+        run: |
+          kind=()
+          case "$GITHUB_REF_NAME" in *-*) kind=(--prerelease) ;; esac
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "${GITHUB_REF_NAME#v}" --notes-file notes.md "${kind[@]}"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}

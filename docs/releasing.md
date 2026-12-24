@@ -2,7 +2,7 @@
 
 每次同时发布两个包，版本号相同：命令行工具 `PiNet.Cli`，和 SDK `PiNet`（`src/PiNet.Sdk`）。
 
-推送 `v0.1.0-beta.1` 这样的标签后，[release.yml](../.github/workflows/release.yml) 会测试、打包，并发布到 NuGet。
+推送 `v0.1.0-beta.1` 这样的标签后，[release.yml](../.github/workflows/release.yml) 会测试、打包，发布到 NuGet，然后在 GitHub 上创建 Release。
 
 发布后，**同一个版本号不能再用，包也只能隐藏，不能删除**。
 
@@ -29,7 +29,7 @@ NuGet 页面上的链接都指向这个仓库。私有时，别人打开是 404�
 
 **Settings → Environments** 新建 `release`：
 
-- **Required reviewers** 选你自己。发布前会停下来等你同意。
+- **Required reviewers** 选你自己，然后点 **Save protection rules**，不点就没有效果。发布前会停下来等你同意。
 - **Environment secrets** 添加 `NUGET_USER`，值是 nuget.org 的用户名，不是邮箱。
 
 > 不设 Required reviewers 时，推送标签后会直接发布，中途不会询问。
@@ -79,6 +79,8 @@ dotnet tool install PiNet.Cli --version 0.1.0-beta.1 --tool-path trial --add-sou
 dotnet tool install --global PiNet.Cli --prerelease
 ```
 
+[Releases](https://github.com/codeyu/pi-net/releases) 页面上会出现这个版本，说明取自 `CHANGELOG.md`；版本号里有 `-` 的标成预览版。说明里的链接要写完整的地址，相对路径在那里打不开。
+
 ## 出错时
 
 **`publish` 之前失败**：还没有发布任何东西。修好并推送后，删除标签，再打一次：
@@ -90,6 +92,8 @@ git push --delete origin v0.1.0-beta.1
 ```powershell
 git tag -d v0.1.0-beta.1
 ```
+
+**只有 `announce` 失败**：包已经发布，不要删除标签。在运行页面点 **Re-run failed jobs**，或者在 Releases 页面用这个标签手动创建。
 
 **已经发布才发现问题**：在 nuget.org 上隐藏（unlist）这个版本的两个包，修好后发布下一个版本，例如 0.1.0-beta.2。
 
