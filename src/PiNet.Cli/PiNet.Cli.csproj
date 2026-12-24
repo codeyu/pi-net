@@ -13,7 +13,6 @@
     <PackAsTool>true</PackAsTool>
     <ToolCommandName>pinet</ToolCommandName>
     <PackageId>PiNet.Cli</PackageId>
-    <Version>0.1.0</Version>
     <Authors>codeyu</Authors>
     <Copyright>Copyright (c) 2026 codeyu</Copyright>
     <Description>pinet is an AI coding agent for the terminal: it reads and edits the files of your project, searches them and runs commands, and asks first. Works with OpenRouter, NVIDIA, Ollama and other OpenAI-compatible services.</Description>

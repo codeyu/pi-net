@@ -1,0 +1,9 @@
+<Project>
+
+  <!-- Shared by all projects here, so that both packages always have the same version. -->
+
+  <PropertyGroup>
+    <Version>0.1.0-beta.1</Version>
+  </PropertyGroup>
+
+</Project>

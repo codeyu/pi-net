@@ -8,22 +8,22 @@
 
 本项目用 C# 重新实现 [pigo](https://github.com/smallnest/pigo)（pi agent 的 Go 实现），每一步都配有中文学习文章，见 [articles/](https://github.com/codeyu/pi-net/tree/main/articles)。
 
-> 当前版本 0.1.0，仍处于早期阶段，接口和行为都可能变化。各版本的变化见 [CHANGELOG.md](https://github.com/codeyu/pi-net/blob/main/CHANGELOG.md)。
+> 当前版本 0.1.0-beta.1，是预览版，接口和行为都可能变化。各版本的变化见 [CHANGELOG.md](https://github.com/codeyu/pi-net/blob/main/CHANGELOG.md)。
 
 ## 安装
 
 需要 [.NET 10 SDK](https://dotnet.microsoft.com/download) 或更高版本。
 
 ```powershell
-dotnet tool install --global PiNet.Cli
+dotnet tool install --global PiNet.Cli --prerelease
 ```
 
-安装后在任意目录运行 `pinet`。
+现在只有预览版，所以要写 `--prerelease`。安装后在任意目录运行 `pinet`。
 
 更新与卸载：
 
 ```powershell
-dotnet tool update --global PiNet.Cli
+dotnet tool update --global PiNet.Cli --prerelease
 ```
 
 ```powershell
@@ -607,8 +607,25 @@ dotnet run --project src/PiNet.Cli -- -p "hello"
 
 ```powershell
 dotnet pack src/PiNet.Cli -c Release
-dotnet tool install --global --add-source ./src/PiNet.Cli/bin/Release PiNet.Cli
+dotnet tool install --global --prerelease --add-source ./src/PiNet.Cli/bin/Release PiNet.Cli
 ```
+
+## 在自己的程序里使用
+
+NuGet 包 [`PiNet`](https://www.nuget.org/packages/PiNet) 让别的 .NET 程序也能使用这个 agent，并且可以调用你的 C# 函数：
+
+```powershell
+dotnet add package PiNet --prerelease
+```
+
+```csharp
+using PiNet;
+
+var agent = new Agent(new() { Model = "anthropic:claude-opus-5-6" });
+Console.WriteLine(await agent.AskAsync("这个文件夹里的项目是做什么的？"));
+```
+
+默认只能读取当前文件夹。预览版的方法和设置还可能变化。说明见 [PiNet.Sdk](https://github.com/codeyu/pi-net/blob/main/src/PiNet.Sdk/README.md)，完整的例子见 [samples/Quickstart](https://github.com/codeyu/pi-net/tree/main/samples/Quickstart)。
 
 ## 学习资料
 

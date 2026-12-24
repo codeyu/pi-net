@@ -1,0 +1,96 @@
+Agent..ctor(AgentOptions options)
+Agent.AskAsync(String question, CancellationToken cancellationToken) Task<AgentReply>
+Agent.Clear() Void
+Agent.StreamAsync(String question, CancellationToken cancellationToken) IAsyncEnumerable<AgentUpdate>
+Agent.get_ToolNames() IReadOnlyList<String>
+AgentCompleted..ctor(AgentReply Reply)
+AgentCompleted.get_Reply() AgentReply
+AgentCompleted.set_Reply(AgentReply value) Void
+AgentFunction.Create(String name, String description, Delegate function, Boolean parallel) AgentFunction
+AgentFunction.get_Description() String
+AgentFunction.get_IsParallel() Boolean
+AgentFunction.get_Name() String
+AgentFunction.get_Schema() JsonElement
+AgentOptions..ctor()
+AgentOptions.get_ApiKey() String
+AgentOptions.get_Approve() Func<ToolRequest, CancellationToken, ValueTask<Boolean>>
+AgentOptions.get_BaseUrl() String
+AgentOptions.get_Functions() IReadOnlyList<AgentFunction>
+AgentOptions.get_Instructions() String
+AgentOptions.get_MaxTurns() Int32
+AgentOptions.get_Model() String
+AgentOptions.get_Protocol() String
+AgentOptions.get_ReadAgentsFile() Boolean
+AgentOptions.get_Thinking() Nullable<ThinkingEffort>
+AgentOptions.get_Tools() IReadOnlyList<String>
+AgentOptions.get_WorkingDirectory() String
+AgentOptions.set_ApiKey(String value) Void
+AgentOptions.set_Approve(Func<ToolRequest, CancellationToken, ValueTask<Boolean>> value) Void
+AgentOptions.set_BaseUrl(String value) Void
+AgentOptions.set_Functions(IReadOnlyList<AgentFunction> value) Void
+AgentOptions.set_Instructions(String value) Void
+AgentOptions.set_MaxTurns(Int32 value) Void
+AgentOptions.set_Model(String value) Void
+AgentOptions.set_Protocol(String value) Void
+AgentOptions.set_ReadAgentsFile(Boolean value) Void
+AgentOptions.set_Thinking(Nullable<ThinkingEffort> value) Void
+AgentOptions.set_Tools(IReadOnlyList<String> value) Void
+AgentOptions.set_WorkingDirectory(String value) Void
+AgentReply..ctor(String Text, Int64 InputTokens, Int64 OutputTokens)
+AgentReply.ToString() String
+AgentReply.get_InputTokens() Int64
+AgentReply.get_OutputTokens() Int64
+AgentReply.get_Text() String
+AgentReply.set_InputTokens(Int64 value) Void
+AgentReply.set_OutputTokens(Int64 value) Void
+AgentReply.set_Text(String value) Void
+AgentUpdate..ctor(AgentUpdate original)
+AgentUpdate.get_EqualityContract() Type
+BuiltInTools.Bash = bash
+BuiltInTools.Edit = edit
+BuiltInTools.Find = find
+BuiltInTools.Grep = grep
+BuiltInTools.Read = read
+BuiltInTools.Todo = todo
+BuiltInTools.WebFetch = webfetch
+BuiltInTools.WebSearch = websearch
+BuiltInTools.Write = write
+BuiltInTools.get_All() IReadOnlyList<String>
+BuiltInTools.get_None() IReadOnlyList<String>
+BuiltInTools.get_ReadOnly() IReadOnlyList<String>
+MessageCompleted..ctor(String Text)
+MessageCompleted.get_Text() String
+MessageCompleted.set_Text(String value) Void
+TextUpdate..ctor(String Text)
+TextUpdate.get_Text() String
+TextUpdate.set_Text(String value) Void
+ThinkingEffort: Off, Minimal, Low, Medium, High, XHigh, Max
+ThinkingUpdate..ctor(String Text)
+ThinkingUpdate.get_Text() String
+ThinkingUpdate.set_Text(String value) Void
+ToolCompleted..ctor(String Id, String Name, String Result, Boolean IsError)
+ToolCompleted.get_Id() String
+ToolCompleted.get_IsError() Boolean
+ToolCompleted.get_Name() String
+ToolCompleted.get_Result() String
+ToolCompleted.set_Id(String value) Void
+ToolCompleted.set_IsError(Boolean value) Void
+ToolCompleted.set_Name(String value) Void
+ToolCompleted.set_Result(String value) Void
+ToolRequest..ctor(String Name, JsonElement Arguments)
+ToolRequest.get_Arguments() JsonElement
+ToolRequest.get_Name() String
+ToolRequest.set_Arguments(JsonElement value) Void
+ToolRequest.set_Name(String value) Void
+ToolStarted..ctor(String Id, String Name, JsonElement Arguments)
+ToolStarted.get_Arguments() JsonElement
+ToolStarted.get_Id() String
+ToolStarted.get_Name() String
+ToolStarted.set_Arguments(JsonElement value) Void
+ToolStarted.set_Id(String value) Void
+ToolStarted.set_Name(String value) Void
+WaitingUpdate..ctor(TimeSpan Delay, String Reason)
+WaitingUpdate.get_Delay() TimeSpan
+WaitingUpdate.get_Reason() String
+WaitingUpdate.set_Delay(TimeSpan value) Void
+WaitingUpdate.set_Reason(String value) Void

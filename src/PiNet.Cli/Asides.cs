@@ -73,7 +73,7 @@ internal sealed class Asides
             }
         }
         var before = context.Messages.Count;
-        var secrets = CliApp.SecretsOf(setup.Credentials);
+        var secrets = RunParts.SecretsOf(setup.Credentials);
         var asked = prompt.ToMessage() with { Content = [new TextContent(How + prompt.Text), .. prompt.Content.Where(c => c is not TextContent)] };
         var requests = 0;
         var cancel = new CancellationTokenSource();

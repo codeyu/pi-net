@@ -1,6 +1,8 @@
 # 发布步骤
 
-推送 `v0.1.0` 这样的标签后，[release.yml](../.github/workflows/release.yml) 会测试、打包，并发布到 NuGet。
+每次同时发布两个包，版本号相同：命令行工具 `PiNet.Cli`，和 SDK `PiNet`（`src/PiNet.Sdk`）。
+
+推送 `v0.1.0-beta.1` 这样的标签后，[release.yml](../.github/workflows/release.yml) 会测试、打包，并发布到 NuGet。
 
 发布后，**同一个版本号不能再用，包也只能隐藏，不能删除**。
 
@@ -36,8 +38,9 @@ NuGet 页面上的链接都指向这个仓库。私有时，别人打开是 404�
 
 ### 1. 准备
 
-- `src/PiNet.Cli/PiNet.Cli.csproj` 里的 `Version` 是要发布的版本。
-- `CHANGELOG.md` 里的标题写上日期，例如 `## 0.1.0（2026-12-31）`。
+- `src/Directory.Build.props` 里的 `Version` 是要发布的版本。带 `-beta.1` 的是预览版，只有写了 `--prerelease` 的人才会安装到；顺序是 `0.1.0-beta.1` → `0.1.0-beta.2` → `0.1.0`。
+- `README.md` 里的“当前版本”。发布正式版时，去掉两个 README 里的 `--prerelease`。
+- `CHANGELOG.md` 里的标题写上日期，例如 `## 0.1.0-beta.1（2026-12-24）`。
 - `THIRD-PARTY-NOTICES.txt` 里的库和版本，与下面的命令一致：
 
 ```powershell
@@ -49,21 +52,21 @@ dotnet list src/PiNet.Cli package --include-transitive
 ### 2. 打标签
 
 ```powershell
-git tag v0.1.0
+git tag v0.1.0-beta.1
 ```
 
 ```powershell
-git push origin v0.1.0
+git push origin v0.1.0-beta.1
 ```
 
-工作流会先检查：标签和 `Version` 一致，`CHANGELOG.md` 有这个版本和日期，测试通过，打好的包能安装和启动。任何一项不对，都不会发布。
+工作流会先检查：标签和 `Version` 一致，`CHANGELOG.md` 有这个版本和日期，测试通过，打好的两个包能安装和使用。任何一项不对，都不会发布。
 
 ### 3. 试用，然后同意
 
 工作流停在 `publish` 时，在运行页面下载 `package`，解压出 `.nupkg` 放进 `release` 目录，安装试用：
 
 ```powershell
-dotnet tool install PiNet.Cli --version 0.1.0 --tool-path trial --add-source release
+dotnet tool install PiNet.Cli --version 0.1.0-beta.1 --tool-path trial --add-source release
 ```
 
 运行 `./trial/pinet`，问一个问题，让它执行一条命令。没有问题再点 **Review deployments → Approve**。
@@ -73,7 +76,7 @@ dotnet tool install PiNet.Cli --version 0.1.0 --tool-path trial --add-source rel
 几分钟后：
 
 ```powershell
-dotnet tool install --global PiNet.Cli
+dotnet tool install --global PiNet.Cli --prerelease
 ```
 
 ## 出错时
@@ -81,14 +84,14 @@ dotnet tool install --global PiNet.Cli
 **`publish` 之前失败**：还没有发布任何东西。修好并推送后，删除标签，再打一次：
 
 ```powershell
-git push --delete origin v0.1.0
+git push --delete origin v0.1.0-beta.1
 ```
 
 ```powershell
-git tag -d v0.1.0
+git tag -d v0.1.0-beta.1
 ```
 
-**已经发布才发现问题**：在 nuget.org 上隐藏（unlist）这个版本，修好后发布 0.1.1。
+**已经发布才发现问题**：在 nuget.org 上隐藏（unlist）这个版本的两个包，修好后发布下一个版本，例如 0.1.0-beta.2。
 
 ## 在本机打包
 

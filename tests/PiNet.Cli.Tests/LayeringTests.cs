@@ -18,6 +18,7 @@ public class LayeringTests
         ["PiNet.Provider"] = ["PiNet.AgentCore"],
         ["PiNet.AgentTool"] = ["PiNet.AgentCore"],
         ["PiNet.Runtime"] = ["PiNet.AgentCore", "PiNet.AgentTool", "PiNet.Provider"],
+        ["PiNet.Sdk"] = ["PiNet.AgentCore", "PiNet.AgentTool", "PiNet.Provider", "PiNet.Runtime"],
         ["PiNet.Cli"] = ["PiNet.AgentCore", "PiNet.AgentTool", "PiNet.Provider", "PiNet.Runtime"],
     };
 

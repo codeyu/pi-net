@@ -5,22 +5,19 @@
 // One notation says it without doubt: "provider:model". The slash cannot, because
 // "openai/gpt-4o" is the name OpenRouter has for that model.
 
-using PiNet.Provider;
-using PiNet.Runtime;
-
-namespace PiNet.Cli;
+namespace PiNet.Runtime;
 
 /// <summary>ModelChoice is a model id and the settings of the providers, both ready to use.</summary>
 /// <param name="Model">The id, with the provider in it if that is not clear without.</param>
 /// <param name="Settings">The tables of config.toml, with --base-url and --protocol in that of the start provider.</param>
-internal sealed record ModelChoice(string Model, IReadOnlyDictionary<string, ProviderSettings> Settings)
+public sealed record ModelChoice(string Model, IReadOnlyDictionary<string, ProviderSettings> Settings)
 {
     /// <summary>
     /// For puts together what the user asked for. Everything that can be wrong with
     /// it is reported here, before the start: after that, /model cannot fail.
     /// </summary>
     /// <exception cref="ConfigException">The provider is unknown, or does not fit the protocol or the model.</exception>
-    internal static ModelChoice For(Config config, string baseUrl = "", string? protocol = null)
+    public static ModelChoice For(Config config, string baseUrl = "", string? protocol = null)
     {
         var settings = new Dictionary<string, ProviderSettings>(config.Providers);
         foreach (var name in settings.Keys)
@@ -51,7 +48,7 @@ internal sealed record ModelChoice(string Model, IReadOnlyDictionary<string, Pro
     /// <item>everything else is on OpenRouter.</item>
     /// </list>
     /// </summary>
-    internal static (string Provider, string WireId) Resolve(string model, IReadOnlyDictionary<string, ProviderSettings> settings) =>
+    public static (string Provider, string WireId) Resolve(string model, IReadOnlyDictionary<string, ProviderSettings> settings) =>
         Explicit(model, settings)
         ?? (ProviderRegistry.InferFrom(model) is { } maker ? (maker, model) : ("openrouter", model));
 
@@ -76,13 +73,13 @@ internal sealed record ModelChoice(string Model, IReadOnlyDictionary<string, Pro
     /// Next is the id for /model. A bare name that says nothing about its provider
     /// ("qwen3") stays with the one in use, OpenRouter has no such names.
     /// </summary>
-    internal static string Next(string model, string current, IReadOnlyDictionary<string, ProviderSettings> settings) =>
+    public static string Next(string model, string current, IReadOnlyDictionary<string, ProviderSettings> settings) =>
         !model.Contains('/') && Explicit(model, settings) is null && ProviderRegistry.InferFrom(model) is null
             ? With(current, model, settings)
             : model;
 
     /// <summary>Build makes the provider that a model id means.</summary>
-    internal static (IProvider Provider, string Name, string WireId) Build(string model, IReadOnlyDictionary<string, ProviderSettings> settings)
+    public static (IProvider Provider, string Name, string WireId) Build(string model, IReadOnlyDictionary<string, ProviderSettings> settings)
     {
         var (name, wireId) = Resolve(model, settings);
         var own = settings.GetValueOrDefault(name);
@@ -94,7 +91,7 @@ internal sealed record ModelChoice(string Model, IReadOnlyDictionary<string, Pro
 
     // With writes the provider into an id, unless the id means it already. So the
     // rest of pinet, the session file and /model have one way to say which model it is.
-    internal static string With(string provider, string model, IReadOnlyDictionary<string, ProviderSettings> settings) =>
+    public static string With(string provider, string model, IReadOnlyDictionary<string, ProviderSettings> settings) =>
         Resolve(model, settings).Provider == provider ? model : $"{provider}:{model}";
 
     private static string Qualify(Config config, string baseUrl, Dictionary<string, ProviderSettings> settings)

@@ -108,3 +108,4 @@
 | 80 | [路线图](roadmap.md)第 14 组 | 关闭以后，仍然记得：长期记忆 | [0080-memory.md](0080-memory.md) |
 | 81 | [路线图](roadmap.md)第 14 组 | 上周我们说过什么？搜索以前的对话 | [0081-session-search.md](0081-session-search.md) |
 | 82 | [路线图](roadmap.md)第 16 组 | 使用别人写的工具，MCP 插件 | [0082-mcp.md](0082-mcp.md) |
+| 83 | [路线图](roadmap.md)第 17 组 | 让别的程序也能使用 agent，SDK | [0083-sdk.md](0083-sdk.md) |

@@ -25,7 +25,7 @@ internal sealed class SessionExport(SecretRegistry secrets, string home)
 
     /// <summary>For hides the keys in credentials, as they are now.</summary>
     public static SessionExport For(CredentialStore credentials) =>
-        new(CliApp.SecretsOf(credentials), Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
+        new(RunParts.SecretsOf(credentials), Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
 
     /// <summary>
     /// ToFile writes a session to path and returns what to tell the user. An existing

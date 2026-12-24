@@ -3,13 +3,10 @@
 //
 // Only the server that is used anyway is asked, with the key it gets anyway.
 
-using PiNet.Provider;
-using PiNet.Runtime;
-
-namespace PiNet.Cli;
+namespace PiNet.Runtime;
 
 /// <summary>ModelDirectory holds the lists of models. It is safe for concurrent use.</summary>
-internal sealed class ModelDirectory(
+public sealed class ModelDirectory(
     CredentialStore credentials, IReadOnlyDictionary<string, ProviderSettings> settings, HttpClient? client = null)
 {
     private readonly Lock _gate = new();

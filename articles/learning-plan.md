@@ -120,6 +120,10 @@ pigo 有不少提交只改文档（如 112～135 写电子书，314～329 建网
 | `go func()` + channel，界面以后再显示 | `Task.Run` + `Wait(100 毫秒)` + `ContinueWith` | 第 81 篇 |
 | `exec.LookPath` | 自己在 `PATH` 里找（`Process.Start` 也找当前文件夹） | 第 82 篇 |
 | `select` 等两个 channel，先到先用 | `Task.WhenAny` | 第 82 篇 |
+| `WithModel(…)` 一类的 option 函数 | 一个有 `init` 属性的对象 | 第 83 篇 |
+| `internal/` 文件夹，外面不能引用 | NuGet 包的 `ref/` 只放公开的 dll | 第 83 篇 |
+| 手写 `json.RawMessage` 的 schema | `JsonSchemaExporter` 从函数的参数生成 | 第 83 篇 |
+| 回调 `func(Event)` | `IAsyncEnumerable<T>`，`break` 会运行 `finally` | 第 83 篇 |
 | cgo / `syscall` 调系统 API | P/Invoke：`[LibraryImport]` + `SafeHandle` | 第 15.1 篇 |
 | `exec.Cmd.WaitDelay` | `Task.WhenAny(pumps, Task.Delay(WaitDelay))` | 第 15.1 篇 |
 | `regexp`（RE2，线性时间） | `Regex` + `RegexOptions.NonBacktracking`（默认引擎会回溯，有 ReDoS 风险） | 第 16 篇 |
@@ -347,6 +351,7 @@ pigo 有不少提交只改文档（如 112～135 写电子书，314～329 建网
 | 80 | 第 14 组：关闭以后，仍然记得 | [0080](0080-memory.md) | [ ] | [ ] | [ ] | [ ] |
 | 81 | 第 14 组：搜索以前的对话 | [0081](0081-session-search.md) | [ ] | [ ] | [ ] | [ ] |
 | 82 | 第 16 组：MCP 插件 | [0082](0082-mcp.md) | [ ] | [ ] | [ ] | [ ] |
+| 83 | 第 17 组：SDK | [0083](0083-sdk.md) | [ ] | [ ] | [ ] | [ ] |
 
 ### 薄弱点清单
 

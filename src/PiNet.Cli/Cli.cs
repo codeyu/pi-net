@@ -215,7 +215,7 @@ internal static class CliApp
                 [
                     .. BuiltinTools(cwd, settings.NoTools, credentials.VariablesInUse, options.Prompt.Length == 0 ? files : null, jobs, credentials.GetApiKeyAsync, loadedSkills.Items, SubAgentsAtOnce(getEnv)),
                     .. settings.NoTools ? [] : schedule.Tools(),
-                    .. settings.NoTools ? [] : MemoryTool.For(memories, text => SecretRedactor.Scrub(text, SecretsOf(credentials))),
+                    .. settings.NoTools ? [] : MemoryTool.For(memories, text => SecretRedactor.Scrub(text, RunParts.SecretsOf(credentials))),
                     .. settings.NoTools ? [] : new[] { new SessionSearchTool(history) },
                     .. servers.Tools,
                 ],
@@ -317,7 +317,7 @@ internal static class CliApp
                 notices = [asks, .. notices];
             }
             var exit = await frontEnd(new InteractiveSetup(active, tools, credentials, session, slash, approvals, notices, cwd) { Jobs = jobs, Counts = counts, Hooks = hooks, Goals = goals, Asides = asides, Schedule = schedule });
-            await hooks.EndAsync(SecretsOf(credentials), hook => stderr.WriteLine("pinet: " + RunReader.HookLine(hook)));
+            await hooks.EndAsync(RunParts.SecretsOf(credentials), hook => stderr.WriteLine("pinet: " + RunReader.HookLine(hook)));
             return exit;
         }
 
@@ -412,8 +412,8 @@ internal static class CliApp
                 Loop = loop,
                 Batch = NewBatch(WithSubAgents(tools, credentials, loop, cwd, hooks: hooks), credentials, hooks: hooks),
                 Reminders = NewReminders(jobs, tools),
-                BeforeFirstRequest = hooks.Before(SecretsOf(credentials), question),
-                OnStop = hooks.Stop(SecretsOf(credentials), HookEvents.Stop),
+                BeforeFirstRequest = hooks.Before(RunParts.SecretsOf(credentials), question),
+                OnStop = hooks.Stop(RunParts.SecretsOf(credentials), HookEvents.Stop),
             },
         };
 
@@ -442,7 +442,7 @@ internal static class CliApp
             {
                 await stderr.WriteLineAsync("pinet: " + e.Message);
             }
-            await hooks.EndAsync(SecretsOf(credentials), hook => stderr.WriteLine("pinet: " + RunReader.HookLine(hook)));
+            await hooks.EndAsync(RunParts.SecretsOf(credentials), hook => stderr.WriteLine("pinet: " + RunReader.HookLine(hook)));
         }
     }
 
@@ -723,50 +723,9 @@ internal static class CliApp
         }
     }
 
-    /// <summary>
-    /// NewStreamFn is the provider's stream, with an error of its own when the
-    /// variable named in config.toml is not set: the provider only knows the usual
-    /// names and would tell the user to set the wrong one.
-    /// </summary>
-    internal static StreamFn NewStreamFn(IProvider provider, string providerName, CredentialStore credentials)
-    {
-        var stream = provider.AsStreamFn();
-        return (model, context, config, cancellationToken) =>
-            config.ApiKey.Length == 0 && credentials.ChosenVariable(providerName) is { } variable
-                ? throw Providers.MissingApiKey(providerName, variable)
-                : stream(model, context, config, cancellationToken);
-    }
-
-    /// <summary>
-    /// NewBatch is the tool setup both modes share: the registry, and a gate that
-    /// scrubs secrets from every result, so that a key a tool comes across is
-    /// neither sent to the model nor saved in the session (33.1; pigo has the
-    /// gate but never connects it). approve, when given, has the last word on
-    /// whether a call may run; without it, as in headless mode, nobody is asked.
-    /// </summary>
-    internal static BatchConfig NewBatch(IReadOnlyList<IAgentTool> tools, CredentialStore credentials, BeforeToolCallFunc? approve = null, UserHooks? hooks = null)
-    {
-        var registry = new ToolRegistry();
-        foreach (var tool in tools)
-        {
-            registry.Register(tool);
-        }
-        var gate = new SandboxGate { Secrets = SecretsOf(credentials) };
-        var user = hooks?.For(gate.Secrets);
-        return new BatchConfig
-        {
-            Executor = new ToolExecutorConfig
-            {
-                Registry = registry,
-                // The gate first: there is no point in asking about a call it blocks.
-                BeforeToolCall = approve is null ? gate.BeforeToolCallAsync
-                    : async (call, ct) => await gate.BeforeToolCallAsync(call, ct) ?? await approve(call, ct),
-                AfterToolCall = gate.AfterToolCallAsync,
-                PreToolUse = user is null ? null : user.BeforeAsync,
-                PostToolUse = user is null ? null : user.AfterAsync,
-            },
-        };
-    }
+    /// <summary>NewBatch is the tool setup both modes share, with the user's hooks.</summary>
+    internal static BatchConfig NewBatch(IReadOnlyList<IAgentTool> tools, CredentialStore credentials, BeforeToolCallFunc? approve = null, UserHooks? hooks = null) =>
+        RunParts.NewBatch(tools, credentials, approve, hooks is null ? null : hooks.For);
 
     /// <summary>
     /// WithSubAgents is tools for one run, with a task tool that works. A sub-agent
@@ -789,7 +748,7 @@ internal static class CliApp
                 Loop = loop,
                 Batch = NewBatch(childTools, credentials, approve?.Invoke(emit), hooks),
                 Reminders = NewReminders(null, childTools),
-                OnStop = hooks?.Stop(SecretsOf(credentials), HookEvents.SubagentStop),
+                OnStop = hooks?.Stop(RunParts.SecretsOf(credentials), HookEvents.SubagentStop),
             },
         }))];
     }
@@ -797,17 +756,6 @@ internal static class CliApp
     /// <summary>NewReminders is what both modes tell the model by themselves. A sub-agent has no jobs.</summary>
     internal static IReadOnlyList<ReminderSource> NewReminders(BashJobs? jobs, IReadOnlyList<IAgentTool> tools) =>
         [.. tools.OfType<SkillTool>().Select(Reminders.Skills), .. tools.OfType<MemorySearchTool>().Select(t => Reminders.Memories(t.Store)), .. jobs is null ? Array.Empty<ReminderSource>() : [Reminders.Jobs(jobs)], Reminders.Todo];
-
-    /// <summary>SecretsOf are the keys in credentials, to be hidden wherever they turn up.</summary>
-    internal static SecretRegistry SecretsOf(CredentialStore credentials)
-    {
-        var secrets = new SecretRegistry();
-        foreach (var (name, value) in credentials.KnownSecrets())
-        {
-            secrets.Register(name, value);
-        }
-        return secrets;
-    }
 
     /// <summary>
     /// BuiltinTools returns the default file/shell tool set rooted at cwd, or

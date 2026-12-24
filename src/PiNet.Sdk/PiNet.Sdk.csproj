@@ -1,0 +1,68 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The agent for other programs (Go: agent/). What is public here is a promise; the
+       projects below it are not, so none of their types may be seen: PublicSurfaceTests. -->
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AssemblyName>PiNet</AssemblyName>
+    <RootNamespace>PiNet</RootNamespace>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+
+    <PackageId>PiNet</PackageId>
+    <Authors>codeyu</Authors>
+    <Copyright>Copyright (c) 2026 codeyu</Copyright>
+    <Description>An AI agent for your .NET program: it answers questions, calls your C# functions, and can read, edit and run things in a folder when you let it. Works with OpenRouter, Anthropic, OpenAI, Google Gemini, Ollama and compatible services.</Description>
+    <PackageTags>ai;agent;llm;tools;openrouter;anthropic;openai;gemini;ollama</PackageTags>
+    <PackageReleaseNotes>https://github.com/codeyu/pi-net/blob/main/CHANGELOG.md</PackageReleaseNotes>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageProjectUrl>https://github.com/codeyu/pi-net</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/codeyu/pi-net.git</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <!-- NU5131 is about packages.config, which no program for .NET 10 can use. -->
+    <NoWarn>$(NoWarn);NU5131</NoWarn>
+    <TargetsForTfmSpecificBuildOutput>$(TargetsForTfmSpecificBuildOutput);PackInnerAssemblies</TargetsForTfmSpecificBuildOutput>
+    <TargetsForTfmSpecificContentInPackage>$(TargetsForTfmSpecificContentInPackage);PackReferenceAssembly</TargetsForTfmSpecificContentInPackage>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="README.md" Pack="true" PackagePath="\" />
+    <None Include="..\..\LICENSE" Pack="true" PackagePath="\" />
+    <None Include="..\..\THIRD-PARTY-NOTICES.txt" Pack="true" PackagePath="\" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Private: they are inside the package, not packages of their own. -->
+    <ProjectReference Include="..\PiNet.AgentCore\PiNet.AgentCore.csproj" PrivateAssets="all" />
+    <ProjectReference Include="..\PiNet.AgentTool\PiNet.AgentTool.csproj" PrivateAssets="all" />
+    <ProjectReference Include="..\PiNet.Provider\PiNet.Provider.csproj" PrivateAssets="all" />
+    <ProjectReference Include="..\PiNet.Runtime\PiNet.Runtime.csproj" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- What the projects above need. Without these lines the package would not say so; a test compares. -->
+    <PackageReference Include="AngleSharp" Version="1.11.3" />
+    <PackageReference Include="JsonSchema.Net" Version="8.0.5" />
+    <PackageReference Include="Tomlyn" Version="2.11.6" />
+    <PackageReference Include="YamlDotNet" Version="18.1.2" />
+  </ItemGroup>
+
+  <!-- lib/ has all assemblies, for running. -->
+  <Target Name="PackInnerAssemblies" DependsOnTargets="ResolveReferences">
+    <ItemGroup>
+      <BuildOutputInPackage Include="@(ReferenceCopyLocalPaths->WithMetadataValue('ReferenceSourceTarget', 'ProjectReference'))" />
+    </ItemGroup>
+  </Target>
+
+  <!-- ref/ has only this one, for compiling: nobody can use an inner type by accident. -->
+  <Target Name="PackReferenceAssembly">
+    <ItemGroup>
+      <TfmSpecificPackageFile Include="@(IntermediateRefAssembly->'%(FullPath)')" PackagePath="ref/$(TargetFramework)" />
+      <TfmSpecificPackageFile Include="$(OutputPath)$(AssemblyName).xml" PackagePath="ref/$(TargetFramework)" />
+    </ItemGroup>
+  </Target>
+
+</Project>
