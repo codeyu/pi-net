@@ -9,6 +9,7 @@
 // while the loop runs concurrently.
 
 using PiNet.AgentCore;
+using PiNet.AgentTool;
 using PiNet.Runtime;
 using Tuinet.Widgets;
 using Tuinet;
@@ -20,6 +21,15 @@ internal sealed record AgentEventMessage(int RunId, AgentEvent Event);
 
 /// <summary>RunDoneMessage signals that a run finished, tagged with its run.</summary>
 internal sealed record RunDoneMessage(int RunId, Exception? Error);
+
+/// <summary>AsideEventMessage carries one event of a question on the side; there is one at a time.</summary>
+internal sealed record AsideEventMessage(AgentEvent Event);
+
+/// <summary>AsideDoneMessage says that it is answered, or will not be.</summary>
+internal sealed record AsideDoneMessage(Exception? Error);
+
+/// <summary>DueMessage says that a reminder of the agent is due. It comes again until one was taken.</summary>
+internal sealed record DueMessage;
 
 /// <summary>GitStateMessage carries the git state, read in the background, to the UI thread.</summary>
 internal sealed record GitStateMessage(GitState? State);
@@ -33,13 +43,16 @@ internal sealed record ModelsMessage;
 /// <summary>TuiApp is the interactive UI: a transcript above; a hint, the input line and the status bar below.</summary>
 internal sealed class TuiApp(
     RunFn run, Action<object> post, SlashRegistry? slash = null, TuiTheme? theme = null, IReadOnlyDictionary<string, Picker>? pickers = null,
-    StatusBar? status = null, Clipboard? clipboard = null, PromptImages? images = null) : IApp, IDisposable
+    StatusBar? status = null, Clipboard? clipboard = null, PromptImages? images = null,
+    Func<Prompt, StartedRun>? aside = null, Schedule? schedule = null) : IApp, IDisposable
 {
     private readonly TuiTheme _theme = theme ?? TuiTheme.Build(ThemeMode.Dark);
 
     private readonly InputBox _input = new();
     private readonly PastedImages _pasted = new();
     private CancellationTokenSource? _cancel;
+    private CancellationTokenSource? _cancelAside;
+    private RunReader? _aside;
     private readonly TranscriptScroll _scroll = new();
 
     // The slash commands that match what is being typed; null when closed.
@@ -88,6 +101,9 @@ internal sealed class TuiApp(
     /// <summary>The background drain of the current run, exposed so tests can await it.</summary>
     public Task Drain { get; private set; } = Task.CompletedTask;
 
+    /// <summary>The same of a question on the side.</summary>
+    public Task AsideDrain { get; private set; } = Task.CompletedTask;
+
     /// <summary>
     /// WithHistory pre-seeds the transcript from a resumed session, so the prior
     /// conversation shows before any new input (Go: NewModelWithHistory).
@@ -135,6 +151,22 @@ internal sealed class TuiApp(
                     _cancel = null;
                     status?.Meter.Refresh();
                     RefreshGit(); // the run may have changed files
+                }
+                return true;
+            case EventKind.Message when ev.Message is AsideEventMessage said:
+                _aside?.Apply(said.Event);
+                return true;
+            case EventKind.Message when ev.Message is AsideDoneMessage said:
+                State.FinishAside(said.Error);
+                _cancelAside?.Dispose();
+                _cancelAside = null;
+                return true;
+            // During a run, or while the user chooses from a list, it waits for the next message.
+            case EventKind.Message when ev.Message is DueMessage:
+                if (!State.Running && _picker is null && schedule is not null && Reminders.Due(schedule) is { } due)
+                {
+                    State.Begin();
+                    StartRun(Prompt.For(due));
                 }
                 return true;
             case EventKind.Message when ev.Message is GitStateMessage git:
@@ -217,7 +249,11 @@ internal sealed class TuiApp(
     }
 
     /// <summary>Dispose deletes the images that were pasted; the session has its own copies.</summary>
-    public void Dispose() => _pasted.Dispose();
+    public void Dispose()
+    {
+        _cancelAside?.Cancel();
+        _pasted.Dispose();
+    }
 
     private void Copy(string text) =>
         _flash = clipboard?.Write(text) == true ? $"copied {new System.Globalization.StringInfo(text).LengthInTextElements} characters" : "not copied: the clipboard is not available";
@@ -260,6 +296,9 @@ internal sealed class TuiApp(
             {
                 case CtrlCAction.Interrupt:
                     _cancel?.Cancel();
+                    return true;
+                case CtrlCAction.InterruptAside:
+                    _cancelAside?.Cancel();
                     return true;
                 case CtrlCAction.Quit:
                     return false;
@@ -306,6 +345,10 @@ internal sealed class TuiApp(
             if (State.Submit(prompt, out var run, text.TrimStart().StartsWith('/') ? slash : null, images))
             {
                 StartRun(run);
+            }
+            if (State.Aside is { } onTheSide && aside is not null)
+            {
+                StartAside(aside(onTheSide));
             }
             return !State.ExitRequested;
         }
@@ -609,6 +652,17 @@ internal sealed class TuiApp(
         });
     }
 
+    private void StartAside(StartedRun started)
+    {
+        _aside = State.NewAside();
+        _cancelAside = started.Cancel;
+        AsideDrain = Task.Run(async () =>
+        {
+            var error = await started.DrainAsync(ev => post(new AsideEventMessage(ev)));
+            post(new AsideDoneMessage(error));
+        });
+    }
+
     /// <summary>Render draws the transcript (its newest lines unless the user scrolled up), then the input.</summary>
     public void Render(CellBuffer frame, long nowMs)
     {
@@ -808,13 +862,14 @@ internal sealed class TuiApp(
     /// idle TUI sleeps. The frame depends on the clock alone: there is no tick to
     /// start with a run or to stop after it, as pigo's spinner has.
     /// </summary>
-    public long NextDueMs(long nowMs) => State.Running ? (nowMs / SpinnerMs + 1) * SpinnerMs : long.MaxValue;
+    public long NextDueMs(long nowMs) => State.Running || State.AsideRunning ? (nowMs / SpinnerMs + 1) * SpinnerMs : long.MaxValue;
 
     // Shown while scrolled up, since new output then arrives out of sight.
     internal const string ScrolledHint = "↑ history, PgDn for newest · ";
 
     internal static string Hint(TuiState state, long nowMs) =>
         state.Running ? $"{Spinner.Frame(Spinner.Dots, nowMs, SpinnerMs)} running — type to steer, Ctrl+C to interrupt"
+        : state.AsideRunning ? $"{Spinner.Frame(Spinner.Dots, nowMs, SpinnerMs)} answering /btw — Ctrl+C to stop it"
         : state.CtrlCArmed ? "press Ctrl+C again to quit"
         : "Enter to send · \\ and Enter for a new line · Ctrl+C twice to quit";
 
@@ -856,7 +911,7 @@ internal sealed class TuiApp(
         var style = entry.Kind switch
         {
             EntryKind.User => _theme.User,
-            EntryKind.Assistant => _theme.Accent,
+            EntryKind.Assistant or EntryKind.Aside => _theme.Accent,
             EntryKind.ToolCall => ToolCard.MarkerStyle(entry.Status, _theme),
             EntryKind.ToolResult => _theme.ToolResult,
             _ => entry.Text.StartsWith("error: ", StringComparison.Ordinal) ? _theme.Error : _theme.System,
@@ -865,7 +920,7 @@ internal sealed class TuiApp(
         var rows = entry.Kind switch
         {
             // Only replies are Markdown: "# " typed by the user is no heading.
-            EntryKind.Assistant => MarkdownView.Render(entry.Text, inner, _theme),
+            EntryKind.Assistant or EntryKind.Aside => MarkdownView.Render(entry.Text, inner, _theme),
             EntryKind.User => ToolCard.Cut(MarkdownView.Wrap([new Span(entry.Text, Style.Default)], inner), ToolCard.UserRows, _expanded, _theme, inner),
             EntryKind.ToolCall => ToolCard.Call(entry, _expanded, inner, _theme),
             EntryKind.ToolResult => ToolCard.Result(entry, _expanded, inner, _theme),
@@ -885,6 +940,7 @@ internal sealed class TuiApp(
         EntryKind.ToolCall => "⚙ ",
         EntryKind.ToolResult => "  ↳ ",
         EntryKind.System => "· ",
+        EntryKind.Aside => "btw> ",
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null),
     };
 }

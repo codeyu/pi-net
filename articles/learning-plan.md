@@ -113,6 +113,8 @@ pigo 有不少提交只改文档（如 112～135 写电子书，314～329 建网
 | `cmd.Stdout = io.Writer` | 读 `BaseStream` + 每个流一个 `Decoder` | 第 15 篇 |
 | `(result, error)` 带额外数据 | 自定义异常（如 `BashCommandException.ExitCode`） | 第 15 篇 |
 | `SysProcAttr{Setpgid}` + 杀进程组 | Windows Job Object（`CreateJobObjectW` / `TerminateJobObject`） | 第 15.1 篇 |
+| `copy(msgs, main.Messages)`（复制切片） | `[.. context.Messages]`（消息是 `record`，不会改变） | 第 79 篇 |
+| `time.ParseInLocation` 和 `time.LoadLocation` | `DateTime.TryParseExact` + `TimeZoneInfo.IsInvalidTime` / `IsAmbiguousTime` | 第 79 篇 |
 | cgo / `syscall` 调系统 API | P/Invoke：`[LibraryImport]` + `SafeHandle` | 第 15.1 篇 |
 | `exec.Cmd.WaitDelay` | `Task.WhenAny(pumps, Task.Delay(WaitDelay))` | 第 15.1 篇 |
 | `regexp`（RE2，线性时间） | `Regex` + `RegexOptions.NonBacktracking`（默认引擎会回溯，有 ReDoS 风险） | 第 16 篇 |
@@ -336,6 +338,7 @@ pigo 有不少提交只改文档（如 112～135 写电子书，314～329 建网
 | 77 | 第 12 组：测试没有通过，就不能停 | [0077](0077-lifecycle-hooks.md) | [ ] | [ ] | [ ] | [ ] |
 | 78 | 第 13 组：给它一个目标，然后离开 | [0078](0078-goal.md) | [ ] | [ ] | [ ] | [ ] |
 | 78.1 | .NET 专属：结束每一个进程 | [0078-1](0078-1-hold-every-process.md) | [ ] | [ ] | [ ] | [ ] |
+| 79 | 第 13 组：旁边问一句，过一会儿再看 | [0079](0079-asides-and-reminders.md) | [ ] | [ ] | [ ] | [ ] |
 
 ### 薄弱点清单
 

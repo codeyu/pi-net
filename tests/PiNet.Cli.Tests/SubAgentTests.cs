@@ -69,6 +69,20 @@ public sealed class SubAgentTests : IDisposable
     private static readonly object Task1 = new { description = "look at notes", prompt = "read notes.txt" };
 
     [Fact]
+    public async Task ASubAgentSetsNoReminders()
+    {
+        await Run([], new([Tool("task", Task1), Say("done")]), new([Say("report")]), setup =>
+        {
+            Conversation.NewRunFn(setup)("go", () => []).DrainAsync(_ => { }).GetAwaiter().GetResult();
+            return 0;
+        });
+
+        Assert.Contains("schedule_create", _requests[0]["tools"]!.ToJsonString());
+        Assert.True(IsSub(_requests[1]));
+        Assert.DoesNotContain("schedule_", _requests[1]["tools"]!.ToJsonString());
+    }
+
+    [Fact]
     public async Task ASubAgentKnowsTheFolderButNothingOfTheConversation()
     {
         File.WriteAllText(Path.Combine(_dir, "AGENTS.md"), "PROJECT RULE 7");

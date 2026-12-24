@@ -18,6 +18,7 @@
   <ItemGroup>
     <!-- Shared source, not a reference to another test project. -->
     <Compile Include="..\PiNet.Runtime.Tests\Faux.cs" Link="Faux.cs" />
+    <Compile Include="..\PiNet.AgentTool.Tests\FakeTime.cs" Link="FakeTime.cs" />
   </ItemGroup>
 
   <ItemGroup>

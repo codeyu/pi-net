@@ -344,6 +344,24 @@ public sealed class UserHooksTests : IDisposable
     }
 
     [Fact]
+    public async Task AQuestionOnTheSideIsAskedAboutToo()
+    {
+        Own(At("UserPromptSubmit", "read -r l; case \"$l\" in *private*) echo hush >&2; exit 2 ;; *) echo noted ;; esac"));
+        (List<AgentEvent> Events, Exception? Error) refused = ([], null);
+
+        await Run([], [Done], setup =>
+        {
+            refused = Drain(setup.Asides.Start(setup, "private thing"));
+            Drain(setup.Asides.Start(setup, "what is it?"));
+            return 0;
+        });
+
+        Assert.Equal("your question was not sent", refused.Error?.Message);
+        Assert.Contains(refused.Events.OfType<HookEvent>(), e => e.Text.Contains("hush", StringComparison.Ordinal));
+        Assert.Contains("about the message above: noted", Assert.Single(_requests)["messages"]!.ToJsonString());
+    }
+
+    [Fact]
     public async Task AStopHookSendsTheAgentOn()
     {
         Own(At("Stop", "cat >> stop.json; if [ ! -e ok ]; then touch ok; echo the tests fail >&2; exit 2; fi"));

@@ -13,6 +13,11 @@ internal sealed record Prompt(string Text, IReadOnlyList<Content> Content)
 {
     public static implicit operator Prompt(string text) => new(text, [new TextContent(text)]);
 
+    /// <summary>What the model has set for itself, when that starts a run instead of the user.</summary>
+    public ReminderMessage? Reminder { get; init; }
+
+    public static Prompt For(ReminderMessage reminder) => new("", []) { Reminder = reminder };
+
     public UserMessage ToMessage() => new(Content);
 }
 

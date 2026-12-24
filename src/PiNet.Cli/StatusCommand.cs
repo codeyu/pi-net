@@ -16,14 +16,28 @@ internal sealed class Counts
 
     public RunStats? Last { get; private set; }
 
+    private readonly Lock _lock = new();
+
     public void Apply(AgentCore.AgentEvent ev)
     {
-        if (ev is AgentCore.AgentStartEvent)
+        lock (_lock)
         {
-            Last = new RunStats();
+            if (ev is AgentCore.AgentStartEvent)
+            {
+                Last = new RunStats();
+            }
+            All.Apply(ev);
+            Last?.Apply(ev);
         }
-        All.Apply(ev);
-        Last?.Apply(ev);
+    }
+
+    /// <summary>ApplyAside counts a question on the side, which can go on beside a run.</summary>
+    public void ApplyAside(AgentCore.AgentEvent ev)
+    {
+        lock (_lock)
+        {
+            All.Apply(ev);
+        }
     }
 }
 

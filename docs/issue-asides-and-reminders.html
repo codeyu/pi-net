@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Implementation Notes — pi-net 第 79 篇（路线图第 13 组第 2 部分）</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: #FAF9F6;
+      color: #1a1a1a;
+      padding: 2.5rem 2rem;
+      line-height: 1.7;
+    }
+    .container { max-width: 800px; margin: 0 auto; }
+    h1 { font-size: 1.376rem; font-weight: 700; margin-bottom: 0.25rem; }
+    .meta { color: #8B8680; font-size: 0.8125rem; margin-bottom: 2rem; }
+    h2 {
+      font-size: 1rem;
+      font-weight: 600;
+      margin-top: 2rem;
+      margin-bottom: 0.76rem;
+      padding-bottom: 0.376rem;
+      border-bottom: 1px solid #E8E4DE;
+      display: flex; align-items: center; gap: 0.5rem;
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+    .dot.design { background: #5B8A72; }
+    .dot.deviation { background: #D97767; }
+    .dot.tradeoff { background: #4A6FA5; }
+    .dot.question { background: #D4A843; }
+    .item {
+      background: #FFFFFF;
+      border: 1px solid #E8E4DE;
+      border-radius: 8px;
+      padding: 1rem 1.25rem;
+      margin-bottom: 0.76rem;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.03);
+    }
+    .item h3 { font-size: 0.876rem; font-weight: 600; margin-bottom: 0.376rem; }
+    .item p { font-size: 0.8125rem; color: #4A4540; margin-bottom: 0.376rem; }
+    .label {
+      display: inline-block; font-size: 0.6876rem; font-weight: 500;
+      padding: 0.125rem 0.5rem; border-radius: 4px; margin-right: 0.376rem;
+    }
+    .label-design { background: #F5F8F6; color: #5B8A72; border: 1px solid #5B8A72; }
+    .label-deviation { background: #FFF5F0; color: #D97767; border: 1px solid #D97767; }
+    .label-tradeoff { background: #F0F4F8; color: #4A6FA5; border: 1px solid #4A6FA5; }
+    .label-question { background: #FDF8F0; color: #D4A843; border: 1px solid #D4A843; }
+    .none { color: #B0AAA4; font-style: italic; font-size: 0.8125rem; }
+    code { background: #F0EEE9; padding: 0.05rem 0.3rem; border-radius: 3px; font-size: 0.78rem; }
+    .footer { text-align: center; margin-top: 2.5rem; color: #B0AAA4; font-size: 0.6876rem; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Implementation Notes</h1>
+    <p class="meta">pi-net 第 79 篇 &mdash; 路线图第 13 组第 2 部分：<code>/btw</code> 和提醒 &mdash; 2026-12-24</p>
+    <p class="meta">对应 pigo 第 168～173、222、223、368 个提交；结构仿照 pigo 的决策记录（MIT, &copy; smallnest），内容是 C# 实现中的决策。</p>
+
+    <h2><span class="dot design"></span> Design Decisions</h2>
+    <div class="item">
+      <h3><span class="label label-design">Design</span> 运行中的旁支使用上一次请求时的对话</h3>
+      <p>那时的列表一定完整，而且在运行的线程上复制，没有竞争。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Design</span> 请求里保留全部工具，执行时拒绝</h3>
+      <p>工具的列表不同，服务商的缓存就没有用了。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Design</span> 提醒的时钟在界面里</h3>
+      <p>只有界面知道现在有没有运行。到期的消息每秒重复，不需要记住。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Design</span> 到期的提醒是 <code>ReminderMessage</code></h3>
+      <p>用户没有写它。模型写它的时候可能受到网页的影响。</p>
+    </div>
+
+    <h2><span class="dot deviation"></span> Deviations</h2>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 提醒到时间就开始一次运行</h3>
+      <p>从代码看，pigo 只在一次运行快结束时检查；空闲时到期的，要等用户下一次输入。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 两个界面都有 <code>/btw</code>，运行中也可以</h3>
+      <p>pigo 只有 REPL 有。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 旁支不能修改，也不询问</h3>
+      <p>它和主运行同时工作，会互相覆盖。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 没有 <code>btw&gt;</code> 输入和 <code>btw.json</code></h3>
+      <p>再输入一次 <code>/btw</code> 就是接着问；换模型会失去缓存。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 时间是 <code>in_minutes</code> 或电脑的时间</h3>
+      <p>模型不知道现在几点，也常常算错时区。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> <code>-p</code> 没有提醒</h3>
+      <p>回答完程序就结束了。</p>
+    </div>
+
+    <h2><span class="dot tradeoff"></span> Tradeoffs</h2>
+    <div class="item">
+      <h3><span class="label label-tradeoff">Tradeoff</span> 重复的提醒在 10 次以后等着</h3>
+      <p>没有人看的时候不应该一直花钱；要整夜监视的人需要别的办法。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-tradeoff">Tradeoff</span> 旁支看不到正在运行的那一步</h3>
+      <p>等结果就不是“旁边问一句”了。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-tradeoff">Tradeoff</span> REPL 里提醒会出现在输入了一半的文字后面</h3>
+      <p>读取控制台不能取消。</p>
+    </div>
+
+    <div class="item">
+      <h3><span class="label label-question">Question</span> 要不要保存提醒</h3>
+      <p>现在不保存，与 pigo 相同。<code>--resume</code> 以后模型可能以为还有。</p>
+    </div>
+    <p class="footer">pi-net implementation notes</p>
+  </div>
+</body>
+</html>

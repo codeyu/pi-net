@@ -104,3 +104,4 @@
 | 77 | [路线图](roadmap.md)第 12 组 | 测试没有通过，就不能停：其他时刻的 hooks | [0077-lifecycle-hooks.md](0077-lifecycle-hooks.md) |
 | 78 | [路线图](roadmap.md)第 13 组 | 给它一个目标，然后离开：`/goal` | [0078-goal.md](0078-goal.md) |
 | 78.1 | .NET 专属 | 偶尔失败的测试，说的是真话：结束每一个进程 | [0078-1-hold-every-process.md](0078-1-hold-every-process.md) |
+| 79 | [路线图](roadmap.md)第 13 组 | 旁边问一句，过一会儿再看：`/btw` 和提醒 | [0079-asides-and-reminders.md](0079-asides-and-reminders.md) |

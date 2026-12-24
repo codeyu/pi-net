@@ -169,6 +169,7 @@ internal static class CliApp
         }
         IReadOnlyList<IAgentTool> tools;
         var files = new FileHistory();
+        var schedule = new Schedule();
         using var jobs = new BashJobs(); // however this ends, no command is left running
         Config settings;
         ModelChoice choice;
@@ -196,10 +197,14 @@ internal static class CliApp
             }
             loadedSkills = settings.NoSkills ? new([], []) : Skill.LoadDirectory(skills ?? SkillsDirectory(getEnv));
             tools = ToolPolicy.Apply(
-                BuiltinTools(cwd, settings.NoTools, credentials.VariablesInUse, options.Prompt.Length == 0 ? files : null, jobs, credentials.GetApiKeyAsync, loadedSkills.Items, SubAgentsAtOnce(getEnv)),
+                [
+                    .. BuiltinTools(cwd, settings.NoTools, credentials.VariablesInUse, options.Prompt.Length == 0 ? files : null, jobs, credentials.GetApiKeyAsync, loadedSkills.Items, SubAgentsAtOnce(getEnv)),
+                    .. settings.NoTools ? [] : schedule.Tools(),
+                ],
                 settings.NoTools ? null : settings.AllowedTools, settings.NoTools ? null : settings.DisallowedTools);
-            // Only now, so that a list of tools can name it before there is a skill.
-            tools = [.. tools.Where(t => t is not SkillTool { Offered.Count: 0 })];
+            // Only now, so that a list of tools can name what is not there: the skill tool
+            // before there is a skill, reminders with -p, which ends with the answer.
+            tools = [.. tools.Where(t => t is not SkillTool { Offered.Count: 0 } && (options.Prompt.Length == 0 || t is not ScheduleTool))];
             IReadOnlyList<Hook> project = [];
             string? unusable = null;
             try
@@ -268,12 +273,15 @@ internal static class CliApp
             hooks.Add(slash);
             var goals = new Goals();
             goals.Add(slash, tools.Count > 0);
+            var asides = new Asides();
+            asides.Add(slash, () => session.Header.Id);
+            RemindersCommand.Add(slash, schedule);
             notices = [.. notices, .. hooks.Notices([.. tools.Select(t => t.Name)])];
             if (tools.Count > 0 && approvals.StartNotice is { } asks)
             {
                 notices = [asks, .. notices];
             }
-            var exit = await frontEnd(new InteractiveSetup(active, tools, credentials, session, slash, approvals, notices, cwd) { Jobs = jobs, Counts = counts, Hooks = hooks, Goals = goals });
+            var exit = await frontEnd(new InteractiveSetup(active, tools, credentials, session, slash, approvals, notices, cwd) { Jobs = jobs, Counts = counts, Hooks = hooks, Goals = goals, Asides = asides, Schedule = schedule });
             await hooks.EndAsync(SecretsOf(credentials), hook => stderr.WriteLine("pinet: " + RunReader.HookLine(hook)));
             return exit;
         }
@@ -732,7 +740,7 @@ internal static class CliApp
     internal static IReadOnlyList<IAgentTool> WithSubAgents(
         IReadOnlyList<IAgentTool> tools, CredentialStore credentials, LoopConfig loop, string cwd, Func<EmitFunc, BeforeToolCallFunc>? approve = null, UserHooks? hooks = null)
     {
-        IReadOnlyList<IAgentTool> childTools = [.. tools.Where(t => t is not (TaskTool or BashOutputTool or KillBashTool)).Select(t => t is BashTool bash ? bash.WithoutJobs() : t)];
+        IReadOnlyList<IAgentTool> childTools = [.. tools.Where(t => t is not (TaskTool or BashOutputTool or KillBashTool or ScheduleTool)).Select(t => t is BashTool bash ? bash.WithoutJobs() : t)];
         return [.. tools.Select(t => t is not TaskTool task ? t : task.For(() => new SubAgentSpec
         {
             Name = task.Name,

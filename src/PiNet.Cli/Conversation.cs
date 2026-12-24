@@ -148,6 +148,12 @@ internal sealed record InteractiveSetup(
     /// <summary>What the user has set with /goal.</summary>
     public Goals Goals { get; init; } = new();
 
+    /// <summary>The questions on the side.</summary>
+    public Asides Asides { get; init; } = new();
+
+    /// <summary>What the model has set itself for later. The front end starts a run when something is due.</summary>
+    public Schedule Schedule { get; init; } = new();
+
     /// <summary>Images loads the images in what the user types.</summary>
     public PromptImages Images => new(Cwd, () => Active.ImageObjection, () => Clipboard.For(_ => false).ReadImage?.Invoke());
 }
@@ -351,6 +357,9 @@ internal enum UserLineKind
 
     /// <summary>Summarize the older messages: a run without a prompt.</summary>
     Compact,
+
+    /// <summary>A question on the side: not part of the conversation, and possible during a run.</summary>
+    Aside,
 }
 
 /// <summary>UserLine is an input line understood: the same line does the same in every front end.</summary>
@@ -381,6 +390,11 @@ internal readonly record struct UserLine(UserLineKind Kind, string Text)
         if (line == "/compact" && slash is not null)
         {
             return new(UserLineKind.Compact, "");
+        }
+        if (slash is not null && line.StartsWith("/btw", StringComparison.Ordinal) && line.Length > 4 && char.IsWhiteSpace(line[4]))
+        {
+            var aside = Ask(line[4..].Trim(), line, images);
+            return aside.Kind == UserLineKind.Prompt ? aside with { Kind = UserLineKind.Aside } : aside;
         }
         if (slash?.Resolve(line) is not { } resolved)
         {
@@ -514,23 +528,33 @@ internal static class Conversation
                 })
                 { Observe = setup.Counts.Apply };
             }
-            var question = prompt.ToMessage();
+            Message question = prompt.Reminder is { } due ? due : prompt.ToMessage();
             agentContext.Messages.Add(question);
-            var onGoal = goals.Begin(question);
-            var before = setup.Hooks?.Before(secrets, question);
+            var typed = question as UserMessage;
+            if (typed is not null)
+            {
+                setup.Schedule.UserWrote();
+            }
+            var onGoal = typed is not null && goals.Begin(typed);
+            var before = typed is null ? null : setup.Hooks?.Before(secrets, typed);
+            setup.Asides.RunBegins(agentContext);
             var stop = setup.Hooks?.Stop(secrets, HookEvents.Stop);
             var config = new RunConfig
             {
                 Loop = loop,
                 Batch = batch,
-                Reminders = [.. CliApp.NewReminders(setup.Jobs, setup.Tools), goals.Remind],
+                Reminders = [.. CliApp.NewReminders(setup.Jobs, setup.Tools), goals.Remind, setup.Asides.Watch],
                 // Bridge the front end's steering queue into the loop's per-turn hook.
                 GetSteeringMessages = async ct =>
                 {
                     IReadOnlyList<UserMessage> messages = [.. steering().Select(p => p.ToMessage())];
                     return setup.Hooks is null ? messages : await setup.Hooks.SteeringAsync(secrets, messages, late, ct);
                 },
-                BeforeFirstRequest = !onGoal ? before : async (context, emit, ct) =>
+                BeforeFirstRequest = prompt.Reminder is { } reminder ? async (_, emit, ct) =>
+                {
+                    await emit(new ReminderEvent(reminder), ct);
+                    return [];
+                } : !onGoal ? before : async (context, emit, ct) =>
                 {
                     await emit(new GoalEvent("started", goals.Started(!setup.Approvals.IsTrusted)), ct);
                     return before is null ? [] : await before(context, emit, ct);
@@ -542,6 +566,7 @@ internal static class Conversation
             events.SetResult(stream);
             return new StartedRun(stream, cancel, () =>
             {
+                setup.Asides.RunEnds();
                 goals.Settle();
                 setup.Session.Files.End(question); // first: saving can fail
                 if (agentContext.Messages.Count > 0) // a hook can refuse the first prompt

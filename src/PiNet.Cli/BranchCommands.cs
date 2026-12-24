@@ -116,6 +116,7 @@ internal static class BranchCommands
     {
         UserMessage user => RunReader.ContentText(user.Content),
         AssistantMessage reply => RunReader.ContentText(reply.Content),
+        ReminderMessage { About: Reminders.Scheduled } reminder => "due: " + Approvals.Visible(reminder.Text),
         _ => "",
     });
 

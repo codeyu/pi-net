@@ -196,7 +196,9 @@ internal sealed class RunReader(IRunView view)
     }
 
     // The first line says what it is about; the rest is for the model.
-    private void ShowReminder(ReminderMessage reminder) => view.Notice(ReminderLine(reminder));
+    private void ShowReminder(ReminderMessage reminder) => view.Notice(
+        // In full: nobody has typed what the agent begins to work on.
+        reminder.About == Reminders.Scheduled ? "due now: " + Approvals.Visible(reminder.Text) : ReminderLine(reminder));
 
     internal static string ReminderLine(ReminderMessage reminder) => "told the model: " + OneLine(Approvals.Visible(reminder.Text)).TrimEnd(' ', '…', ':');
 
@@ -248,7 +250,7 @@ internal sealed class RunReader(IRunView view)
     {
         ["bash"] = "command", ["read"] = "path", ["write"] = "path", ["edit"] = "path", ["grep"] = "pattern", ["find"] = "glob",
         ["bash_output"] = "bash_id", ["kill_bash"] = "bash_id",
-        ["webfetch"] = "url", ["websearch"] = "query", ["skill"] = "name", ["task"] = "description", ["goal"] = "status",
+        ["webfetch"] = "url", ["websearch"] = "query", ["skill"] = "name", ["task"] = "description", ["goal"] = "status", ["schedule_create"] = "text", ["schedule_delete"] = "id",
     };
 
     // Too long for one line; Detail has them, and an edit's result shows its diff.

@@ -21,6 +21,9 @@ internal enum EntryKind
     ToolCall,
     ToolResult,
     System,
+
+    /// <summary>The answer to a question on the side.</summary>
+    Aside,
 }
 
 /// <summary>
@@ -77,6 +80,9 @@ internal enum CtrlCAction
 {
     /// <summary>A run is in flight: cancel it (the program keeps running).</summary>
     Interrupt,
+
+    /// <summary>Only a question on the side is being answered: cancel that.</summary>
+    InterruptAside,
 
     /// <summary>Idle and the second consecutive press: exit.</summary>
     Quit,
@@ -171,6 +177,7 @@ internal sealed class TuiState : IRunView
     {
         CtrlCArmed = false;
         prompt = "";
+        Aside = null;
         input = input.Trim();
         if (input.Length == 0)
         {
@@ -184,6 +191,19 @@ internal sealed class TuiState : IRunView
         if (Running && line.Kind == UserLineKind.Compact)
         {
             line = new(UserLineKind.Notice, "a run is in progress: it summarizes older messages itself when it needs room");
+        }
+        if (line.Kind == UserLineKind.Aside)
+        {
+            if (AsideRunning)
+            {
+                AddNotice("your last question on the side is still being answered; ask again after that");
+            }
+            else
+            {
+                (Aside, AsideRunning) = (line.Prompt, true);
+            }
+            prompt = "";
+            return false;
         }
         if (line.Kind is not (UserLineKind.Prompt or UserLineKind.Compact))
         {
@@ -212,11 +232,78 @@ internal sealed class TuiState : IRunView
             prompt = "";
             return false;
         }
+        Begin();
+        return true;
+    }
+
+    /// <summary>Begin starts a run that the user has not asked for: a reminder is due. Only while none is in flight.</summary>
+    public void Begin()
+    {
         _reader.Reset();
         _pending.Clear();
         RunId++;
         Running = true;
-        return true;
+    }
+
+    /// <summary>The question on the side that the last Submit was, for the caller to start.</summary>
+    public Prompt? Aside { get; private set; }
+
+    /// <summary>Whether one is being answered.</summary>
+    public bool AsideRunning { get; private set; }
+
+    /// <summary>NewAside returns what shows the answer to a question on the side, beside a run that goes on.</summary>
+    public RunReader NewAside() => new(new AsideView(this));
+
+    /// <summary>FinishAside is called when the answer is complete, or there will be none.</summary>
+    public void FinishAside(Exception? error)
+    {
+        AsideRunning = false;
+        if (error is not null)
+        {
+            AddNotice("error: /btw: " + error.Message);
+        }
+    }
+
+    // AsideView keeps its own place in the transcript: what the run writes meanwhile
+    // comes before and after it.
+    private sealed class AsideView(TuiState state) : IRunView
+    {
+        private TranscriptEntry? _entry;
+
+        public void Reply(string text)
+        {
+            var at = _entry is null ? -1 : state._transcript.FindLastIndex(e => ReferenceEquals(e, _entry));
+            _entry = new TranscriptEntry(EntryKind.Aside, text);
+            if (at < 0)
+            {
+                state._transcript.Add(_entry);
+            }
+            else
+            {
+                state._transcript[at] = _entry;
+            }
+        }
+
+        public void ReplyDone() => _entry = null;
+
+        public void ToolStarted(string id, string label, string detail) => state.AddNotice("btw: " + label);
+
+        public void ToolEnded(string id, string name, string text, bool isError, bool isDiff)
+        {
+            if (isError)
+            {
+                state.AddNotice($"btw: {name} failed: {RunReader.OneLine(text)}");
+            }
+        }
+
+        public void SubAgentCall(string id, string task, int calls, string label)
+        {
+        }
+
+        public void Ask(string tool, string what, TaskCompletionSource<ToolApproval> answer) => answer.TrySetResult(ToolApproval.No);
+
+        public void Notice(string text) =>
+            state.AddNotice(text.StartsWith("error: ", StringComparison.Ordinal) ? "error: /btw: " + text["error: ".Length..] : "btw: " + text);
     }
 
     /// <summary>Clear empties the transcript. Only while no run is in flight.</summary>
@@ -260,6 +347,11 @@ internal sealed class TuiState : IRunView
             Question = null; // cancelling the run answers it
             _transcript.Add(new TranscriptEntry(EntryKind.System, "^C interrupt — stopping run"));
             return CtrlCAction.Interrupt;
+        }
+        if (AsideRunning)
+        {
+            AddNotice("^C — /btw stopped");
+            return CtrlCAction.InterruptAside;
         }
         if (CtrlCArmed)
         {

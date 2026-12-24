@@ -8,6 +8,7 @@
 
 using System.Text;
 using PiNet.AgentCore;
+using PiNet.Runtime;
 
 namespace PiNet.Cli;
 
@@ -44,6 +45,31 @@ internal sealed class Repl(
         }
     }
 
+    // How often the prompt looks whether a reminder of the agent is due.
+    private static readonly TimeSpan Look = TimeSpan.FromMilliseconds(500);
+
+    // PromptAsync shows the prompt and reads a line. While the user writes nothing, it runs
+    // what the agent has set itself. What is half typed stays in the console's own line,
+    // and the read goes on.
+    private async Task<string?> PromptAsync()
+    {
+        while (true)
+        {
+            output.Write($"\npinet({setup.Active.Model})> ");
+            output.Flush();
+            ReminderMessage? due = null;
+            while (!(_reading ??= Task.Run(input.ReadLine)).Wait(Look) && (due = Reminders.Due(setup.Schedule)) is null)
+            {
+            }
+            if (due is null)
+            {
+                return ReadLine(CancellationToken.None);
+            }
+            output.WriteLine();
+            await RunPromptAsync(run(Prompt.For(due), () => []));
+        }
+    }
+
     private async Task<int> LoopAsync()
     {
         Line(setup.Welcome);
@@ -53,9 +79,7 @@ internal sealed class Repl(
         }
         while (true)
         {
-            output.Write($"\npinet({setup.Active.Model})> ");
-            output.Flush();
-            if (ReadLine(CancellationToken.None) is not { } typed)
+            if (await PromptAsync() is not { } typed)
             {
                 output.WriteLine();
                 return CliApp.ExitOk;
@@ -69,10 +93,13 @@ internal sealed class Repl(
                     Line(line.Text);
                     break;
                 case UserLineKind.Compact:
-                    await RunPromptAsync(null);
+                    await RunPromptAsync(run(null, () => []));
                     break;
                 case UserLineKind.Prompt:
-                    await RunPromptAsync(line.Prompt);
+                    await RunPromptAsync(run(line.Prompt, () => []));
+                    break;
+                case UserLineKind.Aside:
+                    await RunPromptAsync(setup.Asides.Start(setup, line.Prompt!));
                     break;
             }
         }
@@ -100,11 +127,10 @@ internal sealed class Repl(
         return true;
     }
 
-    private async Task RunPromptAsync(Prompt? prompt)
+    // There is no steering here: what is typed during a run stays in the console and is
+    // the next prompt.
+    private async Task RunPromptAsync(StartedRun started)
     {
-        // There is no steering here: what is typed during a run stays in the
-        // console and is the next prompt.
-        var started = run(prompt, () => []);
         var reader = new RunReader(this);
         _printed = "";
         _cancel = started.Cancel;

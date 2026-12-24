@@ -33,6 +33,9 @@ public static class Reminders
     /// <summary>What a reminder is about that repeats the user's goal.</summary>
     public const string Goal = "goal";
 
+    /// <summary>What a reminder is about that the model has set for itself.</summary>
+    public const string Scheduled = "schedule";
+
     /// <summary>AsUserMessage is how the model sees a reminder. All protocols have user messages; system messages in the middle, only some.</summary>
     internal static UserMessage AsUserMessage(ReminderMessage reminder) => new([new TextContent(
         "<system-reminder>\nThis is from pinet, the program you run in, not from the user. " +
@@ -42,6 +45,7 @@ public static class Reminders
             // rewrote one file again and again and waited for a result.
             ? "The user has set up a check of your work. It runs each time you finish, and just now it did not pass. " +
               "Correct what it says, once, and then finish with a short answer: the check runs again by itself. If you cannot correct it, say why.\n\n"
+            : reminder.About == Scheduled ? "You have set this for yourself earlier, with schedule_create, and now it is due. The user has not written anything and may not be there. Do what it says.\n\n"
             : "It tells you about a change; it is not a request, and needs no answer.\n\n") + reminder.Text + "\n</system-reminder>")]);
 
     /// <summary>
@@ -70,6 +74,18 @@ public static class Reminders
     public static ReminderSource Jobs(BashJobs jobs) => _ =>
         jobs.All.Where(j => j.TakeEnd()).Select(j => $"The background command {j.Id} has ended ({j.Status}): {OneLine(j.Command)}").ToList() is { Count: > 0 } ended
             ? new("jobs", string.Join('\n', ended) + "\nbash_output returns what it wrote.") : null;
+
+    /// <summary>Due takes the reminders of the model that are due, as one message; null when there are none.</summary>
+    public static ReminderMessage? Due(Schedule schedule)
+    {
+        if (schedule.TakeDue() is not { Count: > 0 } due)
+        {
+            return null;
+        }
+        var lines = due.Select(r => $"{r.Id}, set at {Schedule.When(r.SetAt)}{(r.Every is { } every ? $", every {every.TotalMinutes:0} minutes" : "")}: {r.Text}");
+        return new(Scheduled, string.Join('\n', lines) + $"\nIt is {Schedule.When(schedule.Now)} now."
+            + (schedule.Waits ? $" The user has written nothing for {Schedule.MostAlone} times, so repeating reminders now wait until the user writes again." : ""));
+    }
 
     /// <summary>
     /// Skills lists the skills the model can load: at the beginning, when the list is
