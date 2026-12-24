@@ -99,13 +99,14 @@ public class TransportTests
 
     private static TransportConfig ConfigFor(
         Func<HttpRequestMessage, HttpResponseMessage> respond, IDecoder? decoder = null,
-        int maxConnectRetries = 0, TimeSpan? idle = null) => new()
+        int maxConnectRetries = 0, TimeSpan? idle = null, WaitCallback? onWait = null) => new()
     {
         Client = new HttpClient(new StubHandler(respond)),
         NewRequest = NewRequest,
         Decoder = decoder ?? new JsonDecoder(),
         MaxConnectRetries = maxConnectRetries,
         IdleTimeout = idle ?? TimeSpan.FromSeconds(5),
+        OnWait = onWait,
     };
 
     // SSEParsing verifies data accumulation, blank-line flush, [DONE] discard,
@@ -273,6 +274,118 @@ public class TransportTests
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(
             () => Transport.StreamRequestAsync(config, cancel.Token).WaitAsync(TimeSpan.FromSeconds(3)));
+    }
+
+    // What Gemini's free tier really answered, shortened. It has no Retry-After.
+    private const string GeminiLimit = """
+        [{
+          "error": {
+            "code": 429,
+            "message": "You exceeded your current quota.\nPlease retry in 36.433476718s.",
+            "status": "RESOURCE_EXHAUSTED",
+            "details": [{ "@type": "type.googleapis.com/google.rpc.RetryInfo", "retryDelay": "36s" }]
+          }
+        }]
+        """;
+
+    [Theory]
+    [InlineData(GeminiLimit, 36_433)] // not 36 s: that would be too early
+    [InlineData("""{"error":{"details":[{"retryDelay":"36s"}]}}""", 36_000)]
+    [InlineData("""{"error":{"metadata":{"raw":"{\"retryDelay\": \"7s\"}"}}}""", 7_000)]
+    [InlineData("""{"error":{"message":"Rate limit reached. Please try again in 1m26.4s. Visit …"}}""", 86_400)]
+    [InlineData("""{"error":{"message":"Please try again in 120ms."}}""", 120)]
+    [InlineData("""{"error":{"message":"Try again in 5 minutes"}}""", 0)]
+    [InlineData("""{"error":{"message":"Try again in 5strange"}}""", 0)]
+    [InlineData("""{"error":{"message":"Try again in 99999999999999999999h"}}""", 0)]
+    [InlineData("""{"error":{"message":"The limit is 15 in 60s"}}""", 0)]
+    [InlineData("", 0)]
+    public void TheBodyMaySayHowLongToWait(string body, int milliseconds) =>
+        Assert.Equal(milliseconds, (int)Transport.WaitInBody(body).TotalMilliseconds);
+
+    // Tells of the wait, and does wait: the request is not sent again meanwhile.
+    [Theory]
+    [InlineData(null, 36.4, 37.5, "upstream 429: You exceeded your current quota. Please retry in 36.433476718s.")]
+    [InlineData("20", 20, 21, "upstream 429: You exceeded your current quota. Please retry in 36.433476718s.")] // the header comes first
+    public async Task AWaitIsToldBeforeItBegins(string? retryAfter, double min, double max, string expected)
+    {
+        var attempts = 0;
+        using var cancel = new CancellationTokenSource();
+        var told = new List<(double Seconds, string Reason)>();
+        var config = ConfigFor(_ =>
+        {
+            attempts++;
+            var busy = new HttpResponseMessage(HttpStatusCode.TooManyRequests) { Content = new StringContent(GeminiLimit) };
+            if (retryAfter is not null)
+            {
+                busy.Headers.TryAddWithoutValidation("Retry-After", retryAfter);
+            }
+            return busy;
+        }, onWait: (wait, reason, _) =>
+        {
+            told.Add((wait.TotalSeconds, reason));
+            cancel.CancelAfter(200);
+            return ValueTask.CompletedTask;
+        });
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => Transport.StreamRequestAsync(config, cancel.Token).WaitAsync(TimeSpan.FromSeconds(5)));
+
+        var (seconds, why) = Assert.Single(told);
+        Assert.InRange(seconds, min, max);
+        Assert.Equal(expected, why);
+        Assert.Equal(1, attempts);
+    }
+
+    [Fact]
+    public async Task ADriverPassesTheListenerOn()
+    {
+        var client = new HttpClient(new StubHandler(_ => new(HttpStatusCode.TooManyRequests) { Content = new StringContent(GeminiLimit) }));
+        using var cancel = new CancellationTokenSource();
+        var request = new CompletionRequest("m", new LlmContext("", [new UserMessage([new TextContent("hi")])], []), new StreamConfig
+        {
+            ApiKey = "sk-test",
+            OnWait = (_, _, _) =>
+            {
+                cancel.Cancel();
+                return ValueTask.CompletedTask;
+            },
+        });
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Providers.OpenRouter("http://stub.test", null, client)
+            .StreamCompletionAsync(request, cancel.Token).WaitAsync(TimeSpan.FromSeconds(5)));
+    }
+
+    [Fact]
+    public async Task AShortWaitIsNotWorthALine()
+    {
+        var attempts = 0;
+        var told = 0;
+        var config = ConfigFor(_ =>
+        {
+            attempts++;
+            return new(HttpStatusCode.TooManyRequests) { Content = new StringContent("""{"error":{"message":"try again in 20ms"}}""") };
+        }, maxConnectRetries: 1, onWait: (_, _, _) =>
+        {
+            told++;
+            return ValueTask.CompletedTask;
+        });
+
+        await Assert.ThrowsAsync<TransportException>(() => Transport.StreamRequestAsync(config));
+
+        Assert.Equal((2, 0), (attempts, told));
+    }
+
+    [Fact]
+    public async Task ALongWaitInTheBodyIsReportedNotAwaited()
+    {
+        var config = ConfigFor(_ => new(HttpStatusCode.TooManyRequests)
+        {
+            Content = new StringContent("""{"error":{"message":"daily limit","details":[{"retryDelay":"7200s"}]}}"""),
+        });
+
+        var e = await Assert.ThrowsAsync<TransportException>(
+            () => Transport.StreamRequestAsync(config).WaitAsync(TimeSpan.FromSeconds(3)));
+        Assert.Equal("transport: upstream 429: daily limit (the server asks to wait 2h; not retrying)", e.Message);
     }
 
     [Theory]

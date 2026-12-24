@@ -50,6 +50,11 @@ public class HeadlessTests
     }
 
     [Fact]
+    public void AWaitIsALineOfItsOwn() => Assert.Equal(
+        """{"type":"wait","waitMs":36433,"reason":"upstream 429: limit"}""",
+        Headless.EventEnvelope(new WaitEvent(TimeSpan.FromMilliseconds(36_433), "upstream 429: limit")).ToJsonString());
+
+    [Fact]
     public async Task ReportsFailure()
     {
         var errorMessage = new AssistantMessage([]) { StopReason = StopReasons.Error, ErrorMessage = "boom" };

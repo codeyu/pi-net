@@ -84,6 +84,9 @@ internal sealed class RunReader(IRunView view)
             case CompactionEndEvent end:
                 view.Notice($"{end.Summarized} messages summarized, the last {end.Kept} kept: ~{end.TokensBefore} → ~{end.TokensAfter} tokens");
                 break;
+            case WaitEvent wait:
+                view.Notice(WaitLine(wait));
+                break;
             case ReminderEvent reminder:
                 ShowReminder(reminder.Message);
                 break;
@@ -144,6 +147,9 @@ internal sealed class RunReader(IRunView view)
         var (task, calls) = _subAgents.GetValueOrDefault(id, ("", 0));
         switch (ev)
         {
+            case WaitEvent wait:
+                view.Notice($"[{task}] {WaitLine(wait)}");
+                break;
             case ToolApprovalEvent question:
                 view.Ask(question.ToolName, $"(sub-agent: {task})\n{Approvals.Describe(question.ToolName, question.Args)}", question.Answer);
                 break;
@@ -184,6 +190,9 @@ internal sealed class RunReader(IRunView view)
     private void ShowReminder(ReminderMessage reminder) => view.Notice(ReminderLine(reminder));
 
     internal static string ReminderLine(ReminderMessage reminder) => "told the model: " + OneLine(Approvals.Visible(reminder.Text)).TrimEnd(' ', '…', ':');
+
+    private static string WaitLine(WaitEvent wait) =>
+        $"trying again in {Math.Ceiling(wait.Wait.TotalSeconds)} seconds: {OneLine(Approvals.Visible(wait.Reason))}";
 
     private void ShowText(AssistantMessage message)
     {

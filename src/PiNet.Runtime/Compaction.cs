@@ -127,7 +127,7 @@ internal static class Compaction
         Usage? usage = null;
         try
         {
-            var reply = await SummarizeAsync(old, previous?.Summary, config, ct);
+            var reply = await SummarizeAsync(old, previous?.Summary, config, emit, ct);
             usage = reply.Usage;
             summary = SummaryOf(reply);
             if (EstimateText(summary) >= old.Sum(Estimate) + EstimateText(previous?.Summary ?? ""))
@@ -264,14 +264,20 @@ internal static class Compaction
         return i;
     }
 
-    private static async Task<AssistantMessage> SummarizeAsync(IReadOnlyList<Message> messages, string? previous, LoopConfig config, CancellationToken ct)
+    private static async Task<AssistantMessage> SummarizeAsync(IReadOnlyList<Message> messages, string? previous, LoopConfig config, EmitFunc emit, CancellationToken ct)
     {
         var prompt = $"<conversation>\n{Transcript(messages)}\n</conversation>\n\n"
             + (previous is null ? FirstTime : $"<previous-summary>\n{previous}\n</previous-summary>\n\n{Update}")
             + Format;
         var streamFn = config.Stream ?? throw new InvalidOperationException("agent: LoopConfig.Stream is not set");
         var stream = await streamFn(config.Model, new LlmContext(SystemPrompt, [new UserMessage([new TextContent(prompt)])], []),
-            new StreamConfig { ApiKey = await config.ResolveApiKeyAsync(ct), ThinkingLevel = config.ThinkingLevel, Extra = config.Extra }, ct);
+            new StreamConfig
+            {
+                ApiKey = await config.ResolveApiKeyAsync(ct),
+                ThinkingLevel = config.ThinkingLevel,
+                Extra = config.Extra,
+                OnWait = (wait, reason, token) => emit(new WaitEvent(wait, reason), token),
+            }, ct);
         await foreach (var _ in stream.Events(ct))
         {
         }

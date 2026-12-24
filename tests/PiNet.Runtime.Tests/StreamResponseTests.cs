@@ -51,6 +51,25 @@ public class StreamResponseTests
     }
 
     [Fact]
+    public async Task AWaitOfTheProviderIsAnEventBeforeTheReply()
+    {
+        var config = new LoopConfig
+        {
+            Model = "m",
+            Stream = async (model, llm, request, ct) =>
+            {
+                await request.OnWait!(TimeSpan.FromSeconds(36), "limit", ct);
+                return await DoneStream()(model, llm, request, ct);
+            },
+        };
+
+        var (_, events) = await RunStream(new AgentContext(), config);
+
+        Assert.Equal(new WaitEvent(TimeSpan.FromSeconds(36), "limit"), events[0]);
+        Assert.IsType<MessageEndEvent>(events[^1]);
+    }
+
+    [Fact]
     public async Task BackfillAndEvents()
     {
         var partial0 = new AssistantMessage([]);

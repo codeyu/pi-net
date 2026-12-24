@@ -151,6 +151,7 @@ public static class Providers
                 return http;
             },
             Decoder = decoder,
+            OnWait = request.Config.OnWait,
         }, cancellationToken);
     }
 

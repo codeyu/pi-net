@@ -59,6 +59,9 @@ public sealed class TransportConfig
     /// keeps tests independent of process-wide environment variables.)
     /// </summary>
     public TimeSpan? IdleTimeout { get; init; }
+
+    /// <summary>OnWait is called before a wait the user would notice.</summary>
+    public WaitCallback? OnWait { get; init; }
 }
 
 /// <summary>
@@ -88,6 +91,8 @@ public static partial class Transport
     // The longest Retry-After worth waiting for. Per-minute limits reset within
     // it; anything longer is reported so the user can decide.
     private static readonly TimeSpan MaxRetryWait = TimeSpan.FromSeconds(60);
+
+    private static readonly TimeSpan NoticeableWait = TimeSpan.FromSeconds(5);
 
     private const int MaxReasonLength = 500;
 
@@ -120,7 +125,7 @@ public static partial class Transport
 
         // Connect once up front so a "cannot even build the stream" failure
         // surfaces as an exception (the only early-error case per FR-13).
-        var response = await ConnectAsync(client, config.NewRequest, maxRetries, idle, cancellationToken);
+        var response = await ConnectAsync(client, config.NewRequest, maxRetries, idle, config.OnWait, cancellationToken);
 
         var stream = ProviderStream.Create();
         _ = Task.Run(() => PumpAsync(stream, response, config.Decoder, idle, cancellationToken), CancellationToken.None);
@@ -133,7 +138,7 @@ public static partial class Transport
     // connect time is always safe.
     private static async Task<HttpResponseMessage> ConnectAsync(
         HttpClient client, Func<HttpRequestMessage> newRequest, int maxRetries, TimeSpan idle,
-        CancellationToken cancellationToken)
+        WaitCallback? onWait, CancellationToken cancellationToken)
     {
         var bodyWait = idle < MaxErrorBodyWait ? idle : MaxErrorBodyWait;
         TransportException? lastError = null;
@@ -176,13 +181,13 @@ public static partial class Transport
             if (status is 429 or 503 or 529)
             {
                 // Not in pigo: the last attempt reports why, and a wait that is
-                // too long makes this the last attempt. Other attempts do not
-                // read the body, so it cannot delay the retry.
-                var wait = RetryAfter(response);
+                // too long makes this the last attempt.
+                var body = await ReadPrefixAsync(response, 4096, bodyWait, cancellationToken);
+                var wait = RetryAfter(response) is var asked && asked > TimeSpan.Zero ? asked : WaitInBody(body);
                 var tooLong = wait > MaxRetryWait;
                 if (attempt == maxRetries || tooLong)
                 {
-                    var reason = ErrorReason(await ReadPrefixAsync(response, 4096, bodyWait, cancellationToken));
+                    var reason = ErrorReason(body);
                     response.Dispose();
                     throw new TransportException(
                         $"transport: upstream {status}" + (reason.Length == 0 ? "" : ": " + reason)
@@ -190,6 +195,16 @@ public static partial class Transport
                         statusCode: response.StatusCode);
                 }
                 response.Dispose();
+                if (wait > TimeSpan.Zero)
+                {
+                    // Sub-agents that hit a limit together are told the same time.
+                    wait += TimeSpan.FromMilliseconds(Random.Shared.Next(1000));
+                }
+                if (wait >= NoticeableWait && onWait is not null)
+                {
+                    var why = ErrorReason(body);
+                    await onWait(wait, $"upstream {status}" + (why.Length == 0 ? "" : ": " + why), cancellationToken);
+                }
                 await SleepBackoffAsync(attempt, wait, cancellationToken);
                 continue;
             }
@@ -368,6 +383,12 @@ public static partial class Transport
         {
             return DefaultIdleTimeout;
         }
+        return Duration(value) is var total && total > TimeSpan.Zero ? total : DefaultIdleTimeout;
+    }
+
+    // Duration adds up the parts of a Go-style duration.
+    private static TimeSpan Duration(string value)
+    {
         var total = TimeSpan.Zero;
         foreach (Match m in GoDurationPart().Matches(value))
         {
@@ -380,7 +401,7 @@ public static partial class Transport
                 _ => TimeSpan.FromHours(n),
             };
         }
-        return total > TimeSpan.Zero ? total : DefaultIdleTimeout;
+        return total;
     }
 
     [GeneratedRegex(@"^(\d+(\.\d+)?(ms|s|m|h))+$")]
@@ -406,6 +427,19 @@ public static partial class Transport
         }
         return TimeSpan.Zero;
     }
+
+    /// <summary>
+    /// WaitInBody finds how long to wait in an error body, zero when it does not
+    /// say. Google sends no Retry-After, but a "retryDelay", which it rounds down, and
+    /// a sentence with the exact time, so the longest one counts. OpenAI and Groq
+    /// write "Please try again in 1.2s".
+    /// </summary>
+    internal static TimeSpan WaitInBody(string body) =>
+        WaitWords().Matches(body).Select(m => Duration(m.Groups[1].Value)).DefaultIfEmpty().Max();
+
+    // \\? because OpenRouter passes such a body on as text inside its own.
+    [GeneratedRegex(@"(?:retryDelay\\?""\s*:\s*\\?""|(?:retry|try again) in )((?:\d{1,6}(?:\.\d+)?(?:ms|s|m|h))+)\b", RegexOptions.IgnoreCase)]
+    private static partial Regex WaitWords();
 
     // FormatWait writes a wait of over a minute for people, rounded up to whole
     // minutes: "2m", "1h", "23h 5m", "3d 1h".

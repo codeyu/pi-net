@@ -117,7 +117,13 @@ public sealed record StreamConfig
 
     /// <summary>Extra holds provider-specific options; opaque to the loop.</summary>
     public IReadOnlyDictionary<string, object?>? Extra { get; init; }
+
+    /// <summary>OnWait hears of it when the provider makes the request wait.</summary>
+    public WaitCallback? OnWait { get; init; }
 }
+
+/// <summary>WaitCallback is told how long a request waits before it is sent again, and why.</summary>
+public delegate ValueTask WaitCallback(TimeSpan wait, string reason, CancellationToken cancellationToken);
 
 /// <summary>
 /// StreamFn produces a provider stream for a model + shaped context. Per the

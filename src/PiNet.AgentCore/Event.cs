@@ -33,6 +33,7 @@ public static class EventTypes
     public const string CompactionStart = "compaction_start";
     public const string CompactionEnd = "compaction_end";
     public const string Reminder = "reminder";
+    public const string Wait = "wait";
 }
 
 /// <summary>AgentStartEvent is emitted once when a loop run begins.</summary>
@@ -124,6 +125,12 @@ public sealed record CompactionEndEvent(int TokensBefore, int TokensAfter, int S
     public Usage? Usage { get; init; }
 
     public override string EventType => EventTypes.CompactionEnd;
+}
+
+/// <summary>WaitEvent is emitted when the provider is busy or a limit is reached, and the request is sent again after Wait.</summary>
+public sealed record WaitEvent(TimeSpan Wait, string Reason) : AgentEvent
+{
+    public override string EventType => EventTypes.Wait;
 }
 
 /// <summary>ReminderEvent is emitted when the program tells the model something, before the request that has it.</summary>

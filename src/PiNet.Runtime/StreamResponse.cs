@@ -118,6 +118,7 @@ internal static class StreamResponse
                 ApiKey = key,
                 ThinkingLevel = config.ThinkingLevel,
                 Extra = config.Extra,
+                OnWait = (wait, reason, ct) => emit(new WaitEvent(wait, reason), ct),
             }, cancellationToken);
         }
         catch (Exception e) when (!cancellationToken.IsCancellationRequested)

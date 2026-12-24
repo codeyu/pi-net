@@ -205,6 +205,10 @@ public static class Headless
                     envelope["text"] = updateText;
                 }
                 break;
+            case WaitEvent e:
+                envelope["waitMs"] = (long)e.Wait.TotalMilliseconds;
+                envelope["reason"] = e.Reason;
+                break;
             case ReminderEvent e:
                 envelope["about"] = e.Message.About;
                 envelope["text"] = e.Message.Text;

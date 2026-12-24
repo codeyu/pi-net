@@ -99,3 +99,4 @@
 | 73 | [路线图](roadmap.md)第 10 组 | 命令模板的参数和项目命令 | [0073-command-templates.md](0073-command-templates.md) |
 | 74 | [路线图](roadmap.md)第 11 组 | 把工作交给子 agent：`task` 工具 | [0074-task-tool.md](0074-task-tool.md) |
 | 75 | [路线图](roadmap.md)第 11 组 | 两个进程怎样对话：JSON-RPC | [0075-json-rpc.md](0075-json-rpc.md) |
+| 75.1 | .NET 专属 | 限额用完了，等到它恢复 | [0075-1-wait-for-the-limit.md](0075-1-wait-for-the-limit.md) |

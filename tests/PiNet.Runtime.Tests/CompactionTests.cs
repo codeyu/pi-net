@@ -78,6 +78,28 @@ public sealed class CompactionTests
     }
 
     [Fact]
+    public async Task ASummaryThatHasToWaitSaysSoToo()
+    {
+        var provider = new FauxProvider(TextTurn("SUMMARY"));
+        var config = Config(provider);
+        var answer = config.Stream!;
+        config.Stream = async (model, llm, request, ct) =>
+        {
+            await request.OnWait!(TimeSpan.FromSeconds(9), "limit", ct);
+            return await answer(model, llm, request, ct);
+        };
+        var events = new List<AgentEvent>();
+
+        await Compaction.CompactAsync(Context(User(3000), Reply(3000), User(1500), Reply(500), User(10)), config, (ev, _) =>
+        {
+            events.Add(ev);
+            return ValueTask.CompletedTask;
+        }, CancellationToken.None);
+
+        Assert.Equal([typeof(CompactionStartEvent), typeof(WaitEvent), typeof(CompactionEndEvent)], events.Select(e => e.GetType()));
+    }
+
+    [Fact]
     public async Task OldMessagesAreSummarizedForTheModelAndStayInTheConversation()
     {
         var provider = new FauxProvider(TextTurn("SUMMARY"), TextTurn("answer"));

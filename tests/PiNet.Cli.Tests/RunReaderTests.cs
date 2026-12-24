@@ -65,6 +65,21 @@ public class RunReaderTests
     }
 
     [Fact]
+    public void AWaitSaysHowLongAndWhoWaits()
+    {
+        var state = Running();
+        var wait = new WaitEvent(TimeSpan.FromSeconds(36.4), "upstream 429: limit\u001b[2J");
+        state.ApplyEvent(1, wait);
+        state.ApplyEvent(1, new ToolExecutionStartEvent("a", "task", JsonSerializer.SerializeToElement(new { description = "first", prompt = "p" })));
+        state.ApplyEvent(1, new ToolExecutionUpdateEvent("a", "task", new AgentToolResult([]) { Details = new SubAgentProgress(wait) }));
+
+        var shown = Shown(state).Where(l => l.StartsWith("System")).ToList();
+        Assert.StartsWith("System: trying again in 37 seconds: upstream 429: limit", shown[0]);
+        Assert.StartsWith("System: [first] trying again in 37 seconds: upstream 429: limit", shown[1]);
+        Assert.DoesNotContain(shown, l => l.Contains('\u001b'));
+    }
+
+    [Fact]
     public void AResultGoesUnderItsOwnCallLiveAndReplayed()
     {
         var reply = Reply("Both.", TwoCalls);
