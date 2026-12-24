@@ -9,11 +9,12 @@ public static class Roles
     public const string Assistant = "assistant";
     public const string ToolResult = "toolResult";
     public const string Compaction = "compaction";
+    public const string Reminder = "reminder";
 }
 
 /// <summary>
 /// Message is the sealed base implemented by the three message roles and by
-/// CompactionMessage, which is not sent as such.
+/// CompactionMessage and ReminderMessage, which are not sent as such.
 /// AgentMessage (the loop's message abstraction) is simply Message: a global
 /// using alias declared in the .csproj (<c>&lt;Using Alias="AgentMessage" /&gt;</c>)
 /// documents intent at call sites that deal with the loop rather than raw LLM
@@ -25,6 +26,7 @@ public static class Roles
 [JsonDerivedType(typeof(AssistantMessage), Roles.Assistant)]
 [JsonDerivedType(typeof(ToolResultMessage), Roles.ToolResult)]
 [JsonDerivedType(typeof(CompactionMessage), Roles.Compaction)]
+[JsonDerivedType(typeof(ReminderMessage), Roles.Reminder)]
 public abstract record Message
 {
     private protected Message() { }
@@ -164,6 +166,18 @@ public sealed record CompactionMessage([property: JsonPropertyName("summary")] s
     /// <summary>Files written or edited up to here.</summary>
     [JsonPropertyName("modifiedFiles")]
     public IReadOnlyList<string> ModifiedFiles { get; init; } = [];
+}
+
+/// <summary>
+/// ReminderMessage is what the program itself tells the model. It has a role of its
+/// own, so that nothing takes it for the user's words. About names what it is about.
+/// </summary>
+public sealed record ReminderMessage(
+    [property: JsonPropertyName("about")] string About,
+    [property: JsonPropertyName("text")] string Text) : Message
+{
+    [JsonIgnore]
+    public override string Role => Roles.Reminder;
 }
 
 /// <summary>StopReason values, matching pi.</summary>

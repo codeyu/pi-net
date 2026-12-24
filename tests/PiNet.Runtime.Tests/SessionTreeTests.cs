@@ -177,7 +177,7 @@ public sealed class SessionTreeTests : IDisposable
         Assert.Equal(["q1 a1", "q2"], Drawn(tree));
         Assert.All(tree.Entries, e => Assert.Equal(header.UpdatedAt, e.Timestamp));
         _store.Save(header, tree);
-        Assert.StartsWith("{\"version\":3,", File.ReadAllText(_store.FileOf("old")));
+        Assert.StartsWith("{\"version\":4,", File.ReadAllText(_store.FileOf("old")));
         Assert.Equal("q1 a1 q2", Path_(_store.LoadTree("old").Tree));
     }
 

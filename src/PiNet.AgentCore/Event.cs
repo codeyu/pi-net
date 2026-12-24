@@ -32,6 +32,7 @@ public static class EventTypes
     public const string ToolApproval = "tool_approval";
     public const string CompactionStart = "compaction_start";
     public const string CompactionEnd = "compaction_end";
+    public const string Reminder = "reminder";
 }
 
 /// <summary>AgentStartEvent is emitted once when a loop run begins.</summary>
@@ -117,6 +118,12 @@ public sealed record CompactionStartEvent(int Tokens) : AgentEvent
 public sealed record CompactionEndEvent(int TokensBefore, int TokensAfter, int Summarized, int Kept, string? Error = null) : AgentEvent
 {
     public override string EventType => EventTypes.CompactionEnd;
+}
+
+/// <summary>ReminderEvent is emitted when the program tells the model something, before the request that has it.</summary>
+public sealed record ReminderEvent(ReminderMessage Message) : AgentEvent
+{
+    public override string EventType => EventTypes.Reminder;
 }
 
 /// <summary>

@@ -14,7 +14,12 @@ namespace PiNet.AgentTool;
 /// <summary>TodoItem is one task. Status is one of TodoTool.Statuses.</summary>
 public sealed record TodoItem(
     [property: JsonPropertyName("content")] string Content,
-    [property: JsonPropertyName("status")] string Status);
+    [property: JsonPropertyName("status")] string Status)
+{
+    /// <summary>IsOpen says whether there is still something to do.</summary>
+    [JsonIgnore]
+    public bool IsOpen => Status != TodoTool.Completed;
+}
 
 /// <summary>TodoDetails is the structured Details of a todo call: the whole list.</summary>
 public sealed record TodoDetails([property: JsonPropertyName("todos")] IReadOnlyList<TodoItem> Todos);
@@ -24,7 +29,7 @@ public sealed class TodoTool : IAgentTool
 {
     private const string Pending = "pending";
     private const string InProgress = "in_progress";
-    private const string Completed = "completed";
+    internal const string Completed = "completed";
 
     private static readonly string[] Statuses = [Pending, InProgress, Completed];
 

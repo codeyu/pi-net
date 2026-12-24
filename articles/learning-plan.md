@@ -198,6 +198,8 @@ pigo 有不少提交只改文档（如 112～135 写电子书，314～329 建网
 | 栈会自动增长，上限 1 GB | 栈固定大小，溢出不能捕获，要限制递归 | 第 68 篇 |
 | `http.DetectContentType(data)` | 没有，自己比较开头的字节 | 第 69 篇 |
 | `*bool` 表示“不知道” | `bool?` | 第 69 篇 |
+| 只有一个方法的接口，加上 `XxxFunc` 适配器 | 委托 `delegate ReminderMessage? ReminderSource(…)` | 第 70 篇 |
+| `utf8.RuneStart` 找字符的边界 | `char.IsHighSurrogate`、`IsLowSurrogate` | 第 70 篇 |
 | `glamour`（内部用 `goldmark`） | `Markdig` 解析，`MarkdownView` 显示 | 第 44 篇 |
 | `spinner.Tick` 消息循环 | `IApp.NextDueMs` 加 `Spinner.Frame(…, nowMs, …)` | 第 43 篇 |
 | `bool` 加位置两个字段 | 可空元组 `(int, int)?`，`null` 表示跟随 | 第 42 篇 |
@@ -307,6 +309,7 @@ pigo 有不少提交只改文档（如 112～135 写电子书，314～329 建网
 | 67 | 第 8 组：todo 与后台命令 | [0067](0067-todo-and-background.md) | [ ] | [ ] | [ ] | [ ] |
 | 68 | 第 8 组：读取网页和搜索 | [0068](0068-web-fetch-and-search.md) | [ ] | [ ] | [ ] | [ ] |
 | 69 | 第 8 组：图片 | [0069](0069-images.md) | [ ] | [ ] | [ ] | [ ] |
+| 70 | 第 9 组：提醒与结果上限 | [0070](0070-reminders-and-limits.md) | [ ] | [ ] | [ ] | [ ] |
 
 ### 薄弱点清单
 

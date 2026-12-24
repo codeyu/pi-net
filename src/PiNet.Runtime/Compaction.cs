@@ -86,15 +86,7 @@ internal static class Compaction
     /// </summary>
     internal static async Task<bool> CompactIfNeededAsync(AgentContext context, LoopConfig config, EmitFunc emit, CancellationToken ct)
     {
-        var window = config.ContextWindow;
-        if (config.GetContextWindow is not null)
-        {
-            if (EstimateContext(context) < FitsAnywhere)
-            {
-                return true;
-            }
-            window = config.ContextWindow = await config.GetContextWindow(ct);
-        }
+        var window = await WindowAsync(config, EstimateContext(context), ct);
         return window <= 0
             || EstimateContext(context) <= Limit(window)
             || CutPoint(context.Messages, LastMarker(context.Messages) + 1, KeepRecent(window)) == LastMarker(context.Messages) + 1
@@ -103,6 +95,12 @@ internal static class Compaction
 
     // No model in use has a window that this would fill.
     internal const int FitsAnywhere = 4000;
+
+    /// <summary>WindowAsync is the context window, or 0 when it is unknown, or does not matter for so few tokens.</summary>
+    internal static async ValueTask<int> WindowAsync(LoopConfig config, int tokens, CancellationToken ct) =>
+        config.GetContextWindow is null ? config.ContextWindow
+            : tokens < FitsAnywhere ? 0
+            : config.ContextWindow = await config.GetContextWindow(ct);
 
     /// <summary>
     /// CompactAsync summarizes everything but the most recent messages. The context
@@ -211,6 +209,7 @@ internal static class Compaction
         AssistantMessage m => Estimate(m.Content),
         ToolResultMessage m => Estimate(m.Content),
         CompactionMessage m => Estimate(AsUserMessage(m).Content),
+        ReminderMessage m => Estimate(Reminders.AsUserMessage(m).Content),
         _ => 0,
     };
 
@@ -289,7 +288,8 @@ internal static class Compaction
     /// <summary>
     /// Transcript is the conversation as text. Sent as messages, the model would go
     /// on with it instead of summarizing. Tool results are cut: they are most of the
-    /// size, and what mattered is in the replies.
+    /// size, and what mattered is in the replies. Reminders are left out: they were
+    /// about a moment that is over.
     /// </summary>
     internal static string Transcript(IEnumerable<Message> messages)
     {

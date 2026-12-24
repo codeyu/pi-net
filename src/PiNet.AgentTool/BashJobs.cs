@@ -26,6 +26,7 @@ public sealed class BashJob
     private readonly StringBuilder _unread = new();
     private int _dropped;
     private bool _stopped;
+    private bool _endSeen;
     private int? _exitCode;
 
     internal BashJob(string id, string command, Process process, IDisposable? group, TimeSpan waitDelay, TimeSpan? timeout)
@@ -72,6 +73,7 @@ public sealed class BashJob
             var text = _unread.ToString();
             var end = _exitCode is null ? text.LastIndexOf('\n') + 1 : text.Length;
             _unread.Remove(0, end);
+            _endSeen = _exitCode is not null;
             var b = new StringBuilder();
             if (_dropped > 0)
             {
@@ -80,6 +82,15 @@ public sealed class BashJob
             }
             b.Append(text.AsSpan(0, end).TrimEnd('\n'));
             return b.Append(b.Length > 0 ? "\n" : "").Append($"[{Id}: {Status}]").ToString();
+        }
+    }
+
+    /// <summary>TakeEnd is true once: when the command has ended and Read has not said so yet.</summary>
+    public bool TakeEnd()
+    {
+        lock (_lock)
+        {
+            return _exitCode is not null && !_endSeen && (_endSeen = true);
         }
     }
 

@@ -62,6 +62,9 @@ public sealed class RunConfig
     /// <summary>GetSteeringMessages is pulled after each turn's tool execution and injected before the next turn.</summary>
     public Func<CancellationToken, ValueTask<IReadOnlyList<AgentMessage>>>? GetSteeringMessages { get; init; }
 
+    /// <summary>Reminders are asked before every request whether the model should know something.</summary>
+    public IReadOnlyList<ReminderSource> Reminders { get; init; } = [];
+
     /// <summary>PrepareNextTurn runs after each turn_end and may swap context / model / thinking level.</summary>
     public Func<AgentContext, CancellationToken, ValueTask<TurnUpdate?>>? PrepareNextTurn { get; init; }
 
@@ -230,6 +233,15 @@ internal static class AgentLoop
                 // session is covered too, and nobody waits for a summary after the
                 // last reply.
                 mayCompact = mayCompact && await Compaction.CompactIfNeededAsync(agentContext, loop, emit, ct);
+                // After it, because a summary can hide what a reminder repeats.
+                foreach (var source in config.Reminders)
+                {
+                    if (source(agentContext) is { } reminder)
+                    {
+                        run.AddRange([reminder]);
+                        await emit(new ReminderEvent(reminder), ct);
+                    }
+                }
                 await emit(new TurnStartEvent(), ct);
 
                 run.BeginStreaming();
@@ -269,6 +281,7 @@ internal static class AgentLoop
                 }
 
                 var (results, allTerminate) = await BatchExecutor.ExecuteToolCallsAsync(config.Batch, calls, emit, ct);
+                results = await ToolResultBudget.FitAsync(results, loop, ct);
                 run.AddRange(results);
                 await emit(new TurnEndEvent(assistant, results), ct);
                 if (allTerminate)

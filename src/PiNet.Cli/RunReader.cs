@@ -74,6 +74,9 @@ internal sealed class RunReader(IRunView view)
             case CompactionEndEvent end:
                 view.Notice($"{end.Summarized} messages summarized, the last {end.Kept} kept: ~{end.TokensBefore} → ~{end.TokensAfter} tokens");
                 break;
+            case ReminderEvent reminder:
+                ShowReminder(reminder.Message);
+                break;
             case ToolApprovalEvent question:
                 view.Ask(question.ToolName, Approvals.Describe(question.ToolName, question.Args), question.Answer);
                 break;
@@ -116,7 +119,7 @@ internal sealed class RunReader(IRunView view)
         _ended.Clear();
     }
 
-    /// <summary>Replay shows a stored assistant message, tool result or compaction as a live run would have.</summary>
+    /// <summary>Replay shows a stored assistant message, tool result, reminder or compaction as a live run would have.</summary>
     public void Replay(Message message)
     {
         switch (message)
@@ -133,11 +136,19 @@ internal sealed class RunReader(IRunView view)
             case ToolResultMessage result:
                 ShowResult(result);
                 break;
+            case ReminderMessage reminder:
+                ShowReminder(reminder);
+                break;
             case CompactionMessage:
                 view.Notice("the model has only a summary of the messages above");
                 break;
         }
     }
+
+    // The first line says what it is about; the rest is for the model.
+    private void ShowReminder(ReminderMessage reminder) => view.Notice(ReminderLine(reminder));
+
+    internal static string ReminderLine(ReminderMessage reminder) => "told the model: " + OneLine(Approvals.Visible(reminder.Text)).TrimEnd(' ', '…', ':');
 
     private void ShowText(AssistantMessage message)
     {

@@ -185,6 +185,10 @@ public static class Headless
                     envelope["text"] = updateText;
                 }
                 break;
+            case ReminderEvent e:
+                envelope["about"] = e.Message.About;
+                envelope["text"] = e.Message.Text;
+                break;
             case CompactionStartEvent e:
                 envelope["tokens"] = e.Tokens;
                 break;

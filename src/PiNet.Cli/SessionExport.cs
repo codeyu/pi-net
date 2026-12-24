@@ -142,6 +142,11 @@ internal sealed class SessionExport(SecretRegistry secrets, string home)
                 yield return new(PartKind.Note, "", "From here on, the model had a summary instead of the messages above.");
                 continue;
             }
+            if (message is ReminderMessage reminder)
+            {
+                yield return new(PartKind.Note, "", Clean(RunReader.ReminderLine(reminder)));
+                continue;
+            }
             if (said != speaker)
             {
                 yield return new(PartKind.Speaker, speaker = said, "");

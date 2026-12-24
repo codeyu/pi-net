@@ -18,6 +18,8 @@
 - **带颜色的 diff**：`edit` 之后只显示改动的部分，行式 REPL 也能看到。
 - **后台命令**：`bash` 可以启动开发服务器而不用等待；用 `/jobs` 查看和停止，pinet 退出时全部停止。
 - **任务列表**：步骤多的工作会列出步骤，显示做到了哪里。
+- **提醒模型**：后台命令结束时，或者任务列表因为压缩而看不到时，自动告诉模型；界面上显示 `told the model: …`。
+- **很长的工具结果**：只保留开头和结尾，并说明少了多少；一次回复的所有结果最多占上下文的一半。
 - **网页和搜索**：`webfetch` 读取网页，`websearch` 搜索（DuckDuckGo，或者用 Tavily、Brave 的 key）。
 - **图片**：`@image:<路径>`、`@image:clipboard`；在全屏界面里用 Alt+V 粘贴。
 - **模型**：29 家服务商，包括 OpenRouter、Anthropic、OpenAI、Google、DeepSeek 和本地 Ollama，也可以添加自己的；用 `/model`、`/models` 切换。

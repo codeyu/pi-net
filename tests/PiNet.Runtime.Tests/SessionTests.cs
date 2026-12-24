@@ -106,7 +106,7 @@ public sealed class SessionTests : IDisposable
 
         var e = Assert.Throws<SessionException>(() => _store.Load("future"));
 
-        Assert.Contains("newer than the supported 3", e.Message);
+        Assert.Contains("newer than the supported 4", e.Message);
     }
 
     [Fact]
@@ -134,7 +134,7 @@ public sealed class SessionTests : IDisposable
         Assert.DoesNotContain('\r', text);
         var lines = text.Split('\n');
         Assert.Equal(4, lines.Length); // header, two messages, end of file
-        Assert.StartsWith("""{"version":3,"id":"shape","createdAt":"2026-07-10T14:25:30Z",""", lines[0]);
+        Assert.StartsWith("""{"version":4,"id":"shape","createdAt":"2026-07-10T14:25:30Z",""", lines[0]);
         Assert.StartsWith("""{"id":"1","timestamp":"2026-07-10T14:25:30Z","message":{"role":"user",""", lines[1]);
         Assert.StartsWith("""{"id":"2","parentId":"1",""", lines[2]);
         Assert.Contains("第一行\\n第二行", lines[1]); // readable, and the newline is escaped

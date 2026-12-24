@@ -52,6 +52,19 @@ public class RunReaderTests
     }
 
     [Fact]
+    public void AReminderShowsItsFirstLineLiveAndReplayed()
+    {
+        var reminder = new ReminderMessage("todo", "Your task list has 1 open task:\n[ ] a\n");
+        var live = Running();
+        live.ApplyEvent(1, new ReminderEvent(reminder));
+        var replayed = new TuiState();
+        replayed.Replay([new UserMessage([new TextContent("go")]), reminder]);
+
+        Assert.Equal(["System: told the model: Your task list has 1 open task"], Shown(live));
+        Assert.Equal(Shown(live), Shown(replayed));
+    }
+
+    [Fact]
     public void AResultGoesUnderItsOwnCallLiveAndReplayed()
     {
         var reply = Reply("Both.", TwoCalls);

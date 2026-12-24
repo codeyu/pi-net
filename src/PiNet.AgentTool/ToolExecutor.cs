@@ -62,6 +62,12 @@ public sealed class ToolExecutorConfig
     public BeforeToolCallFunc? BeforeToolCall { get; set; }
 
     public AfterToolCallFunc? AfterToolCall { get; set; }
+
+    /// <summary>
+    /// MaxResult is how many characters of text a result has at most, whatever tool it
+    /// is from. Most tools have a lower limit of their own.
+    /// </summary>
+    public int MaxResult { get; set; } = 100_000;
 }
 
 internal static class ToolExecutor
@@ -225,6 +231,13 @@ internal static class ToolExecutor
             {
                 isError = overriddenIsError;
             }
+        }
+
+        // After the hook, which hides secrets: a cut could leave half of one.
+        if (result.Content.OfType<TextContent>().Sum(t => (long)t.Text.Length) > config.MaxResult)
+        {
+            var text = string.Concat(result.Content.OfType<TextContent>().Select(t => t.Text));
+            result = result with { Content = [new TextContent(TextCut.Middle(text, config.MaxResult)), .. result.Content.Where(c => c is not TextContent)] };
         }
 
         if (emit is not null)

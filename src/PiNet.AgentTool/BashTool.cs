@@ -56,6 +56,9 @@ public sealed class BashTool : IAgentTool
         }
         """);
 
+    // What a result has at most, in characters. (Go: bashMaxOutputBytes)
+    internal const int MaxOutput = 30_000;
+
     /// <summary>Dir is the working directory for commands. Empty uses the process CWD.</summary>
     public string Dir { get; init; } = "";
 
@@ -92,6 +95,7 @@ public sealed class BashTool : IAgentTool
     public string Description =>
         "Run a shell command, streaming stdout/stderr. Supports a timeout " +
         "and cancellation. A non-zero exit code is reported as an error. " +
+        "Long output loses its middle: filter it, or write it to a file. " +
         "Set run_in_background for a command that does not end by itself, such as a server or a watcher; do not use \"&\" for that. " +
         "It is stopped when this program ends.";
 
@@ -337,12 +341,16 @@ public sealed class BashTool : IAgentTool
         : d < TimeSpan.FromMinutes(1) ? $"{d.TotalSeconds:0.###}s"
         : $"{(int)d.TotalMinutes}m{d.Seconds}s";
 
-    // OutputCollector accumulates stdout and stderr into one buffer and reports
-    // each growth as a snapshot. Go: streamWriter.
+    // OutputCollector accumulates stdout and stderr and reports each growth as a
+    // snapshot. Go: streamWriter. Of long output only the two ends are kept, also
+    // while it comes: pigo keeps all of it until the command ends, and copies all of
+    // it for each snapshot.
     private sealed class OutputCollector(ToolUpdateCallback? onUpdate)
     {
         private readonly Lock gate = new();
-        private readonly StringBuilder combined = new();
+        private readonly StringBuilder head = new();
+        private readonly StringBuilder tail = new();
+        private int dropped;
         private bool detached;
 
         // Detach returns the output so far and drops anything that arrives later,
@@ -352,9 +360,11 @@ public sealed class BashTool : IAgentTool
             lock (gate)
             {
                 detached = true;
-                return combined.ToString();
+                return Text();
             }
         }
+
+        private string Text() => dropped == 0 ? $"{head}{tail}" : TextCut.Join(head.ToString(), tail.ToString(), dropped);
 
         public void Append(char[] chars, int count)
         {
@@ -371,8 +381,13 @@ public sealed class BashTool : IAgentTool
                 {
                     return;
                 }
-                combined.Append(chars, 0, count);
-                onUpdate?.Invoke(new AgentToolResult([new TextContent(combined.ToString())]));
+                var toHead = Math.Min(count, MaxOutput / 2 - head.Length);
+                head.Append(chars, 0, toHead);
+                tail.Append(chars, toHead, count - toHead);
+                var cut = Math.Max(0, tail.Length - MaxOutput / 2);
+                tail.Remove(0, cut);
+                dropped += cut;
+                onUpdate?.Invoke(new AgentToolResult([new TextContent(Text())]));
             }
         }
     }

@@ -93,3 +93,4 @@
 | 67 | [路线图](roadmap.md)第 8 组 | 任务列表和后台命令 | [0067-todo-and-background.md](0067-todo-and-background.md) |
 | 68 | [路线图](roadmap.md)第 8 组 | 读取网页和搜索 | [0068-web-fetch-and-search.md](0068-web-fetch-and-search.md) |
 | 69 | [路线图](roadmap.md)第 8 组 | 把图片发给模型 | [0069-images.md](0069-images.md) |
+| 70 | [路线图](roadmap.md)第 9 组 | 提醒模型，限制工具结果 | [0070-reminders-and-limits.md](0070-reminders-and-limits.md) |

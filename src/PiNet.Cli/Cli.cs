@@ -248,7 +248,7 @@ internal static class CliApp
             {
                 notices = [asks, .. notices];
             }
-            return await frontEnd(new InteractiveSetup(active, tools, credentials, session, slash, approvals, notices, cwd));
+            return await frontEnd(new InteractiveSetup(active, tools, credentials, session, slash, approvals, notices, cwd) { Jobs = jobs });
         }
 
         HeadlessMode mode;
@@ -325,6 +325,7 @@ internal static class CliApp
             {
                 Loop = active.NewLoop(credentials),
                 Batch = NewBatch(tools, credentials),
+                Reminders = NewReminders(jobs),
             },
         };
 
@@ -663,6 +664,9 @@ internal static class CliApp
             },
         };
     }
+
+    /// <summary>NewReminders is what both modes tell the model by themselves.</summary>
+    internal static IReadOnlyList<ReminderSource> NewReminders(BashJobs jobs) => [Reminders.Jobs(jobs), Reminders.Todo];
 
     /// <summary>SecretsOf are the keys in credentials, to be hidden wherever they turn up.</summary>
     internal static SecretRegistry SecretsOf(CredentialStore credentials)

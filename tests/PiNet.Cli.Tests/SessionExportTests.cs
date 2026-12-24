@@ -59,6 +59,7 @@ public sealed class SessionExportTests : IDisposable
             Reply(Call("bash", new { })),
             new ToolResultMessage("1", "bash", []) { IsError = true },
             new CompactionMessage("the summary"),
+            new ReminderMessage("jobs", "bash_1 has ended:\nmore"),
             new AssistantMessage([new TextContent("Done.")]) { ErrorMessage = "cut off" },
             new UserMessage([new ImageContent("AAAA", "image/png")]));
 
@@ -96,6 +97,8 @@ public sealed class SessionExportTests : IDisposable
             **← bash failed**
 
             *From here on, the model had a summary instead of the messages above.*
+
+            *told the model: bash_1 has ended*
 
             Done.
 

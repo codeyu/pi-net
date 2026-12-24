@@ -893,6 +893,51 @@ public sealed class CliTests : IDisposable
         Assert.DoesNotContain("fake-key-123456", requests[1]);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TheModelHearsThatABackgroundCommandHasEnded(bool interactive)
+    {
+        // As above: whoever runs this has a bash.
+        using var server = new System.Net.HttpListener();
+        var url = $"http://localhost:{FreePort()}/";
+        server.Prefixes.Add(url);
+        server.Start();
+        var requests = new List<string>();
+        static string Bash(string arguments) => "{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"function\":{\"name\":\"bash\",\"arguments\":" + System.Text.Json.JsonSerializer.Serialize(arguments) + "}}]}";
+        var serving = Task.Run(async () =>
+        {
+            foreach (var delta in new[] { Bash("""{"command":"sleep 0.8; exit 6","run_in_background":true}"""), Bash("""{"command":"sleep 1.5"}"""), """{"content":"done"}""" })
+            {
+                var http = await server.GetContextAsync();
+                using (var body = new StreamReader(http.Request.InputStream))
+                {
+                    requests.Add(await body.ReadToEndAsync());
+                }
+                http.Response.ContentType = "text/event-stream";
+                await using var reply = new StreamWriter(http.Response.OutputStream);
+                await reply.WriteAsync("data: {\"choices\":[{\"delta\":" + delta + "}]}\n\ndata: [DONE]\n\n");
+            }
+        });
+        var (stdout, stderr) = (new StringWriter(), new StringWriter());
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        string[] args = ["--base-url", url, "--approve"];
+        var credentials = new CredentialStore(getEnvironmentVariable: n => n == "OPENROUTER_API_KEY" ? "fake-key-123456" : null);
+
+        var code = await CliApp.RunAsync(interactive ? args : [.. args, "--output-format", "stream-json", "-p", "go"], stdout, stderr, _home, credentials, timeout.Token,
+            interactive: setup => Conversation.NewRunFn(setup)("go", () => []).DrainAsync(_ => { }).GetAwaiter().GetResult() is null ? 0 : 1,
+            home: _home, skills: Skills, getEnv: _ => null);
+
+        Assert.True(code == 0, stderr.ToString());
+        await serving.WaitAsync(timeout.Token);
+        Assert.DoesNotContain("has ended", requests[1]);
+        Assert.Contains("The background command bash_1 has ended (exited with code 6): sleep 0.8; exit 6", requests[2]);
+        if (!interactive)
+        {
+            Assert.Contains("{\"type\":\"reminder\",\"about\":\"jobs\",\"text\":\"The background command bash_1 has ended", stdout.ToString());
+        }
+    }
+
     private static int FreePort()
     {
         using var probe = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);

@@ -70,7 +70,7 @@ public sealed class SessionStore
     /// SchemaVersion is the version this build writes. A file with a higher one
     /// is rejected, so an older build never silently misreads a newer file.
     /// </summary>
-    public const int SchemaVersion = 3; // 2: CompactionMessage; 3: a tree of SessionEntry
+    public const int SchemaVersion = 4; // 2: CompactionMessage; 3: a tree of SessionEntry; 4: ReminderMessage
 
     private const string Extension = ".jsonl";
 
