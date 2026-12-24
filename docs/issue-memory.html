@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Implementation Notes — pi-net 第 80 篇（路线图第 14 组第 1 部分）</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: #FAF9F6;
+      color: #1a1a1a;
+      padding: 2.5rem 2rem;
+      line-height: 1.7;
+    }
+    .container { max-width: 800px; margin: 0 auto; }
+    h1 { font-size: 1.376rem; font-weight: 700; margin-bottom: 0.25rem; }
+    .meta { color: #8B8680; font-size: 0.8125rem; margin-bottom: 2rem; }
+    h2 {
+      font-size: 1rem;
+      font-weight: 600;
+      margin-top: 2rem;
+      margin-bottom: 0.76rem;
+      padding-bottom: 0.376rem;
+      border-bottom: 1px solid #E8E4DE;
+      display: flex; align-items: center; gap: 0.5rem;
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+    .dot.design { background: #5B8A72; }
+    .dot.deviation { background: #D97767; }
+    .dot.tradeoff { background: #4A6FA5; }
+    .dot.question { background: #D4A843; }
+    .item {
+      background: #FFFFFF;
+      border: 1px solid #E8E4DE;
+      border-radius: 8px;
+      padding: 1rem 1.25rem;
+      margin-bottom: 0.76rem;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.03);
+    }
+    .item h3 { font-size: 0.876rem; font-weight: 600; margin-bottom: 0.376rem; }
+    .item p { font-size: 0.8125rem; color: #4A4540; margin-bottom: 0.376rem; }
+    .label {
+      display: inline-block; font-size: 0.6876rem; font-weight: 500;
+      padding: 0.125rem 0.5rem; border-radius: 4px; margin-right: 0.376rem;
+    }
+    .label-design { background: #F5F8F6; color: #5B8A72; border: 1px solid #5B8A72; }
+    .label-deviation { background: #FFF5F0; color: #D97767; border: 1px solid #D97767; }
+    .label-tradeoff { background: #F0F4F8; color: #4A6FA5; border: 1px solid #4A6FA5; }
+    .label-question { background: #FDF8F0; color: #D4A843; border: 1px solid #D4A843; }
+    .none { color: #B0AAA4; font-style: italic; font-size: 0.8125rem; }
+    code { background: #F0EEE9; padding: 0.05rem 0.3rem; border-radius: 3px; font-size: 0.78rem; }
+    .footer { text-align: center; margin-top: 2.5rem; color: #B0AAA4; font-size: 0.6876rem; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Implementation Notes</h1>
+    <p class="meta">pi-net 第 80 篇 &mdash; 路线图第 14 组第 1 部分：长期记忆 &mdash; 2026-12-24</p>
+    <p class="meta">对应 pigo 第 301～303、306、308～310、312 个提交；结构仿照 pigo 的决策记录（MIT, &copy; smallnest），内容是 C# 实现中的决策。</p>
+
+    <h2><span class="dot design"></span> Design Decisions</h2>
+    <div class="item">
+      <h3><span class="label label-design">Design</span> 开始时列出，细节用工具取</h3>
+      <p>与 skill 的列表相同。只有搜索工具时，模型不知道有什么。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Design</span> <code>description</code> 是内容本身</h3>
+      <p>这样大多数时候不用再搜索。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Design</span> 保存前显示全文</h3>
+      <p>写进记忆的内容会影响以后所有的对话。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Design</span> 项目是有 <code>.git</code> 的文件夹</h3>
+      <p>子目录和 worktree 记得相同的内容。</p>
+    </div>
+
+    <h2><span class="dot deviation"></span> Deviations</h2>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 不用 SQLite</h3>
+      <p>实测：<code>unicode61</code> 搜不到中文的词，<code>trigram</code> 搜不到两个字的词；本机库多 32 MB。100 个文件读一遍约 30 毫秒。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 有 <code>memory_save</code> 和 <code>memory_delete</code></h3>
+      <p>从代码看，pigo 的模型没有办法保存。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 看不到其他项目的记忆</h3>
+      <p>pigo 搜索全部。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 没有种类</h3>
+      <p>没有任何地方使用它，只会让模型多一个选择。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 不在每次请求前搜索</h3>
+      <p>语言不同就搜不到，而且每次请求的内容都不同。</p>
+    </div>
+
+    <h2><span class="dot tradeoff"></span> Tradeoffs</h2>
+    <div class="item">
+      <h3><span class="label label-tradeoff">Tradeoff</span> 每次都读全部文件</h3>
+      <p>1000 条约 0.2～0.6 秒。很多的时候再加索引，格式不用改。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-tradeoff">Tradeoff</span> <code>-p</code> 不能保存</h3>
+      <p>“用 <code>-p</code> 记住一件事”不可以，但是没有人看的时候也不会被别人写进去。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-tradeoff">Tradeoff</span> 移动项目以后要自己改文件夹的名字</h3>
+      <p>名字里有路径的哈希。</p>
+    </div>
+
+    <h2><span class="dot question"></span> Open Questions</h2>
+    <div class="item">
+      <h3><span class="label label-question">Question</span> 小模型看到了答案，还是先去找文件</h3>
+      <p>改了提醒的文字，没有效果。更大的模型没有试过。</p>
+    </div>
+
+    <p class="footer">pi-net implementation notes</p>
+  </div>
+</body>
+</html>

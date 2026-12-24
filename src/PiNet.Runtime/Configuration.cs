@@ -37,6 +37,8 @@ public sealed record Config
 
     public required bool NoSkills { get; init; }
 
+    public required bool NoMemory { get; init; }
+
     public required bool NoTui { get; init; }
 
     public required IReadOnlyList<string>? AllowedTools { get; init; }
@@ -70,6 +72,8 @@ public sealed record ConfigLayer
     public bool? NoTools { get; init; }
 
     public bool? NoSkills { get; init; }
+
+    public bool? NoMemory { get; init; }
 
     public bool? NoTui { get; init; }
 
@@ -171,6 +175,7 @@ public static partial class Configuration
                 "thinking_level" => layer with { ThinkingLevel = Thinking(name, Text(name, value)) },
                 "no_tools" => layer with { NoTools = Flag(name, value) },
                 "no_skills" => layer with { NoSkills = Flag(name, value) },
+                "no_memory" => layer with { NoMemory = Flag(name, value) },
                 "no_tui" => layer with { NoTui = Flag(name, value) },
                 "allowed_tools" => layer with { AllowedTools = List(name, value) },
                 "disallowed_tools" => layer with { DisallowedTools = List(name, value) },
@@ -213,6 +218,7 @@ public static partial class Configuration
                 ThinkingLevel = layer.ThinkingLevel ?? merged.ThinkingLevel,
                 NoTools = layer.NoTools ?? (layer.AllowedTools is null ? merged.NoTools : null),
                 NoSkills = layer.NoSkills ?? merged.NoSkills,
+                NoMemory = layer.NoMemory ?? merged.NoMemory,
                 NoTui = layer.NoTui ?? merged.NoTui,
                 AllowedTools = layer.AllowedTools ?? merged.AllowedTools,
                 DisallowedTools = layer.DisallowedTools ?? merged.DisallowedTools,
@@ -235,6 +241,7 @@ public static partial class Configuration
             ThinkingLevel = merged.ThinkingLevel,
             NoTools = merged.NoTools ?? false,
             NoSkills = merged.NoSkills ?? false,
+            NoMemory = merged.NoMemory ?? false,
             NoTui = merged.NoTui ?? false,
             AllowedTools = merged.AllowedTools,
             DisallowedTools = merged.DisallowedTools,

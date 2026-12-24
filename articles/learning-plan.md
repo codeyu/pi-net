@@ -115,6 +115,8 @@ pigo 有不少提交只改文档（如 112～135 写电子书，314～329 建网
 | `SysProcAttr{Setpgid}` + 杀进程组 | Windows Job Object（`CreateJobObjectW` / `TerminateJobObject`） | 第 15.1 篇 |
 | `copy(msgs, main.Messages)`（复制切片） | `[.. context.Messages]`（消息是 `record`，不会改变） | 第 79 篇 |
 | `time.ParseInLocation` 和 `time.LoadLocation` | `DateTime.TryParseExact` + `TimeZoneInfo.IsInvalidTime` / `IsAmbiguousTime` | 第 79 篇 |
+| `for _, r := range s`（按字符遍历） | `text.EnumerateRunes()`（`char` 只有半个 emoji） | 第 80 篇 |
+| `os.WriteFile` + `os.Rename` | `File.WriteAllText` + `File.Move(…, overwrite: true)` | 第 80 篇 |
 | cgo / `syscall` 调系统 API | P/Invoke：`[LibraryImport]` + `SafeHandle` | 第 15.1 篇 |
 | `exec.Cmd.WaitDelay` | `Task.WhenAny(pumps, Task.Delay(WaitDelay))` | 第 15.1 篇 |
 | `regexp`（RE2，线性时间） | `Regex` + `RegexOptions.NonBacktracking`（默认引擎会回溯，有 ReDoS 风险） | 第 16 篇 |
@@ -339,6 +341,7 @@ pigo 有不少提交只改文档（如 112～135 写电子书，314～329 建网
 | 78 | 第 13 组：给它一个目标，然后离开 | [0078](0078-goal.md) | [ ] | [ ] | [ ] | [ ] |
 | 78.1 | .NET 专属：结束每一个进程 | [0078-1](0078-1-hold-every-process.md) | [ ] | [ ] | [ ] | [ ] |
 | 79 | 第 13 组：旁边问一句，过一会儿再看 | [0079](0079-asides-and-reminders.md) | [ ] | [ ] | [ ] | [ ] |
+| 80 | 第 14 组：关闭以后，仍然记得 | [0080](0080-memory.md) | [ ] | [ ] | [ ] | [ ] |
 
 ### 薄弱点清单
 

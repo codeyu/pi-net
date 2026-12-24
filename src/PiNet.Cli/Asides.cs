@@ -18,7 +18,7 @@ internal sealed class Asides
     internal const string Usage = "usage: /btw <question>. The answer does not become part of the conversation; it knows the conversation and your earlier side questions";
 
     /// <summary>What a side question may use: tools that change nothing, take nothing from the run and need no permission.</summary>
-    internal static readonly string[] Tools = ["read", "grep", "find", "websearch"];
+    internal static readonly string[] Tools = ["read", "grep", "find", "websearch", "memory_search"];
 
     internal const int MostRequests = 10;
 
@@ -28,7 +28,7 @@ internal sealed class Asides
     private const string How =
         "This is a question on the side. Answer it now, briefly, and only it. Do not go on with the work of the conversation above: " +
         "that is done elsewhere, and what you write here does not become part of it. " +
-        "You can look things up with read, grep, find and websearch; other tools do not work here.\n\nThe question: ";
+        "You can look things up with read, grep, find, websearch and memory_search; other tools do not work here.\n\nThe question: ";
 
     internal const string Refused = "this tool does not work in a question on the side. Answer with what you know, or say what would have to be done";
 

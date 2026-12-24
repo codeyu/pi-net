@@ -27,6 +27,9 @@ public static class Reminders
 
     private const string SkillsAbout = "skills";
 
+    /// <summary>What a reminder is about that lists the memories.</summary>
+    internal const string MemoryAbout = "memory";
+
     /// <summary>What a reminder is about that wants the model to go on; see <see cref="AsUserMessage"/>.</summary>
     public const string NotDone = "not-done";
 
@@ -46,6 +49,7 @@ public static class Reminders
             ? "The user has set up a check of your work. It runs each time you finish, and just now it did not pass. " +
               "Correct what it says, once, and then finish with a short answer: the check runs again by itself. If you cannot correct it, say why.\n\n"
             : reminder.About == Scheduled ? "You have set this for yourself earlier, with schedule_create, and now it is due. The user has not written anything and may not be there. Do what it says.\n\n"
+            : reminder.About == MemoryAbout ? "These are your own notes. When one says what you need, use it and do not look for the same again. If the files or the user say something else now, they are right, and the note is out of date. It needs no answer.\n\n"
             : "It tells you about a change; it is not a request, and needs no answer.\n\n") + reminder.Text + "\n</system-reminder>")]);
 
     /// <summary>
@@ -111,6 +115,32 @@ public static class Reminders
         return new(SkillsAbout, tool.List + (lost.Count == 0 ? "" :
             $"\nYou had loaded {string.Join(", ", lost)}. The instructions were in the messages that are now summarized; if you still need them, load them again."));
     };
+
+    /// <summary>
+    /// Memories lists what was remembered, at the beginning and when the list was
+    /// summarized away. What the model saves itself it knows; after a change by the user
+    /// it is told again. (pigo searches with the words of the user's last message before
+    /// every request, and shows 600 characters of what it finds.)
+    /// </summary>
+    public static ReminderSource Memories(MemoryStore store) => context =>
+    {
+        var messages = context.Messages;
+        var shown = messages.FindLastIndex(m => m is ReminderMessage { About: MemoryAbout });
+        var again = store.TakeTellAgain();
+        // When there was nothing to tell at the beginning, the first one is what the model has just saved.
+        var inSight = Math.Max(shown, messages.FindLastIndex(m => m is ToolResultMessage { ToolName: MemoryTool.SaveName, IsError: false })) > Compaction.LastMarker(messages);
+        if (inSight && !again)
+        {
+            return null;
+        }
+        var list = store.List();
+        var last = inSight && shown >= 0 ? ((ReminderMessage)messages[shown]).Text : "";
+        return list.Length == 0
+            ? inSight && last != NoMemories ? new(MemoryAbout, NoMemories) : null
+            : last == list ? null : new(MemoryAbout, list);
+    };
+
+    private const string NoMemories = "There are no memories any more. Do not use those listed before.";
 
     private static List<string> Loaded(IEnumerable<Message> messages) =>
         [.. messages.OfType<ToolResultMessage>().Where(r => r is { ToolName: SkillTool.ToolName, IsError: false })

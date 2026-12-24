@@ -251,10 +251,11 @@ internal sealed class RunReader(IRunView view)
         ["bash"] = "command", ["read"] = "path", ["write"] = "path", ["edit"] = "path", ["grep"] = "pattern", ["find"] = "glob",
         ["bash_output"] = "bash_id", ["kill_bash"] = "bash_id",
         ["webfetch"] = "url", ["websearch"] = "query", ["skill"] = "name", ["task"] = "description", ["goal"] = "status", ["schedule_create"] = "text", ["schedule_delete"] = "id",
+        ["memory_search"] = "query", ["memory_save"] = "name", ["memory_delete"] = "name",
     };
 
     // Too long for one line; Detail has them, and an edit's result shows its diff.
-    private static readonly string[] LongArguments = ["content", "old_string", "new_string", "prompt", "summary"];
+    private static readonly string[] LongArguments = ["content", "old_string", "new_string", "prompt", "summary", "text"];
 
     /// <summary>
     /// Label is a tool call on one line: its name, its main argument and the others

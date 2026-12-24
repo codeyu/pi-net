@@ -77,7 +77,7 @@ public sealed class CliTests : IDisposable
         Assert.Equal(expected, setup!.Session.Header.Id);
         Assert.Equal(4, setup.Session.Context.Messages.Count);
         Assert.Equal("saved prompt", setup.Session.Context.SystemPrompt);
-        Assert.Equal(15, setup.Session.Context.Tools.Count);
+        Assert.Equal(18, setup.Session.Context.Tools.Count);
     }
 
     [Fact]
@@ -496,7 +496,7 @@ public sealed class CliTests : IDisposable
         var (code, stdout, stderr) = await Run(args);
 
         Assert.Equal((CliApp.ExitOk, ""), (code, stderr));
-        foreach (var flag in new[] { "print", "model", "base-url", "output-format", "no-tools", "no-tui", "no-skills", "approve", "allowed-tools", "disallowed-tools", "context-window", "list-sessions", "resume", "continue", "version", "help" })
+        foreach (var flag in new[] { "print", "model", "base-url", "output-format", "no-tools", "no-tui", "no-skills", "no-memory", "approve", "allowed-tools", "disallowed-tools", "context-window", "list-sessions", "resume", "continue", "version", "help" })
         {
             Assert.Contains($"--{flag} ", stdout);
         }
@@ -537,7 +537,7 @@ public sealed class CliTests : IDisposable
         Assert.Equal(7, code);
         Assert.NotNull(seen);
         Assert.Equal(("ollama/llama3", "ollama"), (seen.Active.Model, seen.Active.ProviderName)); // same model id the headless path uses
-        Assert.Equal(15, seen.Tools.Count);
+        Assert.Equal(18, seen.Tools.Count);
         Assert.Contains("- Working directory: " + cwd, seen.Session.Context.SystemPrompt);
     }
 
@@ -560,7 +560,7 @@ public sealed class CliTests : IDisposable
     [InlineData("bash", null, "bash bash_output kill_bash")]
     [InlineData("bash", "kill_bash", "bash bash_output")]
     [InlineData("Read, BASH", "bash", "read")]
-    [InlineData(null, "bash, write ,edit", "read grep find webfetch websearch todo task schedule_create schedule_list schedule_delete")]
+    [InlineData(null, "bash, write ,edit", "read grep find webfetch websearch todo task schedule_create schedule_list schedule_delete memory_search memory_save memory_delete")]
     public async Task ToolListsNarrowTheTools(string? allowed, string? disallowed, string expected)
     {
         string[] args = [.. allowed is null ? [] : new[] { "--allowed-tools", allowed }, .. disallowed is null ? [] : new[] { "--disallowed-tools=" + disallowed }];

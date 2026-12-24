@@ -121,13 +121,13 @@ public sealed class AsidesTests : IDisposable
     {
         var ran = new List<string>();
         ExecTool Tool(string name) => new(name, _ => { ran.Add(name); return Task.FromResult(new AgentToolResult([new TextContent(name + " ran")])); });
-        var provider = new FauxProvider(ToolCallTurn("1", "write", "{}"), ToolCallTurn("2", "read", "{}"), TextTurn("so"));
-        Setup(provider, Tool("write"), Tool("read"));
+        var provider = new FauxProvider(ToolCallTurn("1", "write", "{}"), ToolCallTurn("2", "read", "{}"), ToolCallTurn("3", "memory_save", "{}"), ToolCallTurn("4", "memory_search", "{}"), TextTurn("so"));
+        Setup(provider, Tool("write"), Tool("read"), Tool("memory_save"), Tool("memory_search"));
         _setup.Approvals.Command("once"); // also when everything is allowed
 
         await Repl("/btw what is in it?\n");
 
-        Assert.Equal(["read"], ran);
+        Assert.Equal(["read", "memory_search"], ran);
         Assert.Contains("does not work in a question on the side", Sent(provider, 1)[^1]);
         Assert.Equal("result: read ran", Sent(provider, 2)[^1]);
         Assert.Empty(_setup.Session.Context.Messages);

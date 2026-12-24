@@ -49,6 +49,7 @@ public sealed class ConfigurationTests : IDisposable
             context_window = 32_000
             no_tools = false
             no_skills = true
+            no_memory = true
             no_tui = true
             allowed_tools = ["read", "grep"]
             disallowed_tools = ["bash"]
@@ -63,7 +64,7 @@ public sealed class ConfigurationTests : IDisposable
         var layer = Configuration.LoadFile(path)!;
 
         Assert.Equal(("a/b", "nvidia", 32000), (layer.Model, layer.Provider, layer.ContextWindow));
-        Assert.Equal((false, true, true), (layer.NoTools, layer.NoSkills, layer.NoTui));
+        Assert.Equal((false, true, true, true), (layer.NoTools, layer.NoSkills, layer.NoMemory, layer.NoTui));
         Assert.Equal(["read", "grep"], layer.AllowedTools!);
         Assert.Equal(["bash"], layer.DisallowedTools!);
         Assert.Equal(new ProviderSettings("https://gateway.example/v1", "WORK_KEY_2"), layer.Providers!["openrouter"]);

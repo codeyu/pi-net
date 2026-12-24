@@ -27,6 +27,7 @@ internal sealed record CliOptions
     public bool? NoTools { get; init; }
     public bool? NoTui { get; init; }
     public bool? NoSkills { get; init; }
+    public bool? NoMemory { get; init; }
     public bool Approve { get; init; }
     public IReadOnlyList<string>? AllowedTools { get; init; }
     public IReadOnlyList<string>? DisallowedTools { get; init; }
@@ -51,6 +52,7 @@ internal sealed record CliOptions
         NoTools = NoTools,
         NoTui = NoTui,
         NoSkills = NoSkills,
+        NoMemory = NoMemory,
         AllowedTools = AllowedTools,
         DisallowedTools = DisallowedTools,
     };
@@ -95,6 +97,7 @@ internal static class CliApp
               --export string          write the session with this id as Markdown and exit; secrets are hidden
               --list-sessions          list the stored sessions and exit
               --model string           model id to run against (default "{Configuration.DefaultModel}")
+              --no-memory              do not use what was remembered, and remember nothing
               --no-session             do not save this run (with a prompt)
               --no-skills              do not load skills
               --no-tools               disable the built-in file/shell tools
@@ -170,6 +173,7 @@ internal static class CliApp
         IReadOnlyList<IAgentTool> tools;
         var files = new FileHistory();
         var schedule = new Schedule();
+        var memories = new MemoryStore(Path.Combine(home, "memory"), MemoryStore.ProjectOf(cwd));
         using var jobs = new BashJobs(); // however this ends, no command is left running
         Config settings;
         ModelChoice choice;
@@ -200,11 +204,14 @@ internal static class CliApp
                 [
                     .. BuiltinTools(cwd, settings.NoTools, credentials.VariablesInUse, options.Prompt.Length == 0 ? files : null, jobs, credentials.GetApiKeyAsync, loadedSkills.Items, SubAgentsAtOnce(getEnv)),
                     .. settings.NoTools ? [] : schedule.Tools(),
+                    .. settings.NoTools ? [] : MemoryTool.For(memories, text => SecretRedactor.Scrub(text, SecretsOf(credentials))),
                 ],
                 settings.NoTools ? null : settings.AllowedTools, settings.NoTools ? null : settings.DisallowedTools);
             // Only now, so that a list of tools can name what is not there: the skill tool
-            // before there is a skill, reminders with -p, which ends with the answer.
-            tools = [.. tools.Where(t => t is not SkillTool { Offered.Count: 0 } && (options.Prompt.Length == 0 || t is not ScheduleTool))];
+            // before there is a skill, reminders with -p, which ends with the answer. With -p
+            // nobody would see either what is remembered, and a page or file could have asked for it.
+            tools = [.. tools.Where(t => t is not SkillTool { Offered.Count: 0 } && (options.Prompt.Length == 0 || t is not ScheduleTool)
+                && (t is not MemoryTool || !settings.NoMemory && (options.Prompt.Length == 0 || t is MemorySearchTool && memories.Load().Items.Count > 0)))];
             IReadOnlyList<Hook> project = [];
             string? unusable = null;
             try
@@ -276,6 +283,7 @@ internal static class CliApp
             var asides = new Asides();
             asides.Add(slash, () => session.Header.Id);
             RemindersCommand.Add(slash, schedule);
+            MemoryCommand.Add(slash, memories);
             notices = [.. notices, .. hooks.Notices([.. tools.Select(t => t.Name)])];
             if (tools.Count > 0 && approvals.StartNotice is { } asks)
             {
@@ -585,7 +593,7 @@ internal static class CliApp
                 options = options with { Version = true };
                 return true;
             }
-            if (name is "no-tools" or "no-tui" or "no-skills" or "approve" or "list-sessions" or "continue" or "no-session")
+            if (name is "no-tools" or "no-tui" or "no-skills" or "no-memory" or "approve" or "list-sessions" or "continue" or "no-session")
             {
                 if (ParseBool(value ?? "true") is not { } on)
                 {
@@ -596,6 +604,7 @@ internal static class CliApp
                 {
                     "no-tools" => options with { NoTools = on },
                     "no-skills" => options with { NoSkills = on },
+                    "no-memory" => options with { NoMemory = on },
                     "approve" => options with { Approve = on },
                     "no-tui" => options with { NoTui = on },
                     "no-session" => options with { NoSession = on },
@@ -740,7 +749,7 @@ internal static class CliApp
     internal static IReadOnlyList<IAgentTool> WithSubAgents(
         IReadOnlyList<IAgentTool> tools, CredentialStore credentials, LoopConfig loop, string cwd, Func<EmitFunc, BeforeToolCallFunc>? approve = null, UserHooks? hooks = null)
     {
-        IReadOnlyList<IAgentTool> childTools = [.. tools.Where(t => t is not (TaskTool or BashOutputTool or KillBashTool or ScheduleTool)).Select(t => t is BashTool bash ? bash.WithoutJobs() : t)];
+        IReadOnlyList<IAgentTool> childTools = [.. tools.Where(t => t is not (TaskTool or BashOutputTool or KillBashTool or ScheduleTool or MemoryTool)).Select(t => t is BashTool bash ? bash.WithoutJobs() : t)];
         return [.. tools.Select(t => t is not TaskTool task ? t : task.For(() => new SubAgentSpec
         {
             Name = task.Name,
@@ -759,7 +768,7 @@ internal static class CliApp
 
     /// <summary>NewReminders is what both modes tell the model by themselves. A sub-agent has no jobs.</summary>
     internal static IReadOnlyList<ReminderSource> NewReminders(BashJobs? jobs, IReadOnlyList<IAgentTool> tools) =>
-        [.. tools.OfType<SkillTool>().Select(Reminders.Skills), .. jobs is null ? Array.Empty<ReminderSource>() : [Reminders.Jobs(jobs)], Reminders.Todo];
+        [.. tools.OfType<SkillTool>().Select(Reminders.Skills), .. tools.OfType<MemorySearchTool>().Select(t => Reminders.Memories(t.Store)), .. jobs is null ? Array.Empty<ReminderSource>() : [Reminders.Jobs(jobs)], Reminders.Todo];
 
     /// <summary>SecretsOf are the keys in credentials, to be hidden wherever they turn up.</summary>
     internal static SecretRegistry SecretsOf(CredentialStore credentials)

@@ -193,6 +193,7 @@ argument-hint: <文件> [重点]
 | `/goal <目标>` | 一直工作到[目标](#一直工作到完成)完成；`/goal resume` 继续，`/goal clear` 取消 |
 | `/btw <问题>` | [在旁边问一句](#旁边问一句)，agent 工作时也可以；不进入对话 |
 | `/reminders` | 列出 agent 给自己定的[提醒](#提醒)；`/reminders stop <编号>` 删除一个 |
+| `/memory` | 列出 agent 的[长期记忆](#长期记忆)；`/memory show <名字>`、`/memory delete <名字>` |
 | `/export [文件]` | 把对话写成文件，`.md`、`.html` 或 `.jsonl`；不会覆盖已有的文件 |
 | `/import <文件>` | 从 `.jsonl` 文件新建一个会话，接着聊 |
 | `/trust` | 显示执行前是否会询问；`/trust on`、`once`、`off` 可以改变 |
@@ -229,6 +230,21 @@ argument-hint: <文件> [重点]
 用自己的话说就可以，例如“10 分钟以后看看构建有没有通过”，或者“每 30 分钟检查一次日志”。到时间了，而且没有别的运行，agent 就自己开始工作。执行前的确认照常进行。
 
 重复的提醒最少间隔 5 分钟。你没有输入，它们连续来了 10 次以后会等着，直到你再输入。提醒只在 pinet 打开时有效，退出后就没有了。
+
+#### 长期记忆
+
+```text
+请记住：这个项目的测试要先启动 Docker
+以后都用中文回答我
+```
+
+以后的对话里，agent 会知道这些。一条记忆只属于当前项目，或者属于所有项目。同一个 Git 仓库的子目录和 worktree 是同一个项目。
+
+保存之前会显示全文并询问你，信任的目录除外。`/memory` 列出所有记忆，`/memory delete <名字>` 删除一条。每条是 `~/.pinet/memory/` 里的一个 Markdown 文件，也可以自己修改。
+
+- 每次对话都会把所有记忆的描述发给模型，不要让它记住密码；看起来像密钥的内容会被拒绝。
+- 用 `-p` 时只读取，不保存。
+- 移动了项目文件夹，记忆就不在了：在 `~/.pinet/memory/projects/` 里改文件夹的名字，`/memory` 会显示新的位置。
 
 #### 很长的对话
 
@@ -312,6 +328,7 @@ pinet -p "总结这个项目" --allowed-tools read,grep,find
 | `--disallowed-tools <名单>` | — | 去掉这些工具，优先于 `--allowed-tools` |
 | `-a`, `--approve` | 关 | 这次会话里执行前不询问 |
 | `--no-skills` | 关 | 不加载 skill |
+| `--no-memory` | 关 | 不使用[长期记忆](#长期记忆)，也不保存 |
 | `--context-window <n>` | 模型的上限，最多 200000 | 模型能接受多少 token，接近时压缩较早的对话；`0` 表示从不自动压缩 |
 | `--thinking-level <等级>` | 由模型决定 | 与 `/think` 相同。模型没有这个等级时，用低一级的；等级越高越慢、越贵 |
 | `--list-sessions` | — | 列出保存的会话和它们的第一个问题，然后退出 |
@@ -338,6 +355,7 @@ model = "openrouter/free"
 # thinking_level = "high"
 # no_tui = true
 # no_skills = true
+# no_memory = true
 # no_tools = true
 # allowed_tools = ["read", "grep", "find"]
 # disallowed_tools = ["bash"]
