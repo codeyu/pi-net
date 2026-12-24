@@ -209,6 +209,9 @@ pigo 有不少提交只改文档（如 112～135 写电子书，314～329 建网
 | `s[a:b]` 是字节的切片 | `s[a..b]` 是字符的范围，会复制成新的字符串 | 第 73 篇 |
 | `chan struct{}` 当作信号量：发送是占位，接收是归还 | `SemaphoreSlim`：`WaitAsync` 占位，`Release` 归还 | 第 74 篇 |
 | `context.WithValue` 把发送函数带给工具 | 用工具已有的进度回调，事件放在 `Details` 里 | 第 74 篇 |
+| `map[string]chan res`，每个调用等自己的 channel | `Dictionary<long, TaskCompletionSource<JsonElement>>` | 第 75 篇 |
+| 写的时候加 `sync.Mutex` | `Channel<byte[]>` 和一个负责写的任务，调用者可以马上取消 | 第 75 篇 |
+| `TestMain` 让测试程序同时是子进程 | 测试项目自己的 `Main`（`GenerateProgramFile` 为 `false`） | 第 75 篇 |
 | `glamour`（内部用 `goldmark`） | `Markdig` 解析，`MarkdownView` 显示 | 第 44 篇 |
 | `spinner.Tick` 消息循环 | `IApp.NextDueMs` 加 `Spinner.Frame(…, nowMs, …)` | 第 43 篇 |
 | `bool` 加位置两个字段 | 可空元组 `(int, int)?`，`null` 表示跟随 | 第 42 篇 |
@@ -323,6 +326,7 @@ pigo 有不少提交只改文档（如 112～135 写电子书，314～329 建网
 | 72 | 第 10 组：让模型自己选用 skill | [0072](0072-skills-by-the-model.md) | [ ] | [ ] | [ ] | [ ] |
 | 73 | 第 10 组：模板参数和项目命令 | [0073](0073-command-templates.md) | [ ] | [ ] | [ ] | [ ] |
 | 74 | 第 11 组：把工作交给子 agent | [0074](0074-task-tool.md) | [ ] | [ ] | [ ] | [ ] |
+| 75 | 第 11 组：两个进程怎样对话 | [0075](0075-json-rpc.md) | [ ] | [ ] | [ ] | [ ] |
 
 ### 薄弱点清单
 
