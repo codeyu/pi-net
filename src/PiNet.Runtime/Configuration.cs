@@ -50,6 +50,9 @@ public sealed record Config
 
     /// <summary>The user's own hooks, not those of a project.</summary>
     public required IReadOnlyList<Hook> Hooks { get; init; }
+
+    /// <summary>The programs whose tools the agent can use.</summary>
+    public required IReadOnlyList<McpServer> McpServers { get; init; }
 }
 
 /// <summary>ProviderSettings is one [providers.NAME] table.</summary>
@@ -84,6 +87,8 @@ public sealed record ConfigLayer
     public IReadOnlyDictionary<string, ProviderSettings>? Providers { get; init; }
 
     public IReadOnlyList<Hook>? Hooks { get; init; }
+
+    public IReadOnlyList<McpServer>? McpServers { get; init; }
 }
 
 /// <summary>ConfigException reports an invalid configuration.</summary>
@@ -179,6 +184,7 @@ public static partial class Configuration
                 "no_tui" => layer with { NoTui = Flag(name, value) },
                 "allowed_tools" => layer with { AllowedTools = List(name, value) },
                 "disallowed_tools" => layer with { DisallowedTools = List(name, value) },
+                "mcp_servers" => layer with { McpServers = ReadMcpServers(value) },
                 "hooks" => layer with { Hooks = ReadHooks(value) },
                 "providers" => layer with { Providers = ReadProviders(value) },
                 "api_key" => throw new ConfigException("api_key does not belong in this file: set an environment variable, and name it with api_key_env under [providers.NAME] if it is not the usual one"),
@@ -223,6 +229,7 @@ public static partial class Configuration
                 AllowedTools = layer.AllowedTools ?? merged.AllowedTools,
                 DisallowedTools = layer.DisallowedTools ?? merged.DisallowedTools,
                 Hooks = layer.Hooks ?? merged.Hooks,
+                McpServers = layer.McpServers ?? merged.McpServers,
             };
             foreach (var (name, settings) in layer.Providers ?? new Dictionary<string, ProviderSettings>())
             {
@@ -247,6 +254,7 @@ public static partial class Configuration
             DisallowedTools = merged.DisallowedTools,
             Providers = providers,
             Hooks = merged.Hooks ?? [],
+            McpServers = merged.McpServers ?? [],
         };
     }
 
@@ -292,6 +300,48 @@ public static partial class Configuration
         return providers;
     }
 
+    private static List<McpServer> ReadMcpServers(object value)
+    {
+        var servers = new List<McpServer>();
+        foreach (var (name, entry) in Table("mcp_servers", value, "[mcp_servers.docs]"))
+        {
+            var where = "mcp_servers." + name;
+            if (!ServerName().IsMatch(name) || name.Contains("__"))
+            {
+                throw new ConfigException($"{where}: the name may have up to 30 letters, digits, - and single _, as it becomes a part of the names of the tools");
+            }
+            var server = new McpServer(name);
+            foreach (var (key, setting) in Table(where, entry, "[mcp_servers.docs]"))
+            {
+                var field = $"{where}.{key}";
+                server = key switch
+                {
+                    "command" => server with { Command = Text(field, setting) },
+                    "args" => server with { Args = List(field, setting) },
+                    "env" => server with { Env = Table(field, setting, $"{{ LOG_LEVEL = \"debug\" }}").ToDictionary(v => v.Key, v => Plain($"{field}.{v.Key}", v.Key, v.Value)) },
+                    "env_vars" => server with { EnvVars = [.. List(field, setting).Select(v => Variable(field, v))] },
+                    "cwd" => server with { Cwd = Text(field, setting) },
+                    "timeout" => server with { Timeout = Seconds(field, setting) },
+                    "start_timeout" => server with { StartTimeout = Seconds(field, setting) },
+                    "tools" => server with { Tools = List(field, setting) },
+                    "free_tools" => server with { FreeTools = List(field, setting) },
+                    "url" => throw new ConfigException($"{field}: pinet can use only servers that are programs on this computer, with a command"),
+                    _ => throw new ConfigException($"unknown setting \"{field}\""),
+                };
+            }
+            servers.Add(string.IsNullOrWhiteSpace(server.Command) ? throw new ConfigException($"{where} needs a command") : server);
+        }
+        return servers;
+    }
+
+    private static string Plain(string field, string name, object value) =>
+        ChildEnvironment.IsSecret(name, Text(field, value))
+            ? throw new ConfigException($"{field} looks like a secret, which does not belong in this file: set it as an environment variable, and put its name in env_vars")
+            : (string)value;
+
+    [GeneratedRegex(@"\A[A-Za-z0-9_-]{1,30}\z")]
+    private static partial Regex ServerName();
+
     /// <summary>
     /// LoadProjectHooks reads the hooks that came with a folder, from its
     /// .pinet/hooks.toml. It is written as in config.toml, and has nothing else: see the
@@ -331,7 +381,7 @@ public static partial class Configuration
                         "command" => hook with { Command = Text(field, setting).Replace("\r\n", "\n") },
                         "matcher" when !HookEvents.HasTool(name) => throw new ConfigException($"{field}: a matcher chooses tools, and {name} has none"),
                         "matcher" => hook with { Matcher = Text(field, setting) },
-                        "timeout" => hook with { Timeout = setting is long and > 0 and <= 3600 and var seconds ? TimeSpan.FromSeconds(seconds) : throw new ConfigException($"{field} must be a number of seconds from 1 to 3600") },
+                        "timeout" => hook with { Timeout = Seconds(field, setting) },
                         _ => throw new ConfigException($"unknown setting \"{field}\""),
                     };
                 }
@@ -375,6 +425,11 @@ public static partial class Configuration
 
     private static bool Flag(string name, object value) =>
         value is bool on ? on : throw new ConfigException($"{name} must be true or false, without quotes");
+
+    private static TimeSpan Seconds(string name, object value) =>
+        value is long and > 0 and <= 3600 and var seconds
+            ? TimeSpan.FromSeconds(seconds)
+            : throw new ConfigException($"{name} must be a number of seconds from 1 to 3600");
 
     private static int Tokens(string name, object value) =>
         value is long and >= 0 and <= int.MaxValue and var tokens

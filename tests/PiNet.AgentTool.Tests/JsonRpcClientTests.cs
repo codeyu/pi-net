@@ -177,6 +177,73 @@ public sealed class JsonRpcClientTests
         Assert.Contains("cannot start \"no-such-program\"", Assert.Throws<InvalidOperationException>(() => JsonRpcClient.Start(new() { Command = "no-such-program" })).Message);
 
     [Fact]
+    public void AProgramIsLookedForInPathOnly()
+    {
+        var here = Directory.CreateTempSubdirectory("pinet-path-").FullName;
+        var (one, two) = (Directory.CreateDirectory(Path.Combine(here, "one")).FullName, Directory.CreateDirectory(Path.Combine(here, "two")).FullName);
+        string Put(string dir, string name)
+        {
+            var file = Path.Combine(dir, name);
+            File.WriteAllText(file, "");
+            if (!OperatingSystem.IsWindows())
+            {
+                File.SetUnixFileMode(file, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+            }
+            return file;
+        }
+        try
+        {
+            var ending = OperatingSystem.IsWindows() ? ".cmd" : "";
+            Put(one, OperatingSystem.IsWindows() ? "tool" : "other"); // npm's script for other systems
+            var file = Put(two, "tool" + ending);
+            var path = string.Join(Path.PathSeparator, ".", "", one, two);
+            Assert.Equal(file, ProgramPath.Find("tool", path));
+            Assert.Equal(file, ProgramPath.Find("tool" + ending, path));
+            Assert.Equal(file, ProgramPath.Find(Path.Combine(two, "tool"), null));
+            Assert.Null(ProgramPath.Find("tool", one));
+            Assert.Null(ProgramPath.Find("tool", null));
+            Assert.Null(ProgramPath.Find("one", here)); // a folder
+
+            // What lies in the folder pinet was started in does not count, not even with "." in PATH.
+            var program = Path.GetFileName(JsonRpcTestProgram.Path);
+            Assert.True(File.Exists(program));
+            Assert.Null(ProgramPath.Find(program, "."));
+        }
+        finally
+        {
+            Directory.Delete(here, true);
+        }
+    }
+
+    [Fact]
+    public async Task AScriptGetsItsArgumentsAsTheyAre()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return;
+        }
+        var dir = Directory.CreateTempSubdirectory("pinet a&b ").FullName;
+        var script = Path.Combine(dir, "run.cmd");
+        File.WriteAllText(script, $"@\"{JsonRpcTestProgram.Path}\" args %*\r\n");
+        string[] args = ["a b", "x&echo y", "<|>^", "!PATH!", @"C:\", "", "日本"];
+        try
+        {
+            await using (var client = JsonRpcClient.Start(new() { Command = script, Args = args, Grace = TimeSpan.FromSeconds(5) }))
+            {
+                Assert.Equal(args, (await Call(client, "x")).EnumerateArray().Select(a => a.GetString()));
+            }
+            foreach (var wrong in new[] { "a\"b", "%PATH%", "a\nb" })
+            {
+                Assert.Contains("cannot be given", Assert.Throws<InvalidOperationException>(() => JsonRpcClient.Start(new() { Command = script, Args = [wrong] })).Message);
+            }
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+        }
+    }
+
+    [Fact]
     public async Task TheProgramInheritsNoSecretsButGetsWhatItIsGiven()
     {
         // Names of this test only: the variables belong to the whole process.

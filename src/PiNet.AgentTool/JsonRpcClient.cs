@@ -32,6 +32,12 @@ public sealed class JsonRpcProgram
     /// <summary>Variables it must not inherit whatever they are called, such as one that config.toml names as a key.</summary>
     public IReadOnlyCollection<string> HiddenEnvironment { get; init; } = [];
 
+    /// <summary>What to reply to a question of the program, by its method; null says that there is no such method.</summary>
+    internal Func<string, object?> Answer { get; init; } = _ => null;
+
+    /// <summary>The notification that tells the program that nobody waits for a reply any more, with its requestId; empty means that it is not told.</summary>
+    internal string CancelMethod { get; init; } = "";
+
     /// <summary>How many characters one message may have. Without a limit a broken program could fill the memory.</summary>
     internal int MaxLine { get; init; } = 16 * 1024 * 1024;
 
@@ -40,9 +46,12 @@ public sealed class JsonRpcProgram
 }
 
 /// <summary>JsonRpcException is an error the other side answered with. The connection still works.</summary>
-public sealed class JsonRpcException(int code, string message) : Exception($"{message} (code {code})")
+public sealed class JsonRpcException(int code, string message, JsonElement? details = null) : Exception($"{message} (code {code})")
 {
     public int Code { get; } = code;
+
+    /// <summary>What the other side added for programs ("data").</summary>
+    public JsonElement? Details { get; } = details;
 }
 
 /// <summary>JsonRpcClosedException says that there is nobody to talk to any more, and why.</summary>
@@ -79,6 +88,18 @@ public sealed class JsonRpcClient : IAsyncDisposable
         _reading = Task.Run(ReadAsync);
     }
 
+    /// <summary>Whether there is nobody to talk to any more.</summary>
+    public bool IsClosed
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _closed is not null;
+            }
+        }
+    }
+
     /// <summary>How many calls have no reply yet.</summary>
     internal int Waiting
     {
@@ -95,7 +116,7 @@ public sealed class JsonRpcClient : IAsyncDisposable
     /// <exception cref="InvalidOperationException">It cannot be started.</exception>
     public static JsonRpcClient Start(JsonRpcProgram program)
     {
-        var info = new ProcessStartInfo(program.Command)
+        var info = new ProcessStartInfo
         {
             UseShellExecute = false,
             CreateNoWindow = true,
@@ -104,10 +125,6 @@ public sealed class JsonRpcClient : IAsyncDisposable
             RedirectStandardError = true,
             WorkingDirectory = program.Dir,
         };
-        foreach (var arg in program.Args)
-        {
-            info.ArgumentList.Add(arg);
-        }
         ChildEnvironment.Clean(info.Environment);
         foreach (var name in program.HiddenEnvironment)
         {
@@ -117,6 +134,9 @@ public sealed class JsonRpcClient : IAsyncDisposable
         {
             info.Environment[name] = value;
         }
+        info.Environment.TryGetValue("PATH", out var path);
+        ProgramPath.Use(info, ProgramPath.Find(program.Command, path)
+            ?? throw new InvalidOperationException($"cannot start \"{program.Command}\": there is no such program"), program.Args);
         var process = new Process { StartInfo = info };
         try
         {
@@ -132,11 +152,11 @@ public sealed class JsonRpcClient : IAsyncDisposable
 
     /// <summary>
     /// CallAsync sends a request and waits for the reply to it. Cancelling stops the
-    /// waiting at once; the program is not told, and its late reply is dropped.
+    /// waiting at once; the program is told if there is a CancelMethod, and its late reply is dropped.
     /// </summary>
     /// <exception cref="JsonRpcException">The program answered with an error.</exception>
     /// <exception cref="JsonRpcClosedException">The program has ended, or ends before it answers.</exception>
-    public async Task<JsonElement> CallAsync(string method, object? parameters, CancellationToken cancellationToken)
+    public async Task<JsonElement> CallAsync(string method, object? parameters, CancellationToken cancellationToken, bool tellCancelled = true)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var reply = new TaskCompletionSource<JsonElement>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -153,6 +173,11 @@ public sealed class JsonRpcClient : IAsyncDisposable
         {
             Send(Message(("id", id), ("method", method), ("params", parameters)));
             return await reply.Task.WaitAsync(cancellationToken);
+        }
+        catch (OperationCanceledException) when (tellCancelled && _program.CancelMethod.Length > 0)
+        {
+            Notify(_program.CancelMethod, new { requestId = id });
+            throw;
         }
         finally
         {
@@ -266,7 +291,8 @@ public sealed class JsonRpcClient : IAsyncDisposable
             if (hasId)
             {
                 // It waits for a reply, so it gets one.
-                Send(Message(("id", id), ("error", new { code = MethodNotFound, message = $"method not found: {method}" })));
+                Send(method.ValueKind == JsonValueKind.String && _program.Answer(method.GetString()!) is { } known ? Message(("id", id), ("result", known)) :
+                    Message(("id", id), ("error", new { code = MethodNotFound, message = $"method not found: {method}" })));
             }
             return;
         }
@@ -282,7 +308,7 @@ public sealed class JsonRpcClient : IAsyncDisposable
         {
             var code = error.TryGetProperty("code", out var c) && c.ValueKind == JsonValueKind.Number && c.TryGetInt32(out var value) ? value : 0;
             var text = error.TryGetProperty("message", out var m) && m.ValueKind == JsonValueKind.String ? m.GetString()! : "error";
-            call?.TrySetException(new JsonRpcException(code, text));
+            call?.TrySetException(new JsonRpcException(code, text, error.TryGetProperty("data", out var data) ? data : null));
         }
         else if (message.TryGetProperty("result", out var result))
         {

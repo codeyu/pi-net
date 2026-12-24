@@ -178,6 +178,7 @@ internal static class CliApp
         var memories = new MemoryStore(Path.Combine(home, "memory"), projectId);
         var history = new SessionHistory(sessionDir, projectId);
         using var jobs = new BashJobs(); // however this ends, no command is left running
+        await using var servers = new McpServers();
         Config settings;
         ModelChoice choice;
         ActiveModel active;
@@ -203,14 +204,24 @@ internal static class CliApp
                 throw new ArgumentException("--no-tools leaves nothing for --allowed-tools and --disallowed-tools to choose from");
             }
             loadedSkills = settings.NoSkills ? new([], []) : Skill.LoadDirectory(skills ?? SkillsDirectory(getEnv));
+            if (!settings.NoTools && options.Export.Length == 0 && (options.Prompt.Length > 0 || (settings.NoTui ? repl is not null : interactive is not null)))
+            {
+                await servers.StartAsync(
+                    settings.McpServers.Where(s => ToolPolicy.MayUse(s.Name, settings.AllowedTools, settings.DisallowedTools))
+                        .Select(s => new McpClient(s, Directory.Exists(home) ? home : cwd, cwd, Version, credentials.VariablesInUse)),
+                    text => stderr.WriteLine("pinet: " + text), cancellationToken);
+            }
             tools = ToolPolicy.Apply(
                 [
                     .. BuiltinTools(cwd, settings.NoTools, credentials.VariablesInUse, options.Prompt.Length == 0 ? files : null, jobs, credentials.GetApiKeyAsync, loadedSkills.Items, SubAgentsAtOnce(getEnv)),
                     .. settings.NoTools ? [] : schedule.Tools(),
                     .. settings.NoTools ? [] : MemoryTool.For(memories, text => SecretRedactor.Scrub(text, SecretsOf(credentials))),
                     .. settings.NoTools ? [] : new[] { new SessionSearchTool(history) },
+                    .. servers.Tools,
                 ],
-                settings.NoTools ? null : settings.AllowedTools, settings.NoTools ? null : settings.DisallowedTools);
+                settings.NoTools ? null : settings.AllowedTools, settings.NoTools ? null : settings.DisallowedTools,
+                [.. settings.McpServers.Select(s => s.Name).Where(n => servers.Tools.All(t => !t.Name.StartsWith(McpTool.PrefixFor(n), StringComparison.Ordinal)))]);
+            approvals.AlsoFree = [.. servers.Tools.Where(t => t.IsFree).Select(t => t.Name)];
             // Only now, so that a list of tools can name what is not there: the skill tool
             // before there is a skill, reminders with -p, which ends with the answer. With -p
             // nobody would see either what is remembered, and a page or file could have asked for it.
@@ -233,8 +244,16 @@ internal static class CliApp
         }
         catch (Exception e) when (e is ArgumentException or ConfigException)
         {
+            foreach (var notice in servers.Notices) // it can be why there is no such tool
+            {
+                await stderr.WriteLineAsync("pinet: " + notice);
+            }
             await stderr.WriteLineAsync("pinet: " + e.Message);
             return ExitUsage;
+        }
+        catch (OperationCanceledException)
+        {
+            return ExitFailure; // Ctrl+C while it waited for a server
         }
         if (options.Export.Length > 0)
         {
@@ -291,7 +310,8 @@ internal static class CliApp
             RemindersCommand.Add(slash, schedule);
             MemoryCommand.Add(slash, memories);
             HistoryCommand.Add(slash, history, active);
-            notices = [.. notices, .. hooks.Notices([.. tools.Select(t => t.Name)])];
+            servers.Add(slash, [.. tools.Select(t => t.Name)]);
+            notices = [.. notices, .. servers.Notices, .. hooks.Notices([.. tools.Select(t => t.Name)])];
             if (tools.Count > 0 && approvals.StartNotice is { } asks)
             {
                 notices = [asks, .. notices];
@@ -371,7 +391,7 @@ internal static class CliApp
         }
         var loop = active.NewLoop(credentials);
         hooks.SessionId = () => saved?.Header.Id;
-        foreach (var notice in hooks.Notices([.. tools.Select(t => t.Name)]))
+        foreach (var notice in servers.Notices.Concat(hooks.Notices([.. tools.Select(t => t.Name)])))
         {
             await stderr.WriteLineAsync("pinet: " + notice);
         }

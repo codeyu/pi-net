@@ -195,6 +195,7 @@ argument-hint: <文件> [重点]
 | `/reminders` | 列出 agent 给自己定的[提醒](#提醒)；`/reminders stop <编号>` 删除一个 |
 | `/memory` | 列出 agent 的[长期记忆](#长期记忆)；`/memory show <名字>`、`/memory delete <名字>` |
 | `/history [词]` | 列出或搜索这个项目[以前的对话](#以前的对话) |
+| `/mcp` | 列出 [MCP 服务器](#mcp-服务器)和它们的工具 |
 | `/export [文件]` | 把对话写成文件，`.md`、`.html` 或 `.jsonl`；不会覆盖已有的文件 |
 | `/import <文件>` | 从 `.jsonl` 文件新建一个会话，接着聊 |
 | `/trust` | 显示执行前是否会询问；`/trust on`、`once`、`off` 可以改变 |
@@ -459,6 +460,29 @@ fi
 项目可以有自己的 hook，写在项目的 `.pinet/hooks.toml`，格式相同，**信任目录之后才运行**。`/hooks` 列出所有 hook。修改后要重新启动 pinet。
 
 Hook 能防止常见的错误，但它不是沙箱：同样的事可以用别的命令做到。它以你的身份运行，请只使用你看过的脚本。
+
+## MCP 服务器
+
+[MCP](https://modelcontextprotocol.io) 服务器是给 agent 提供工具的程序。写在 `config.toml` 里，重新启动 pinet 后生效：
+
+```toml
+[mcp_servers.chrome]
+command = "npx"
+args = ["-y", "chrome-devtools-mcp"]
+# tools = ["navigate_page", "take_snapshot"]   # 只要这几个工具；省略时是全部
+# free_tools = ["take_snapshot"]               # 这几个不用询问
+# env = { LOG_LEVEL = "debug" }
+# env_vars = ["GITHUB_TOKEN"]                  # 要交给它的密钥：变量的名字，不是值
+# cwd = "."                                    # 在当前项目里运行；省略时是 ~/.pinet
+# timeout = 300                                # 一次调用最多几秒
+# start_timeout = 30                           # 启动最多等几秒
+```
+
+工具的名字是 `mcp__服务器__工具`，例如 `mcp__chrome__click`。`--allowed-tools`、`--disallowed-tools` 和 hooks 都可以用这个名字；前两个也可以用 `mcp__chrome` 表示它的全部工具。
+
+- `/mcp` 列出服务器和工具，以及每次请求大约多用多少 token。工具很多时，请用 `tools` 只选需要的。
+- 执行前会询问，信任的目录和单次执行（`-p`）除外。服务器以你的身份运行，请只使用你信任的。
+- 只支持本机的程序，不支持用网址连接的服务器。模型只能看到文字结果，看不到图片。
 
 ## 模型与服务商
 

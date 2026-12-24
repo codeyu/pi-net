@@ -26,6 +26,9 @@ internal sealed class Approvals(TrustStore store, string cwd, bool approved = fa
     /// </summary>
     internal static readonly string[] FreeTools = ["read", "grep", "find", "todo", "bash_output", "kill_bash", "websearch", "skill", "task", "goal", "schedule_create", "schedule_list", "schedule_delete", "memory_search", "session_search"];
 
+    /// <summary>Tools of MCP servers that the user lets run without asking, in config.toml.</summary>
+    internal IReadOnlyList<string> AlsoFree { get; set; } = [];
+
     internal const string Refused =
         "the user did not allow this tool call, so it did not run. Do not try to get the same effect another way; ask the user how to go on";
 
@@ -80,7 +83,7 @@ internal sealed class Approvals(TrustStore store, string cwd, bool approved = fa
     public async ValueTask<BeforeToolCallDecision?> CheckAsync(
         AgentToolCall call, Func<ToolApprovalEvent, ValueTask> ask, CancellationToken cancellationToken)
     {
-        if (FreeTools.Contains(call.Name) || IsTrusted)
+        if (FreeTools.Contains(call.Name) || AlsoFree.Contains(call.Name) || IsTrusted)
         {
             return null;
         }
@@ -229,12 +232,25 @@ internal sealed class Approvals(TrustStore store, string cwd, bool approved = fa
 /// </summary>
 internal static class ToolPolicy
 {
+    private static IEnumerable<string> Split(IEnumerable<string> values) =>
+        values.SelectMany(v => v.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries));
+
+    // Whether name is a tool of the MCP server, or all of them.
+    private static bool IsOf(string server, string name) =>
+        (name + "__").StartsWith(McpTool.PrefixFor(server), StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>MayUse says whether any tool of an MCP server can be left, so that one that nobody can use is not started.</summary>
+    public static bool MayUse(string server, IReadOnlyList<string>? allowed, IReadOnlyList<string>? disallowed) =>
+        (allowed is null || Split(allowed).Any(n => IsOf(server, n)))
+        && !Split(disallowed ?? []).Contains(McpTool.PrefixFor(server)[..^2], StringComparer.OrdinalIgnoreCase);
+
     /// <summary>
     /// Apply returns the tools left. Names are compared without case; a name on
-    /// both lists is out. Null for allowed means all tools.
+    /// both lists is out. Null for allowed means all tools. mcp__NAME stands for all tools of that
+    /// MCP server. The tools of those in missing are not known, so that nothing said about them is wrong.
     /// </summary>
     /// <exception cref="ArgumentException">A name is not a tool, or nothing is left: a boundary the user believes in must exist.</exception>
-    public static IReadOnlyList<IAgentTool> Apply(IReadOnlyList<IAgentTool> tools, IReadOnlyList<string>? allowed, IReadOnlyList<string>? disallowed)
+    public static IReadOnlyList<IAgentTool> Apply(IReadOnlyList<IAgentTool> tools, IReadOnlyList<string>? allowed, IReadOnlyList<string>? disallowed, IReadOnlyList<string>? missing = null)
     {
         if (allowed is null && disallowed is null)
         {
@@ -263,13 +279,14 @@ internal static class ToolPolicy
             {
                 return null;
             }
-            var names = values.SelectMany(v => v.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+            var names = Split(values)
+                .SelectMany(n => n.StartsWith("mcp__", StringComparison.OrdinalIgnoreCase) && tools.Where(t => t.Name.StartsWith(n + "__", StringComparison.OrdinalIgnoreCase)).Select(t => t.Name).ToArray() is { Length: > 0 } all ? all : [n])
                 .ToHashSet(StringComparer.OrdinalIgnoreCase);
             if (names.Count == 0)
             {
                 errors.Add(flag + ": no tool named");
             }
-            if (names.Except(tools.Select(t => t.Name), StringComparer.OrdinalIgnoreCase).ToArray() is { Length: > 0 } unknown)
+            if (names.Except(tools.Select(t => t.Name), StringComparer.OrdinalIgnoreCase).Where(n => !(missing ?? []).Any(s => IsOf(s, n))).ToArray() is { Length: > 0 } unknown)
             {
                 errors.Add($"{flag}: unknown tool {string.Join(", ", unknown.Select(n => $"\"{n}\""))}");
             }

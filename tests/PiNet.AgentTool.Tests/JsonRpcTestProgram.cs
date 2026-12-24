@@ -45,6 +45,13 @@ internal static class JsonRpcTestProgram
                     File.WriteAllText(file, "saved");
                 }
                 return 0;
+            case "mcp":
+                Mcp(input, args[1..]);
+                return 0;
+            case "args":
+                input.ReadLine();
+                Say($$"""{"id":1,"result":{{JsonSerializer.Serialize(args[1..])}}}""");
+                return 0;
             case "crash":
                 input.ReadLine();
                 Console.Error.WriteLine(new string('x', 5000) + "\nconfig file missing");
@@ -79,6 +86,148 @@ internal static class JsonRpcTestProgram
                 return 0;
         }
         return 1;
+    }
+
+    // An MCP server. ways: "new" speaks the version of 2026, "old" those before it; "silent",
+    // "fragile" (ends), "late" (starts slowly) and "future" (speaks neither) say how.
+    private static void Mcp(StreamReader input, string[] ways)
+    {
+        bool Is(string way) => ways.Contains(way);
+        var log = Environment.GetEnvironmentVariable("MCP_LOG");
+        void Log(string text)
+        {
+            if (log is not null)
+            {
+                File.AppendAllText(log, text + "\n");
+            }
+        }
+        Log("start");
+        Thread.Sleep(Is("late") ? 700 : 0);
+        while (input.ReadLine() is { } line)
+        {
+            Log(line);
+            var message = JsonDocument.Parse(line).RootElement;
+            var id = message.TryGetProperty("id", out var i) ? i.GetRawText() : null;
+            var method = message.TryGetProperty("method", out var m) ? m.GetString() : null;
+            void Result(string result) => Say("{\"jsonrpc\":\"2.0\",\"id\":" + id + ",\"result\":" + result + "}");
+            void Error(int code, string data = "{}") => Say("{\"jsonrpc\":\"2.0\",\"id\":" + id + ",\"error\":{\"code\":" + code + ",\"message\":\"no\",\"data\":" + data + "}}");
+            void Text(string text) => Result("""{"resultType":"complete","content":[{"type":"text","text":""" + JsonSerializer.Serialize(text) + "}]}");
+            var parameters = message.TryGetProperty("params", out var p) ? p : default;
+            if (id is null || method is null)
+            {
+                continue;
+            }
+            if (method == "server/discover")
+            {
+                if (Is("future"))
+                {
+                    Error(-32022, """{"supported":["2030-01-01"],"requested":"2026-07-28"}""");
+                }
+                else if (Is("future-list"))
+                {
+                    Result("""{"supportedVersions":["2030-01-01"],"capabilities":{}}""");
+                }
+                else if (Is("new"))
+                {
+                    Result("""{"resultType":"complete","supportedVersions":["2026-07-28"],"capabilities":{"tools":{}}}""");
+                }
+                else if (Is("fragile"))
+                {
+                    return;
+                }
+                else if (!Is("silent"))
+                {
+                    Error(-32602);
+                }
+                continue;
+            }
+            if (method == "initialize")
+            {
+                if (Is("new"))
+                {
+                    if (!Is("mute"))
+                    {
+                        Error(-32601);
+                    }
+                }
+                else
+                {
+                    Result("""{"protocolVersion":""" + (Is("ancient") ? "\"2023-01-01\"" : "\"2025-03-26\"") + ""","capabilities":{"tools":{}},"serverInfo":{"name":"t","version":"1"}}""");
+                }
+                continue;
+            }
+            if (Is("new") && parameters.GetProperty("_meta").GetProperty("io.modelcontextprotocol/protocolVersion").GetString() != "2026-07-28")
+            {
+                Error(-32602);
+                continue;
+            }
+            if (method == "tools/list")
+            {
+                if (Is("endless"))
+                {
+                    Result("""{"tools":[],"nextCursor":"more"}""");
+                }
+                else if (Is("no-list"))
+                {
+                    Result("{}");
+                }
+                else if (!parameters.TryGetProperty("cursor", out _))
+                {
+                    Result("""
+                        {"tools":[{"name":"echo","description":"says it again","inputSchema":{"type":"object","properties":{"text":{"type":"string"}},"required":["text"]}},
+                        {"name":"files.list","title":"Lists files"},{"name":"files_list"},{"description":"nameless"},
+                        {"name":"broken","inputSchema":{"type":17}}],"nextCursor":""}
+                        """.ReplaceLineEndings(""));
+                }
+                else
+                {
+                    Result("{\"tools\":[" + string.Join(',', new[] { "parts", "data", "nothing", "fail", "ask", "odd", "die", "sleep", "ping", "env", "a_tool_with_a_name_that_is_much_longer_than_the_models_take" }.Select(n => $"{{\"name\":\"{n}\"}}")) + "]}");
+                }
+                continue;
+            }
+            switch (parameters.GetProperty("name").GetString())
+            {
+                case "echo":
+                    Text(parameters.GetProperty("arguments").GetProperty("text").GetString()!);
+                    break;
+                case "files.list":
+                    Text(parameters.GetProperty("arguments").GetRawText());
+                    break;
+                case "parts":
+                    Result("""
+                        {"content":[{"type":"text","text":"one"},{"type":"image","data":"AAAA","mimeType":"image/png"},{"type":"audio","data":"AAAAAAAA"},
+                        {"type":"resource_link","uri":"file:///a","name":"a","description":"about a"},{"type":"resource","resource":{"uri":"file:///b","text":"text of b"}},
+                        {"type":"resource","resource":{"uri":"file:///c","mimeType":"x/y","blob":"AAAA"}},{"type":"new"}],"structuredContent":{"a":1}}
+                        """.ReplaceLineEndings(""));
+                    break;
+                case "data":
+                    Result("""{"content":[],"structuredContent":{"a":1}}""");
+                    break;
+                case "nothing":
+                    Result("""{"content":[]}""");
+                    break;
+                case "fail":
+                    Result("""{"content":[{"type":"text","text":"disk full"}],"isError":true}""");
+                    break;
+                case "ask":
+                    Result("""{"resultType":"input_required","inputRequests":{}}""");
+                    break;
+                case "odd":
+                    Result("""{"resultType":"odd"}""");
+                    break;
+                case "die":
+                    Console.Error.WriteLine("out of memory");
+                    Environment.Exit(5);
+                    break;
+                case "ping":
+                    Say("""{"jsonrpc":"2.0","id":1,"method":"ping"}""");
+                    Text(input.ReadLine()!);
+                    break;
+                case "env":
+                    Text($"{Environment.GetEnvironmentVariable("PINETTEST_MCP_CHOSEN")}|{Environment.GetEnvironmentVariable("PLAIN")}|{Environment.CurrentDirectory}");
+                    break;
+            }
+        }
     }
 
     private static void Serve(StreamReader input)

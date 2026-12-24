@@ -87,12 +87,23 @@ public sealed class ConfigurationTests : IDisposable
     [InlineData("[providers.openrouter]\nurl = \"x\"", "unknown setting \"providers.openrouter.url\"")]
     [InlineData("[providers.openrouter]\nbase_url = \"gateway/v1\"", "providers.openrouter.base_url must be an address that starts with https:// or http://")]
     [InlineData("[providers.openrouter]\nbase_url = \"file:///etc\"", "providers.openrouter.base_url must be an address that starts with https:// or http://")]
+    [InlineData("mcp_servers = 1", "mcp_servers must be a table, as in [mcp_servers.docs]")]
+    [InlineData("[mcp_servers.a]", "mcp_servers.a needs a command")]
+    [InlineData("[mcp_servers.a__b]\ncommand = \"x\"", "mcp_servers.a__b: the name may have up to 30 letters, digits, - and single _, as it becomes a part of the names of the tools")]
+    [InlineData("[mcp_servers.\"a.b\"]\ncommand = \"x\"", "mcp_servers.a.b: the name may have up to 30 letters, digits, - and single _, as it becomes a part of the names of the tools")]
+    [InlineData("[mcp_servers.a]\nurl = \"https://x\"", "mcp_servers.a.url: pinet can use only servers that are programs on this computer, with a command")]
+    [InlineData("[mcp_servers.a]\ncomand = \"x\"", "unknown setting \"mcp_servers.a.comand\"")]
+    [InlineData("[mcp_servers.a]\ncommand = \"x\"\ntimeout = 0", "mcp_servers.a.timeout must be a number of seconds from 1 to 3600")]
+    [InlineData("[mcp_servers.a]\ncommand = \"x\"\nenv = { PORT = 1 }", "mcp_servers.a.env.PORT must be text in quotes")]
     [InlineData("approve = true", "approve cannot be set for every directory: use /trust on in the directories you trust, or --approve for one session")]
     public void AWrongSettingIsAnErrorThatNamesIt(string toml, string expected) =>
         Assert.Equal(expected, Assert.Throws<ConfigException>(() => Configuration.Parse(toml)).Message);
 
     [Theory]
     [InlineData("api_key = \"SECRET\"")]
+    [InlineData("[mcp_servers.a]\ncommand = \"x\"\nenv = { GITHUB_TOKEN = \"SECRET\" }")]
+    [InlineData("[mcp_servers.a]\ncommand = \"x\"\nenv = { DB = \"postgres://u:SECRET@h\" }")]
+    [InlineData("[mcp_servers.a]\ncommand = \"x\"\nenv_vars = [\"ghp-SECRET\"]")]
     [InlineData("api_key = SECRET")]
     [InlineData("context_window = \"SECRET\"")]
     [InlineData("[providers.openrouter]\napi_key = \"SECRET\"")]
@@ -180,5 +191,33 @@ public sealed class ConfigurationTests : IDisposable
 
         Assert.Equal(new ConfigLayer { Model = "env/m" }, Configuration.EnvLayer(env.GetValueOrDefault)); // "" is not set
         Assert.Equal("nvidia", Configuration.EnvLayer(name => name == "PINET_PROVIDER" ? "nvidia" : null).Provider);
+    }
+
+    [Fact]
+    public void McpServersAreRead()
+    {
+        var config = Configuration.Resolve(Configuration.DefaultLayer(), Configuration.Parse("""
+            [mcp_servers.git-hub]
+            command = "npx"
+            args = ["-y", "server"]
+            env = { LOG = "1" }
+            env_vars = ["GITHUB_TOKEN"]
+            cwd = "."
+            timeout = 9
+            start_timeout = 8
+            free_tools = ["search"]
+            tools = ["search", "read"]
+            [mcp_servers.b]
+            command = "b"
+            """), new ConfigLayer());
+
+        var server = config.McpServers[0];
+        Assert.Equal(("git-hub", "npx", "-y server", "1", "GITHUB_TOKEN", ".", "search"),
+            (server.Name, server.Command, string.Join(' ', server.Args), server.Env["LOG"], server.EnvVars.Single(), server.Cwd, server.FreeTools.Single()));
+        Assert.Equal((9, 8), (server.Timeout.TotalSeconds, server.StartTimeout.TotalSeconds));
+        Assert.Equal(["search", "read"], server.Tools!);
+        Assert.Null(config.McpServers[1].Cwd);
+        Assert.Null(config.McpServers[1].Tools);
+        Assert.Empty(Configuration.Resolve(Configuration.DefaultLayer()).McpServers);
     }
 }

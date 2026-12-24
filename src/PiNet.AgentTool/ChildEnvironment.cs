@@ -30,7 +30,7 @@ public static partial class ChildEnvironment
     /// IsSecret goes by the name, and also finds a password in an address, as in
     /// DATABASE_URL. (pigo: only the name, and not OPENAI_KEY, GITHUB_PAT or DB_PASS.)
     /// </summary>
-    internal static bool IsSecret(string name, string? value) =>
+    public static bool IsSecret(string name, string? value) =>
         SecretName().IsMatch(name) || (value is not null && PasswordInAddress().IsMatch(value));
 
     [GeneratedRegex("^PINET_|PASSWORD|PASSWD|PASSPHRASE|CREDENTIAL|SECRET|TOKEN|PRIVATE_KEY|(_KEY|APIKEY|_AUTH|_PASS|_PAT)$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]

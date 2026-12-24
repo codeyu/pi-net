@@ -23,6 +23,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\PiNet.Cli\PiNet.Cli.csproj" />
+    <!-- Started as a program: the MCP server of McpCliTests. -->
+    <ProjectReference Include="..\PiNet.AgentTool.Tests\PiNet.AgentTool.Tests.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
 
 </Project>
