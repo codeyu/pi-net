@@ -197,6 +197,8 @@ public sealed class UserHooksTests : IDisposable
 
         Assert.Equal([new("PreToolUse", "a"), new Hook("PreToolUse", "b") { Matcher = "bash", Timeout = TimeSpan.FromSeconds(5) }], hooks);
         Assert.Equal(60, hooks[0].Timeout.TotalSeconds);
+        // Notepad ends lines with \r\n, which is not for bash.
+        Assert.Equal("a\nb", Configuration.Parse("[[hooks.PreToolUse]]\r\ncommand = '''\r\na\r\nb'''\r\n").Hooks![0].Command);
     }
 
     [Fact]
@@ -222,6 +224,243 @@ public sealed class UserHooksTests : IDisposable
         Assert.Equal("PreToolUse  Reed: echo own\nfrom this folder, NOT running, because it is not trusted:\nPostToolUse  read: touch ran", said[0]);
         Assert.Contains("\nfrom this folder:\n", said[1]);
         Assert.True(Exists("ran"));
+    }
+
+    private static string At(string moment, string command) => $"[[hooks.{moment}]]\ncommand = '''{command}'''\n";
+
+    private JsonNode Json(string file) => JsonNode.Parse(File.ReadAllText(Path.Combine(_dir, file)))!;
+
+    private static (List<AgentEvent> Events, Exception? Error) Drain(StartedRun run)
+    {
+        var events = new List<AgentEvent>();
+        var error = run.DrainAsync(events.Add).GetAwaiter().GetResult();
+        return (events, error);
+    }
+
+    [Fact]
+    public async Task WhatHooksSayBeforeTheFirstRequestGoesWithIt()
+    {
+        Own(At("SessionStart", "cat > start.json; echo on branch main") + At("UserPromptSubmit", "cat > prompt.json; echo '{\"additionalContext\":\"it is Monday\"}'"));
+
+        var (code, _, stderr) = await Run(["-p", "go"], [Done]);
+
+        Assert.Equal((0, ""), (code, stderr));
+        Assert.Equal(("startup", "go"), ((string)Json("start.json")["source"]!, (string)Json("prompt.json")["prompt"]!));
+        var sent = _requests[0]["messages"]!.ToJsonString();
+        Assert.Contains("for this session: on branch main", sent);
+        Assert.Contains("about the message above: it is Monday", sent);
+        Assert.True(sent.IndexOf("Monday", StringComparison.Ordinal) > sent.IndexOf("\"go\"", StringComparison.Ordinal), sent);
+
+        await Run(["--continue", "-p", "more"], [Done]);
+        Assert.Equal("resume", (string)Json("start.json")["source"]!);
+    }
+
+    [Theory]
+    [InlineData("echo no names >&2; exit 2", "your message was not sent: blocked by a hook: no names")]
+    [InlineData("exit 7", "a hook has to allow it, and it failed")]
+    public async Task APromptThatIsRefusedIsNotSent(string command, string expected)
+    {
+        Own(At("UserPromptSubmit", command));
+
+        var (code, _, stderr) = await Run(["-p", "go"], []);
+
+        Assert.NotEqual(0, code);
+        Assert.Contains(expected, stderr);
+        Assert.Empty(_requests);
+        Assert.Empty(Sessions());
+    }
+
+    private string[] Sessions() =>
+        Directory.Exists(Path.Combine(_dir, "home", "sessions")) ? Directory.GetFiles(Path.Combine(_dir, "home", "sessions"), "*.jsonl") : [];
+
+    [Fact]
+    public async Task TheScreenHasStopAndResumeToo()
+    {
+        Own(At("SessionStart", "cat > start.json") + At("Stop", "if [ ! -e ok ]; then touch ok; echo the tests fail >&2; exit 2; fi"));
+        List<AgentEvent> events = [];
+        int Go(InteractiveSetup setup)
+        {
+            events = Drain(Conversation.NewRunFn(setup)("go", () => [])).Events;
+            return 0;
+        }
+
+        await Run([], [Done, Done], Go);
+        Assert.Contains(events.OfType<ReminderEvent>(), e => e.Message.Text.Contains("the tests fail"));
+        Assert.Equal("startup", (string)Json("start.json")["source"]!);
+
+        await Run(["--continue"], [Done], Go);
+        Assert.Equal("resume", (string)Json("start.json")["source"]!);
+    }
+
+    [Fact]
+    public async Task ARefusedPromptDoesNotGoOutWithTheNextOne()
+    {
+        Own(At("SessionStart", "echo greeting") + At("UserPromptSubmit", "read -r l; case \"$l\" in *private*) exit 2 ;; *slow*) touch slow; sleep 15 ;; esac"));
+        Exception? refused = null, stopped = null;
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+
+        await Run([], [Done, Done], setup =>
+        {
+            var run = Conversation.NewRunFn(setup);
+            refused = Drain(run("private thing", () => [])).Error;
+            var slow = run("slow thing", () => []);
+            slow.Cancel.CancelAfter(1500);
+            stopped = Drain(slow).Error;
+            Assert.Empty(Sessions());
+            Drain(run("fine", () => []));
+            Drain(run("again", () => []));
+            return 0;
+        });
+
+        Assert.Contains("not sent", refused!.Message);
+        Assert.True(Exists("slow"));
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(12), $"{watch.Elapsed}");
+        Assert.Equal(2, _requests.Count);
+        var sent = _requests[1]["messages"]!.ToJsonString();
+        Assert.DoesNotContain("private thing", sent);
+        Assert.DoesNotContain("slow thing", sent);
+        Assert.Contains("fine", sent);
+        Assert.Equal(2, sent.Split("greeting").Length); // the first request takes it along, and only that one
+    }
+
+    [Fact]
+    public async Task MessagesDuringARunAreAskedAboutToo()
+    {
+        Own(At("UserPromptSubmit", "read -r l; case \"$l\" in *private*) echo hush >&2; exit 2 ;; *also*) echo noted ;; esac"));
+        List<AgentEvent> events = [];
+
+        await Run([], [Read, Done], setup =>
+        {
+            var waiting = new Queue<Prompt[]>([["private thing", "also this"]]);
+            events = Drain(Conversation.NewRunFn(setup)("go", () => waiting.TryDequeue(out var next) ? next : [])).Events;
+            return 0;
+        });
+
+        var sent = _requests[1]["messages"]!.ToJsonString();
+        Assert.DoesNotContain("private", sent);
+        Assert.Contains("also this", sent);
+        Assert.Contains("about the message above: noted", sent);
+        Assert.Contains(events.OfType<HookEvent>(), e => e.Text == "it was not sent: blocked by a hook: hush");
+    }
+
+    [Fact]
+    public async Task AStopHookSendsTheAgentOn()
+    {
+        Own(At("Stop", "cat >> stop.json; if [ ! -e ok ]; then touch ok; echo the tests fail >&2; exit 2; fi"));
+
+        var (code, stdout, _) = await Run(["-p", "go"], [Done, JsonSerializer.Serialize(new { content = "fixed" })]);
+
+        Assert.Equal(0, code);
+        Assert.Contains("fixed", stdout);
+        var last = _requests[1]["messages"]!.AsArray()[^1]!.ToJsonString();
+        Assert.Contains("It runs each time you finish", last);
+        Assert.Contains("The check says: the tests fail", last);
+        var asked = File.ReadAllLines(Path.Combine(_dir, "stop.json")).Where(l => l.Length > 0).Select(l => JsonNode.Parse(l)!).ToList();
+        Assert.Equal([("done", 0), ("fixed", 1)], asked.Select(a => ((string)a["answer"]!, (int)a["sent_on"]!)));
+    }
+
+    [Fact]
+    public async Task AStopHookThatIsNeverContentIsStopped()
+    {
+        Own(At("Stop", "echo never >&2; exit 2"));
+
+        var (code, _, stderr) = await Run(["-p", "go"], [.. Enumerable.Repeat(Done, UserHooks.MaxSentOn + 1)]);
+
+        Assert.Equal(0, code);
+        Assert.Equal(6, _requests.Count);
+        Assert.Contains("it has sent the agent on 5 times, that is enough. It still says: never", stderr);
+    }
+
+    [Fact]
+    public async Task AStopHookThatFailsLetsTheAgentStop()
+    {
+        Own(At("Stop", "exit 7"));
+
+        var (code, _, stderr) = await Run(["-p", "go"], [Done]);
+
+        Assert.Equal((0, 1), (code, _requests.Count));
+        Assert.Contains("Stop hook (exit 7): failed", stderr);
+    }
+
+    [Fact]
+    public async Task ASubAgentHasItsOwnStop()
+    {
+        Own(At("SubagentStop", "echo sub >> stops.txt; if [ ! -e ok ]; then touch ok; echo look again >&2; exit 2; fi") + At("Stop", "echo main >> stops.txt"));
+
+        await Run(["-p", "go"], [Tool("task", new { description = "d", prompt = "p" }), Done, Done, Done]);
+
+        Assert.Equal(["sub", "sub", "main"], File.ReadAllLines(Path.Combine(_dir, "stops.txt")));
+        Assert.Contains("look again", _requests[2]["messages"]!.AsArray()[^1]!.ToJsonString());
+    }
+
+    [Fact]
+    public async Task ASessionBeginsAndEndsOnce()
+    {
+        Own(At("SessionStart", "echo start >> log.txt") + At("SessionEnd", "echo end >> log.txt; exit 7"));
+
+        var (_, _, stderr) = await Run([], [Done, Done], setup =>
+        {
+            var run = Conversation.NewRunFn(setup);
+            Drain(run("one", () => []));
+            Drain(run("two", () => []));
+            return 0;
+        });
+        Assert.Equal(["start", "end"], File.ReadAllLines(Path.Combine(_dir, "log.txt")));
+        Assert.Contains("SessionEnd hook", stderr);
+
+        await Run(["-p", "go"], [Done]);
+        Assert.Equal(["start", "end", "start", "end"], File.ReadAllLines(Path.Combine(_dir, "log.txt")));
+
+        await Run([], [], _ => 0); // nothing was asked, so there was no session
+        Assert.Equal(4, File.ReadAllLines(Path.Combine(_dir, "log.txt")).Length);
+    }
+
+    [Fact]
+    public async Task AQuestionIsAnnounced()
+    {
+        Own(At("Notification", "cat > asks.json"));
+
+        await Run([], [Tool("write", new { path = "b.txt", content = "x" }), Done], setup =>
+        {
+            Conversation.NewRunFn(setup)("go", () => []).DrainAsync(ev =>
+            {
+                if (ev is ToolApprovalEvent asks)
+                {
+                    // The question is there while the hook runs; it is answered afterwards.
+                    SpinWait.SpinUntil(() => Exists("asks.json") && new FileInfo(Path.Combine(_dir, "asks.json")).Length > 0, 10_000);
+                    asks.Answer.TrySetResult(ToolApproval.No);
+                }
+            }).GetAwaiter().GetResult();
+            return 0;
+        });
+
+        Assert.Equal("pinet asks whether it may use write", (string)Json("asks.json")["message"]!);
+    }
+
+    [Fact]
+    public async Task HooksWithoutAToolAreListedWithoutOne()
+    {
+        Own(At("Stop", "make test"));
+        var said = "";
+        IReadOnlyList<string> notices = [];
+
+        await Run([], [], setup =>
+        {
+            notices = setup.Notices;
+            said = UserLine.Read("/hooks", setup.Slash).Text;
+            return 0;
+        });
+
+        Assert.Equal("Stop: make test", said);
+        Assert.DoesNotContain(notices, n => n.Contains("no such tool"));
+    }
+
+    [Fact]
+    public void OnlyHooksOfToolsHaveAMatcher()
+    {
+        var e = Assert.Throws<ConfigException>(() => Configuration.Parse("[[hooks.Stop]]\ncommand = \"a\"\nmatcher = \"bash\""));
+        Assert.Contains("a matcher chooses tools, and Stop has none", e.Message);
+        Assert.Equal(10, Configuration.Parse("[[hooks.SessionEnd]]\ncommand = \"a\"").Hooks![0].Timeout.TotalSeconds);
     }
 
     [Fact]

@@ -25,7 +25,21 @@ public static class HookEvents
     public const string PreToolUse = "PreToolUse";
     public const string PostToolUse = "PostToolUse";
 
-    public static readonly IReadOnlyList<string> All = [PreToolUse, PostToolUse];
+    public const string UserPromptSubmit = "UserPromptSubmit";
+    public const string Stop = "Stop";
+    public const string SubagentStop = "SubagentStop";
+    public const string SessionStart = "SessionStart";
+    public const string SessionEnd = "SessionEnd";
+    public const string Notification = "Notification";
+
+    public static readonly IReadOnlyList<string> All = [PreToolUse, PostToolUse, UserPromptSubmit, Stop, SubagentStop, SessionStart, SessionEnd, Notification];
+
+    /// <summary>Whether it is about a tool call, so that a matcher makes sense.</summary>
+    public static bool HasTool(string name) => name is PreToolUse or PostToolUse;
+
+    internal static bool TakesContext(string name) => name is PostToolUse or UserPromptSubmit or SessionStart;
+
+    internal static bool CanBlock(string name) => name is not (SessionStart or SessionEnd or Notification);
 }
 
 /// <summary>Hook is one command and when it runs.</summary>
@@ -80,6 +94,9 @@ public sealed record HookReply
     public string Reason { get; init; } = "";
 
     public string AdditionalContext { get; init; } = "";
+
+    /// <summary>What it printed that is not JSON.</summary>
+    public string Talk { get; init; } = "";
 
     public JsonElement? UpdatedInput { get; init; }
 }
@@ -155,7 +172,7 @@ public sealed partial class HookRunner
             BashTool.PumpAsync(process.StandardOutput.BaseStream, output.Append),
             BashTool.PumpAsync(process.StandardError.BaseStream, errors.Append));
         // Not awaited: a hook need not read it.
-        _ = WriteAsync(process.StandardInput.BaseStream, JsonSerializer.SerializeToUtf8Bytes(input, Options));
+        _ = WriteAsync(process.StandardInput.BaseStream, [.. JsonSerializer.SerializeToUtf8Bytes(input, Options), (byte)'\n']); // a whole line, for "read"
 
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(hook.Timeout);
@@ -180,12 +197,12 @@ public sealed partial class HookRunner
         };
     }
 
-    // Parse reads the answer of a hook that ended well. Text that is not JSON is only talk.
+    // Parse reads the answer of a hook that ended well.
     private static HookReply Parse(string text)
     {
         if (!text.StartsWith('{'))
         {
-            return new();
+            return new() { Talk = Cut(text) };
         }
         try
         {
@@ -241,18 +258,18 @@ public sealed partial class HookRunner
         {
             lock (_text)
             {
-                return _text.ToString().Trim();
+                return _text.ToString().Replace("\r\n", "\n").Trim(); // programs of Windows
             }
         }
     }
 }
 
 /// <summary>
-/// ToolHooks runs the hooks around tool calls, one after the other. active is asked
+/// HookDispatcher runs the hooks of one moment, one after the other. active is asked
 /// before each call: the user can trust the folder, and with it its hooks, at any time.
 /// hide takes secrets out of what the hooks say.
 /// </summary>
-public sealed class ToolHooks(HookRunner runner, Func<IReadOnlyList<Hook>> active, Func<string, string> hide)
+public sealed partial class HookDispatcher(HookRunner runner, Func<IReadOnlyList<Hook>> active, Func<string, string> hide)
 {
     /// <summary>The session's id, for the hooks' input.</summary>
     public string? SessionId { get; init; }
@@ -274,10 +291,6 @@ public sealed class ToolHooks(HookRunner runner, Func<IReadOnlyList<Hook>> activ
             catch (OperationCanceledException)
             {
                 return Block("interrupted before it ran");
-            }
-            if (reply is { Error: null, AdditionalContext.Length: > 0 })
-            {
-                reply = new() { Error = "additionalContext is for PostToolUse" };
             }
             if (reply.Error is { } error)
             {
@@ -322,10 +335,6 @@ public sealed class ToolHooks(HookRunner runner, Func<IReadOnlyList<Hook>> activ
             {
                 break;
             }
-            if (reply is { Error: null, UpdatedInput: not null })
-            {
-                reply = new() { Error = "updatedInput is for PreToolUse" };
-            }
             if (reply.Error is { } error)
             {
                 await TellAsync(emit, hook, "failed: " + hide(error), cancellationToken);
@@ -348,7 +357,7 @@ public sealed class ToolHooks(HookRunner runner, Func<IReadOnlyList<Hook>> activ
 
     private IEnumerable<Hook> Of(string name, string tool) => active().Where(h => h.Event == name && h.Matches(tool));
 
-    private Task<HookReply> RunAsync(Hook hook, AgentToolCall call, (string Text, bool IsError)? result, CancellationToken cancellationToken)
+    private JsonObject Header(Hook hook)
     {
         var input = new JsonObject { ["event_type"] = hook.Event };
         if (SessionId is not null)
@@ -356,6 +365,33 @@ public sealed class ToolHooks(HookRunner runner, Func<IReadOnlyList<Hook>> activ
             input["session_id"] = SessionId;
         }
         input["project_dir"] = Slashes(Path.GetFullPath(Folder));
+        return input;
+    }
+
+    private Dictionary<string, string> Variables(Hook hook) =>
+        new() { ["PINET_EVENT"] = hook.Event, ["PINET_PROJECT_DIR"] = Slashes(Path.GetFullPath(Folder)) };
+
+    // What a hook wants must be possible at its moment, or it believes in something that
+    // does not happen.
+    private static HookReply Checked(Hook hook, HookReply reply)
+    {
+        if (reply.Error is not null)
+        {
+            return reply;
+        }
+        var wrong = reply.UpdatedInput is not null && hook.Event != HookEvents.PreToolUse ? "updatedInput is for PreToolUse"
+            : reply.AdditionalContext.Length > 0 && !HookEvents.TakesContext(hook.Event) ? "additionalContext is for PostToolUse, UserPromptSubmit and SessionStart"
+            : reply.Block && !HookEvents.CanBlock(hook.Event) ? $"a {hook.Event} hook cannot stop anything{(reply.Reason.Length > 0 ? ": " + reply.Reason : "")}"
+            : null;
+        return wrong is not null ? new() { Error = wrong }
+            // So "git status" is a whole hook: a script without tools can hardly write JSON.
+            : hook.Event is HookEvents.UserPromptSubmit or HookEvents.SessionStart && reply.AdditionalContext.Length == 0 ? reply with { AdditionalContext = reply.Talk }
+            : reply;
+    }
+
+    private async Task<HookReply> RunAsync(Hook hook, AgentToolCall call, (string Text, bool IsError)? result, CancellationToken cancellationToken)
+    {
+        var input = Header(hook);
         input["tool_name"] = call.Name;
         input["tool_input"] = call.Arguments.ValueKind == JsonValueKind.Undefined ? null : JsonNode.Parse(call.Arguments.GetRawText());
         if (result is { } its)
@@ -364,15 +400,13 @@ public sealed class ToolHooks(HookRunner runner, Func<IReadOnlyList<Hook>> activ
             input["is_error"] = its.IsError;
         }
         // So that a one-line hook needs no JSON parser: Git Bash has none.
-        var environment = new Dictionary<string, string>
-        {
-            ["PINET_EVENT"] = hook.Event, ["PINET_PROJECT_DIR"] = Slashes(Path.GetFullPath(Folder)), ["PINET_TOOL"] = call.Name,
-        };
+        var environment = Variables(hook);
+        environment["PINET_TOOL"] = call.Name;
         if (FileOf(call) is { } file)
         {
             environment["PINET_FILE"] = Slashes(file);
         }
-        return runner.RunAsync(hook, input, environment, cancellationToken);
+        return Checked(hook, await runner.RunAsync(hook, input, environment, cancellationToken));
     }
 
     private string Folder => runner.Dir.Length > 0 ? runner.Dir : ".";

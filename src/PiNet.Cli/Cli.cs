@@ -264,13 +264,16 @@ internal static class CliApp
                 Path.Combine(home, "commands"), loadedSkills, active, approvals, session,
                 () => SessionExport.For(credentials), cwd, jobs, credentials, counts);
             hooks.SessionId = () => session.Header.Id;
+            hooks.Resumed = session.Context.Messages.Count > 0;
             hooks.Add(slash);
             notices = [.. notices, .. hooks.Notices([.. tools.Select(t => t.Name)])];
             if (tools.Count > 0 && approvals.StartNotice is { } asks)
             {
                 notices = [asks, .. notices];
             }
-            return await frontEnd(new InteractiveSetup(active, tools, credentials, session, slash, approvals, notices, cwd) { Jobs = jobs, Counts = counts, Hooks = hooks });
+            var exit = await frontEnd(new InteractiveSetup(active, tools, credentials, session, slash, approvals, notices, cwd) { Jobs = jobs, Counts = counts, Hooks = hooks });
+            await hooks.EndAsync(SecretsOf(credentials), hook => stderr.WriteLine("pinet: " + RunReader.HookLine(hook)));
+            return exit;
         }
 
         HeadlessMode mode;
@@ -315,6 +318,8 @@ internal static class CliApp
             }
             // Where nothing can be written, as in some containers, it still answers.
         }
+        hooks.Resumed = saved?.Context.Messages.Count > 0;
+        UserMessage question;
         var agentContext = saved?.Context ?? new AgentContext { SystemPrompt = systemPrompt, Tools = [.. tools] };
         try
         {
@@ -322,7 +327,7 @@ internal static class CliApp
             {
                 await active.LoadAsync(cancellationToken); // whether the model can see
             }
-            agentContext.Messages.Add(new PromptImages(cwd, () => active.ImageObjection, () => Clipboard.For(_ => false).ReadImage?.Invoke())
+            agentContext.Messages.Add(question = new PromptImages(cwd, () => active.ImageObjection, () => Clipboard.For(_ => false).ReadImage?.Invoke())
                 .Load(options.Prompt, options.Prompt).ToMessage());
         }
         catch (ArgumentException e)
@@ -361,6 +366,8 @@ internal static class CliApp
                 Loop = loop,
                 Batch = NewBatch(WithSubAgents(tools, credentials, loop, cwd, hooks: hooks), credentials, hooks: hooks),
                 Reminders = NewReminders(jobs, tools),
+                BeforeFirstRequest = hooks.Before(SecretsOf(credentials), question),
+                OnStop = hooks.Stop(SecretsOf(credentials), HookEvents.Stop),
             },
         };
 
@@ -380,12 +387,16 @@ internal static class CliApp
             // code is that of the answer.
             try
             {
-                saved?.Save(active.Model, active.ProviderName);
+                if (agentContext.Messages.Count > 0) // a hook can refuse the first prompt
+                {
+                    saved?.Save(active.Model, active.ProviderName);
+                }
             }
             catch (SessionException e)
             {
                 await stderr.WriteLineAsync("pinet: " + e.Message);
             }
+            await hooks.EndAsync(SecretsOf(credentials), hook => stderr.WriteLine("pinet: " + RunReader.HookLine(hook)));
         }
     }
 
@@ -731,6 +742,7 @@ internal static class CliApp
                 Loop = loop,
                 Batch = NewBatch(childTools, credentials, approve?.Invoke(emit), hooks),
                 Reminders = NewReminders(null, childTools),
+                OnStop = hooks?.Stop(SecretsOf(credentials), HookEvents.SubagentStop),
             },
         }))];
     }

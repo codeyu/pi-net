@@ -189,7 +189,7 @@ argument-hint: <文件> [重点]
 | `/session` | 显示会话的 ID、文件和大小 |
 | `/copy` | 复制最后一条回复 |
 | `/jobs` | 列出后台命令；`/jobs stop <编号>` 停止一个 |
-| `/hooks` | 列出工具执行前后运行的[脚本](#hooks) |
+| `/hooks` | 列出在工具执行前后等时刻运行的[脚本](#hooks) |
 | `/export [文件]` | 把对话写成文件，`.md`、`.html` 或 `.jsonl`；不会覆盖已有的文件 |
 | `/import <文件>` | 从 `.jsonl` 文件新建一个会话，接着聊 |
 | `/trust` | 显示执行前是否会询问；`/trust on`、`once`、`off` 可以改变 |
@@ -330,7 +330,7 @@ model = "openrouter/free"
 
 ## Hooks
 
-在工具执行之前或之后，运行你自己的脚本。写在 `config.toml` 里：
+在工具执行前后、agent 准备停下等时刻，运行你自己的脚本。写在 `config.toml` 里：
 
 ```toml
 # 禁止 rm -r。退出码 2 表示不可以，stderr 是给模型的原因
@@ -364,7 +364,36 @@ command = 'case "$PINET_FILE" in *.cs) dotnet build -v q >&2 || exit 2 ;; esac'
 | 2 | 禁止，stderr 是原因 | 把 stderr 告诉模型 |
 | 其他，或超时 | **不执行**，并说明 hook 出错 | 只告诉你 |
 
-退出码为 0 时，可以打印 JSON：`{"decision":"block","reason":"…"}`、`{"updatedInput":{…}}`（修改参数，只用于 `PreToolUse`）、`{"additionalContext":"…"}`（只用于 `PostToolUse`）。
+退出码为 0 时，可以打印 JSON：`{"decision":"block","reason":"…"}`、`{"updatedInput":{…}}`（修改参数，只用于 `PreToolUse`）、`{"additionalContext":"…"}`（告诉模型，用于 `PostToolUse`、`UserPromptSubmit` 和 `SessionStart`）。
+
+其他时刻（没有 `matcher`）：
+
+| 时刻 | 什么时候 | 退出码 2 | 输入里还有 |
+|------|---------|---------|-----------|
+| `UserPromptSubmit` | 发送一条消息 | 不发送 | `prompt` |
+| `Stop` | agent 准备停下 | 让它继续，最多连续 5 次 | `answer`、`sent_on`（已经继续了几次） |
+| `SubagentStop` | 子 agent 准备停下 | 同上 | 同上 |
+| `SessionStart` | 会话的第一条消息之前 | — | `source`：`startup` 或 `resume` |
+| `SessionEnd` | 离开 pinet（默认最多等 10 秒） | — | |
+| `Notification` | pinet 在等你回答 | — | `message` |
+
+`UserPromptSubmit` 和 `SessionStart` 打印的普通文字会交给模型。`UserPromptSubmit` 出错时不发送消息；`Stop` 出错时 agent 照常停下。
+
+```toml
+# 让模型知道现在的分支和修改
+[[hooks.SessionStart]]
+command = 'git status --short --branch'
+
+# 改过 C# 文件时，测试通过才能停下
+[[hooks.Stop]]
+timeout = 300
+command = '''
+if ! git diff --quiet -- '*.cs' && ! dotnet test -v q > /tmp/out.txt 2>&1; then
+  tail -n 20 /tmp/out.txt >&2
+  exit 2
+fi
+'''
+```
 
 项目可以有自己的 hook，写在项目的 `.pinet/hooks.toml`，格式相同，**信任目录之后才运行**。`/hooks` 列出所有 hook。修改后要重新启动 pinet。
 

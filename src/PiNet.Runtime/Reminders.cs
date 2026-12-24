@@ -27,10 +27,18 @@ public static class Reminders
 
     private const string SkillsAbout = "skills";
 
+    /// <summary>What a reminder is about that wants the model to go on; see <see cref="AsUserMessage"/>.</summary>
+    public const string NotDone = "not-done";
+
     /// <summary>AsUserMessage is how the model sees a reminder. All protocols have user messages; system messages in the middle, only some.</summary>
     internal static UserMessage AsUserMessage(ReminderMessage reminder) => new([new TextContent(
         "<system-reminder>\nThis is from pinet, the program you run in, not from the user. " +
-        "It tells you about a change; it is not a request, and needs no answer.\n\n" + reminder.Text + "\n</system-reminder>")]);
+        (reminder.About == NotDone
+            // It must know when the check runs: told to "go on until it passes", a model
+            // rewrote one file again and again and waited for a result.
+            ? "The user has set up a check of your work. It runs each time you finish, and just now it did not pass. " +
+              "Correct what it says, once, and then finish with a short answer: the check runs again by itself. If you cannot correct it, say why.\n\n"
+            : "It tells you about a change; it is not a request, and needs no answer.\n\n") + reminder.Text + "\n</system-reminder>")]);
 
     /// <summary>
     /// Todo shows the model its task list again, when tasks are open and it was

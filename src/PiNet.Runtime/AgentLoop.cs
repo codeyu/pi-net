@@ -62,6 +62,18 @@ public sealed class RunConfig
     /// <summary>GetSteeringMessages is pulled after each turn's tool execution and injected before the next turn.</summary>
     public Func<CancellationToken, ValueTask<IReadOnlyList<AgentMessage>>>? GetSteeringMessages { get; init; }
 
+    /// <summary>
+    /// BeforeFirstRequest runs when the run has begun, and returns messages to add to the
+    /// conversation. When it throws, the run ends with that error and no request is made.
+    /// </summary>
+    public Func<AgentContext, EmitFunc, CancellationToken, ValueTask<IReadOnlyList<AgentMessage>>>? BeforeFirstRequest { get; init; }
+
+    /// <summary>
+    /// OnStop runs when the model has nothing more to do, and returns a message with which
+    /// it has to go on, or null. It must not do so for ever.
+    /// </summary>
+    public Func<AgentContext, EmitFunc, CancellationToken, ValueTask<AgentMessage?>>? OnStop { get; init; }
+
     /// <summary>Reminders are asked before every request whether the model should know something.</summary>
     public IReadOnlyList<ReminderSource> Reminders { get; init; } = [];
 
@@ -224,6 +236,10 @@ internal static class AgentLoop
         var agentContext = run.Context;
         await emit(new AgentStartEvent(), ct);
         var mayCompact = true;
+        if (config.BeforeFirstRequest is not null)
+        {
+            await AddAsync(await config.BeforeFirstRequest(agentContext, emit, ct));
+        }
 
         while (true) // outer loop: pending / follow-up messages
         {
@@ -303,7 +319,21 @@ internal static class AgentLoop
                 run.AddRange(followUps);
                 continue; // outer loop with the follow-ups as new input
             }
+            if (config.OnStop is not null && await config.OnStop(agentContext, emit, ct) is { } goOn)
+            {
+                await AddAsync([goOn]);
+                continue;
+            }
             return;
+        }
+
+        async ValueTask AddAsync(IReadOnlyList<AgentMessage> messages)
+        {
+            run.AddRange(messages);
+            foreach (var reminder in messages.OfType<ReminderMessage>())
+            {
+                await emit(new ReminderEvent(reminder), ct);
+            }
         }
     }
 

@@ -483,7 +483,13 @@ internal static class Conversation
             // A question goes out on the run's own stream, which exists only after
             // the run was started with this very hook.
             var events = new TaskCompletionSource<EventStream<AgentEvent, IReadOnlyList<Message>>>(TaskCreationOptions.RunContinuationsAsynchronously);
-            BeforeToolCallFunc Approve(EmitFunc emit) => (call, ct) => setup.Approvals.CheckAsync(call, question => emit(question, ct), ct);
+            var secrets = CliApp.SecretsOf(setup.Credentials);
+            BeforeToolCallFunc Approve(EmitFunc emit) => (call, ct) => setup.Approvals.CheckAsync(call, question =>
+            {
+                setup.Hooks?.Asks(secrets, call.Name, emit, ct);
+                return emit(question, ct);
+            }, ct);
+            EmitFunc late = async (ev, ct) => await (await events.Task).EmitAsync(ev, ct);
             // Taken now: /model during this run is for the next one.
             var (model, providerName) = (setup.Active.Model, setup.Active.ProviderName);
             var cancel = new CancellationTokenSource();
@@ -491,7 +497,7 @@ internal static class Conversation
             var loop = setup.Active.NewLoop(setup.Credentials);
             var batch = CliApp.NewBatch(
                 CliApp.WithSubAgents(setup.Tools, setup.Credentials, loop, setup.Cwd, Approve, setup.Hooks), setup.Credentials,
-                Approve(async (ev, ct) => await (await events.Task).EmitAsync(ev, ct)), setup.Hooks);
+                Approve(late), setup.Hooks);
             if (prompt is null)
             {
                 return new StartedRun(AgentRunner.Compact(agentContext, loop, cancel.Token), cancel, () =>
@@ -511,15 +517,23 @@ internal static class Conversation
                 Batch = batch,
                 Reminders = CliApp.NewReminders(setup.Jobs, setup.Tools),
                 // Bridge the front end's steering queue into the loop's per-turn hook.
-                GetSteeringMessages = _ => ValueTask.FromResult<IReadOnlyList<Message>>(
-                    [.. steering().Select(p => p.ToMessage())]),
+                GetSteeringMessages = async ct =>
+                {
+                    IReadOnlyList<UserMessage> messages = [.. steering().Select(p => p.ToMessage())];
+                    return setup.Hooks is null ? messages : await setup.Hooks.SteeringAsync(secrets, messages, late, ct);
+                },
+                BeforeFirstRequest = setup.Hooks?.Before(secrets, question),
+                OnStop = setup.Hooks?.Stop(secrets, HookEvents.Stop),
             };
             var stream = AgentRunner.StartRun(agentContext, config, cancel.Token);
             events.SetResult(stream);
             return new StartedRun(stream, cancel, () =>
             {
                 setup.Session.Files.End(question); // first: saving can fail
-                setup.Session.Save(model, providerName);
+                if (agentContext.Messages.Count > 0) // a hook can refuse the first prompt
+                {
+                    setup.Session.Save(model, providerName);
+                }
             })
             { Observe = setup.Counts.Apply };
         };

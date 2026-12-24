@@ -30,7 +30,7 @@ public sealed class HooksTests : IDisposable
             Task.FromResult(new AgentToolResult([new TextContent(run(args))]));
     }
 
-    private ToolHooks Hooks(IReadOnlyList<Hook> hooks, string[]? hidden = null) =>
+    private HookDispatcher Hooks(IReadOnlyList<Hook> hooks, string[]? hidden = null) =>
         new(new HookRunner { Dir = _dir, HiddenEnvironment = hidden ?? [] }, () => hooks, text => text.Replace("SECRET", "***")) { SessionId = "s-1" };
 
     private async Task<ToolResultMessage> Call(object args, Hook[] hooks, string tool = "bash", Func<JsonElement, string>? run = null,
@@ -57,6 +57,43 @@ public sealed class HooksTests : IDisposable
     private IEnumerable<string> Told => _events.OfType<HookEvent>().Select(e => $"{e.Hook}: {e.Text}");
 
     private static readonly object Remove = new { command = "rm -rf x" };
+
+    [Theory]
+    [InlineData(HookEvents.Stop, """echo '{"additionalContext":"x"}'""", "additionalContext is for")]
+    [InlineData(HookEvents.SubagentStop, """echo '{"updatedInput":{}}'""", "updatedInput is for PreToolUse")]
+    [InlineData(HookEvents.SessionStart, "echo SECRET >&2; exit 2", "a SessionStart hook cannot stop anything: ***")]
+    [InlineData(HookEvents.SessionEnd, "exit 2", "a SessionEnd hook cannot stop anything")]
+    [InlineData(HookEvents.Notification, """echo '{"decision":"block"}'""", "a Notification hook cannot stop anything")]
+    public async Task WhatAMomentCannotDoIsAnError(string moment, string command, string expected)
+    {
+        var hooks = Hooks([new(moment, command)]);
+        EmitFunc emit = (ev, _) =>
+        {
+            _events.Add(ev);
+            return ValueTask.CompletedTask;
+        };
+
+        switch (moment)
+        {
+            case HookEvents.SessionStart: Assert.Equal("", await hooks.SessionStartAsync("startup", emit, default)); break;
+            case HookEvents.SessionEnd: await hooks.SessionEndAsync(emit); break;
+            case HookEvents.Notification: await hooks.NotifyAsync("m", emit, default); break;
+            default: Assert.Null(await hooks.StopAsync(moment, "a", 0, emit, default)); break;
+        }
+
+        Assert.Contains(expected, Assert.Single(Told));
+    }
+
+    [Fact]
+    public async Task HooksOfOneMomentAddUp()
+    {
+        var hooks = Hooks([
+            new(HookEvents.UserPromptSubmit, "echo one SECRET"), new(HookEvents.UserPromptSubmit, "printf 'two\\r\\nlines\\r\\n'"), new(HookEvents.SessionStart, "echo other"),
+            new(HookEvents.Stop, "echo a SECRET >&2; exit 2"), new(HookEvents.Stop, "exit 2"), new(HookEvents.Stop, "echo only talk")]);
+
+        Assert.Equal((null, "one ***\ntwo\nlines"), await hooks.PromptAsync("p", null, default));
+        Assert.Equal("a ***\nit gave no reason", await hooks.StopAsync(HookEvents.Stop, "", 0, null, default));
+    }
 
     [Theory]
     [InlineData("", "bash", true)]

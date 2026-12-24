@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Implementation Notes — pi-net 第 77 篇（路线图第 12 组第 2 部分）</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: #FAF9F6;
+      color: #1a1a1a;
+      padding: 2.5rem 2rem;
+      line-height: 1.7;
+    }
+    .container { max-width: 800px; margin: 0 auto; }
+    h1 { font-size: 1.376rem; font-weight: 700; margin-bottom: 0.25rem; }
+    .meta { color: #8B8680; font-size: 0.8125rem; margin-bottom: 2rem; }
+    h2 {
+      font-size: 1rem;
+      font-weight: 600;
+      margin-top: 2rem;
+      margin-bottom: 0.76rem;
+      padding-bottom: 0.376rem;
+      border-bottom: 1px solid #E8E4DE;
+      display: flex; align-items: center; gap: 0.5rem;
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+    .dot.design { background: #5B8A72; }
+    .dot.deviation { background: #D97767; }
+    .dot.tradeoff { background: #4A6FA5; }
+    .dot.question { background: #D4A843; }
+    .item {
+      background: #FFFFFF;
+      border: 1px solid #E8E4DE;
+      border-radius: 8px;
+      padding: 1rem 1.25rem;
+      margin-bottom: 0.76rem;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.03);
+    }
+    .item h3 { font-size: 0.876rem; font-weight: 600; margin-bottom: 0.376rem; }
+    .item p { font-size: 0.8125rem; color: #4A4540; margin-bottom: 0.376rem; }
+    .label {
+      display: inline-block; font-size: 0.6876rem; font-weight: 500;
+      padding: 0.125rem 0.5rem; border-radius: 4px; margin-right: 0.376rem;
+    }
+    .label-design { background: #F5F8F6; color: #5B8A72; border: 1px solid #5B8A72; }
+    .label-deviation { background: #FFF5F0; color: #D97767; border: 1px solid #D97767; }
+    .label-tradeoff { background: #F0F4F8; color: #4A6FA5; border: 1px solid #4A6FA5; }
+    .label-question { background: #FDF8F0; color: #D4A843; border: 1px solid #D4A843; }
+    .none { color: #B0AAA4; font-style: italic; font-size: 0.8125rem; }
+    code { background: #F0EEE9; padding: 0.05rem 0.3rem; border-radius: 3px; font-size: 0.78rem; }
+    .footer { text-align: center; margin-top: 2.5rem; color: #B0AAA4; font-size: 0.6876rem; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Implementation Notes</h1>
+    <p class="meta">pi-net 第 77 篇 &mdash; 路线图第 12 组第 2 部分：提交、停止、会话开始和结束的 hook &mdash; 2026-12-24</p>
+    <p class="meta">对应 pigo 第 257～268、270 个提交；结构仿照 pigo 的决策记录（MIT, &copy; smallnest），内容是 C# 实现中的决策。</p>
+
+    <h2><span class="dot design"></span> Design Decisions</h2>
+    <div class="item">
+      <h3><span class="label label-design">Design</span> 循环增加 <code>BeforeFirstRequest</code> 和 <code>OnStop</code></h3>
+      <p>hook 在运行之内，所以可以取消，也可以显示。<code>/goal</code> 会使用 <code>OnStop</code>。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Design</span> 被拒绝的消息从对话里拿掉，取消时也一样</h3>
+      <p>每次请求都发送整个对话。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Design</span> hook 的话用 <code>ReminderMessage</code> 加入</h3>
+      <p>它不是用户说的，界面也会显示。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Design</span> 提示说明检查在模型结束时运行</h3>
+      <p>“继续，直到通过”让 Gemini 把同一个文件写了二十多次。</p>
+    </div>
+
+    <h2><span class="dot deviation"></span> Deviations</h2>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> <code>SubagentStop</code> 和 <code>Notification</code> 真的会运行</h3>
+      <p>pigo 里没有地方调用它们。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> <code>SessionEnd</code> 只在离开时运行一次</h3>
+      <p>pigo 在每次回答以后都运行。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> <code>UserPromptSubmit</code> 出错时不发送</h3>
+      <p>与 <code>PreToolUse</code> 一致。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 没有 <code>PreCompact</code></h3>
+      <p>pigo 的只是通知，而且在压缩之后才发出。</p>
+    </div>
+
+    <h2><span class="dot tradeoff"></span> Tradeoffs</h2>
+    <div class="item">
+      <h3><span class="label label-tradeoff">Tradeoff</span> <code>Stop</code> 出错时可以停下</h3>
+      <p>另一种选择是永远不停，一直花钱。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-tradeoff">Tradeoff</span> 连续 5 次以后停下，不能设置</h3>
+      <p>与 pigo 相同；hook 可以用 <code>sent_on</code> 提前放弃。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-tradeoff">Tradeoff</span> 离开时要等 <code>SessionEnd</code></h3>
+      <p>默认最多 10 秒。</p>
+    </div>
+
+    <div class="item">
+      <h3><span class="label label-question">Question</span> <code>/fork</code>、<code>/clone</code>、<code>/import</code> 以后要不要再运行 <code>SessionStart</code></h3>
+      <p>现在不运行：离开 pinet 之前算同一次会话。</p>
+    </div>
+    <p class="footer">pi-net implementation notes</p>
+  </div>
+</body>
+</html>

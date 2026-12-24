@@ -314,13 +314,15 @@ public static partial class Configuration
             var where = "hooks." + name;
             foreach (var entry in entries as TomlTableArray ?? throw new ConfigException($"{where} needs two brackets: [[{where}]]"))
             {
-                var hook = new Hook(name, "");
+                // Whoever leaves pinet does not want to wait for a minute.
+                var hook = name == HookEvents.SessionEnd ? new Hook(name, "") { Timeout = TimeSpan.FromSeconds(10) } : new Hook(name, "");
                 foreach (var (key, setting) in entry)
                 {
                     var field = $"{where}.{key}";
                     hook = key switch
                     {
-                        "command" => hook with { Command = Text(field, setting) },
+                        "command" => hook with { Command = Text(field, setting).Replace("\r\n", "\n") },
+                        "matcher" when !HookEvents.HasTool(name) => throw new ConfigException($"{field}: a matcher chooses tools, and {name} has none"),
                         "matcher" => hook with { Matcher = Text(field, setting) },
                         "timeout" => hook with { Timeout = setting is long and > 0 and <= 3600 and var seconds ? TimeSpan.FromSeconds(seconds) : throw new ConfigException($"{field} must be a number of seconds from 1 to 3600") },
                         _ => throw new ConfigException($"unknown setting \"{field}\""),
