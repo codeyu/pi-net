@@ -53,6 +53,26 @@ public sealed class TuiMenuTests : IDisposable
 
     private void Key(KeyCode code) => _term.Key(code, Modifiers.None);
 
+    [Fact]
+    public void TheArgumentsOfACommandAreShown()
+    {
+        _slash.AddUser(new SlashCommand("review", "check", SlashCommandSource.Project, _ => "") { ArgumentHint = "<file>" });
+
+        _term.Press("/rev");
+        Assert.Equal(["▸ /review <file> (project) — check"], Listed);
+        Key(KeyCode.Tab);
+        Assert.Contains("/review <file>", Rows); // the menu is closed now
+        _term.Press("a");
+        Assert.DoesNotContain("/review <file>", Rows);
+    }
+
+    [Fact]
+    public void ACommandWithoutArgumentsShowsTheUsualHint()
+    {
+        _term.Press("/review ");
+        Assert.Contains("Enter to send", _term.Text);
+    }
+
     // --- the menu, ported from pigo -------------------------------------------
 
     [Fact]

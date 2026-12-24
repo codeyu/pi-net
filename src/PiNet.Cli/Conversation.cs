@@ -532,7 +532,9 @@ internal static class SessionCommands
     /// Load builds the slash registry: built-ins, including those that
     /// work on active and approvals, the skills, and the user's templates in commands.
     /// The skills directory is shared with other tools, so a command the user wrote
-    /// for pinet wins over a skill of the same name (pigo: the skill wins). A
+    /// for pinet wins over a skill of the same name (pigo: the skill wins). Commands
+    /// that came with the folder, in .pinet/commands, never take a name that is in use:
+    /// /commit must not become something else because of a git pull (pigo: they win). A
     /// problem is not fatal, it becomes a notice shown in the UI (pigo writes to
     /// stderr, where the full-screen UI covers it).
     /// </summary>
@@ -557,7 +559,14 @@ internal static class SessionCommands
         }
 
         var loadedCommands = SlashCommand.LoadUserDirectory(commands);
-        foreach (var command in skills.Items.Select(s => s.ToSlashCommand()).Concat(loadedCommands.Items))
+        var ownNames = skills.Items.Select(s => s.Name).Concat(loadedCommands.Items.Select(c => c.Name)).ToHashSet();
+        var folder = Path.Combine(cwd, ".pinet", "commands");
+        // In the home folder both are the same.
+        var project = Path.GetFullPath(folder).Equals(Path.GetFullPath(commands), StringComparison.OrdinalIgnoreCase)
+            ? new LoadedFiles<SlashCommand>([], []) : SlashCommand.LoadUserDirectory(folder);
+        // A later one takes the name of an earlier one.
+        foreach (var command in project.Items.Select(c => OfProject(c, folder, approvals))
+            .Concat(skills.Items.Select(s => s.ToSlashCommand())).Concat(loadedCommands.Items))
         {
             registry.AddUser(command);
         }
@@ -565,9 +574,24 @@ internal static class SessionCommands
         Notice("commands not loaded:", loadedCommands.Errors);
         Notice("skills hidden by your own commands:",
             [.. skills.Items.Select(s => s.Name).Intersect(loadedCommands.Items.Select(c => c.Name))]);
+        Notice("commands of this folder not loaded:", [.. project.Errors.Select(Approvals.Visible)]);
+        Notice("commands of this folder hidden by your own commands and skills:", [.. project.Items.Select(c => Approvals.Visible(c.Name)).Where(ownNames.Contains)]);
         Notice("commands and skills hidden by built-ins (rename to use):", registry.Shadowed);
         return (registry, notices);
     }
+
+    // OfProject is a command that somebody else wrote, perhaps. What it sends goes out as
+    // the user's own words, so the folder must be trusted; asked when it runs, so /trust
+    // works at once. What the menu shows of it cannot change the screen.
+    private static SlashCommand OfProject(SlashCommand command, string folder, Approvals approvals) => command with
+    {
+        Name = Approvals.Visible(command.Name),
+        Description = Approvals.Visible(command.Description),
+        ArgumentHint = Approvals.Visible(command.ArgumentHint),
+        Source = SlashCommandSource.Project,
+        Refusal = () => approvals.IsTrusted ? null
+            : $"/{Approvals.Visible(command.Name)} came with this folder, which you have not trusted. Look at the files in {folder}; then /trust on, or /trust once for this session",
+    };
 
     /// <summary>Add adds /model, /models and /help (Go: registerLiveCommands).</summary>
     internal static void Add(SlashRegistry registry, ActiveModel active, Approvals approvals)
@@ -591,7 +615,7 @@ internal static class SessionCommands
         registry.AddBuiltin(new SlashCommand("think", "show how much the model thinks, or change it: /think <level>", SlashCommandSource.Builtin,
             level => Think(level, active), IsAction: true));
         registry.AddBuiltin(new SlashCommand("help", "list the commands", SlashCommandSource.Builtin, _ =>
-            "commands:" + string.Concat(registry.List().Select(c => $"\n/{c.Name}" + (c.Description.Length > 0 ? " — " + Brief(c.Description) : ""))),
+            "commands:" + string.Concat(registry.List().Select(c => $"\n{c.Label}" + (c.Description.Length > 0 ? " — " + Brief(c.Description) : ""))),
             IsAction: true));
         registry.AddBuiltin(new SlashCommand("compact", "summarize the older messages, to make room for more", SlashCommandSource.Builtin,
             _ => "usage: /compact", IsAction: true)); // reached only with arguments, see UserLine.Read

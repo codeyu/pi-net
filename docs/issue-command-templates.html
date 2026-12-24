@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Implementation Notes — pi-net 第 73 篇（路线图第 10 组第 2 部分）</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: #FAF9F6;
+      color: #1a1a1a;
+      padding: 2.5rem 2rem;
+      line-height: 1.7;
+    }
+    .container { max-width: 800px; margin: 0 auto; }
+    h1 { font-size: 1.375rem; font-weight: 700; margin-bottom: 0.25rem; }
+    .meta { color: #8B8680; font-size: 0.8125rem; margin-bottom: 2rem; }
+    h2 {
+      font-size: 1rem;
+      font-weight: 600;
+      margin-top: 2rem;
+      margin-bottom: 0.75rem;
+      padding-bottom: 0.375rem;
+      border-bottom: 1px solid #E8E4DE;
+      display: flex; align-items: center; gap: 0.5rem;
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+    .dot.design { background: #5B8A72; }
+    .dot.deviation { background: #D97757; }
+    .dot.tradeoff { background: #4A6FA5; }
+    .dot.question { background: #D4A843; }
+    .item {
+      background: #FFFFFF;
+      border: 1px solid #E8E4DE;
+      border-radius: 8px;
+      padding: 1rem 1.25rem;
+      margin-bottom: 0.75rem;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.03);
+    }
+    .item h3 { font-size: 0.875rem; font-weight: 600; margin-bottom: 0.375rem; }
+    .item p { font-size: 0.8125rem; color: #4A4540; margin-bottom: 0.375rem; }
+    .label {
+      display: inline-block; font-size: 0.6875rem; font-weight: 500;
+      padding: 0.125rem 0.5rem; border-radius: 4px; margin-right: 0.375rem;
+    }
+    .label-design { background: #F5F8F6; color: #5B8A72; border: 1px solid #5B8A72; }
+    .label-deviation { background: #FFF5F0; color: #D97757; border: 1px solid #D97757; }
+    .label-tradeoff { background: #F0F4F8; color: #4A6FA5; border: 1px solid #4A6FA5; }
+    .label-question { background: #FDF8F0; color: #D4A843; border: 1px solid #D4A843; }
+    .none { color: #B0AAA4; font-style: italic; font-size: 0.8125rem; }
+    code { background: #F0EEE9; padding: 0.05rem 0.3rem; border-radius: 3px; font-size: 0.78rem; }
+    .footer { text-align: center; margin-top: 2.5rem; color: #B0AAA4; font-size: 0.6875rem; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Implementation Notes</h1>
+    <p class="meta">pi-net 第 73 篇 &mdash; 路线图第 10 组第 2 部分：命令模板的参数和项目命令 &mdash; 2026-12-24</p>
+    <p class="meta">对应 pigo 第 201～211、213 个提交；结构仿照 pigo 的决策记录（MIT, &copy; smallnest），内容是 C# 实现中的决策。</p>
+
+    <h2><span class="dot design"></span> Design Decisions</h2>
+    <div class="item">
+      <h3><span class="label label-design">Design</span> 一个正则表达式，只走一遍</h3>
+      <p>参数里的 <code>$2</code> 不会再被替换。不认识的 <code>$</code> 不匹配，所以保持不变。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Design</span> <code>$ARGUMENTS</code> 是原文</h3>
+      <p>每个参数都记住在原文里的位置，所以 <code>${@:2}</code> 也是原文的一段，引号和空格都在。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Design</span> 信任在执行时检查</h3>
+      <p><code>SlashCommand.Refusal</code>。<code>/trust on</code> 之后马上可以用。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Design</span> 来源决定标签</h3>
+      <p><code>User</code>、<code>Skill</code>、<code>Project</code>。优先级由加入的顺序决定，后加入的替换先加入的。</p>
+    </div>
+
+    <h2><span class="dot deviation"></span> Deviations</h2>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 自己写分词，不用 shell 的规则</h3>
+      <p>在 pigo 的副本里验证过：<code>C:\src\a.cs</code> 变成 <code>C:srca.cs</code>，<code>fix the user's bug</code> 变成一个参数。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 你的命令优先于项目的命令</h3>
+      <p>pigo 相反。信任包括所有子目录和以后的更新，熟悉的命令不能改变意思。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 多余的参数加在最后</h3>
+      <p>pigo 丢掉。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> <code>argument-hint: [a] [b]</code> 不需要引号</h3>
+      <p>不是正确的 YAML，但是到处都有。pigo 报错，并且所有命令都不加载。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 只有两个目录</h3>
+      <p>不做 <code>prompts</code> 目录、配置项和三个命令行参数。</p>
+    </div>
+
+    <h2><span class="dot tradeoff"></span> Tradeoffs</h2>
+    <div class="item">
+      <h3><span class="label label-tradeoff">Tradeoff</span> 没有给出的参数是空的</h3>
+      <p>不报错。模板可以用 <code>${1:-…}</code> 说明怎么办。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-tradeoff">Tradeoff</span> <code>a="b c"</code> 是两个参数</h3>
+      <p>引号只在参数的开头有意义。规则简单，不会出错。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-tradeoff">Tradeoff</span> 模板里的 <code>US$100</code> 会被当成参数</h3>
+      <p>要写 <code>\$100</code>。和 pi、Claude Code 的写法兼容更重要。</p>
+    </div>
+
+    <h2><span class="dot question"></span> Open Questions</h2>
+    <div class="item">
+      <h3><span class="label label-question">Question</span> 只看当前目录</h3>
+      <p>在子目录里启动时，找不到上层的 <code>.pinet/commands</code>。和 <code>AGENTS.md</code> 一样。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-question">Question</span> <code>-p</code> 不展开命令</h3>
+      <p>脚本里用得到时再做。</p>
+    </div>
+    <p class="footer">pi-net implementation notes</p>
+  </div>
+</body>
+</html>

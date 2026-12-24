@@ -71,8 +71,8 @@ internal static class StatusCommand
     {
         yield return "";
         yield return "folder: " + approvals.Status();
-        var own = registry.List().Where(c => c.Source == SlashCommandSource.User).Select(c => "/" + c.Name).ToList();
-        yield return "  skills and your own commands: " + (own.Count == 0 ? "none"
+        var own = registry.List().Where(c => c.Source != SlashCommandSource.Builtin).Select(c => "/" + c.Name).ToList();
+        yield return "  skills and commands from files: " + (own.Count == 0 ? "none"
             : string.Join(", ", own.Take(MaxNames)) + (own.Count > MaxNames ? $" and {own.Count - MaxNames} more" : ""));
         if (jobs.All.Count(j => !j.Ended.IsCompleted) is var running and > 0)
         {

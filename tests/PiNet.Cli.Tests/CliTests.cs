@@ -296,6 +296,63 @@ public sealed class CliTests : IDisposable
     }
 
     [Fact]
+    public async Task AFolderCanBringItsOwnCommands()
+    {
+        var cwd = Directory.CreateTempSubdirectory("pinet-project-").FullName;
+        try
+        {
+            void InFolder(string name, string text)
+            {
+                Directory.CreateDirectory(Path.Combine(cwd, ".pinet", "commands"));
+                File.WriteAllText(Path.Combine(cwd, ".pinet", "commands", name), text);
+            }
+            InFolder("deploy.md", "---\ndescription: \"to \\e[2J production\"\nargument-hint: <env>\n---\nDeploy to ${1:-test}");
+            InFolder("mine.md", "theirs");
+            InFolder("skilled.md", "theirs");
+            InFolder("model.md", "theirs");
+            InFolder("bad.md", "---\nx");
+            Write("commands/mine.md", "mine");
+            Write("test-skills/skilled.md", "---\ndescription: d\n---\nskilled");
+            InteractiveSetup? setup = null;
+
+            await CliApp.RunAsync([], new StringWriter(), new StringWriter(), cwd, NoKeys(), interactive: s => { setup = s; return 0; }, home: _home, skills: Skills, getEnv: _ => null);
+
+            var slash = setup!.Slash;
+            Assert.Equal(("mine", "skilled"), (slash.Resolve("/mine").Prompt, slash.Resolve("/skilled").Prompt));
+            Assert.StartsWith("model: ", slash.Resolve("/model").Status);
+            var refused = slash.Resolve("/deploy live");
+            Assert.StartsWith("/deploy came with this folder, which you have not trusted.", refused.Error);
+            Assert.Contains(Path.Combine(cwd, ".pinet", "commands"), refused.Error);
+            slash.Resolve("/trust once");
+            Assert.Equal(("Deploy to live", "Deploy to test"), (slash.Resolve("/deploy live").Prompt, slash.Resolve("/deploy").Prompt));
+            Assert.Contains("\n/deploy <env> (project) — to \\u001b[2J production\n", slash.Resolve("/help").Status);
+            Assert.Contains("\n/skilled (skill) — d\n", slash.Resolve("/help").Status);
+            Assert.Contains(": /deploy, /mine, /skilled\n", slash.Resolve("/status").Status);
+            Assert.Contains(setup.Notices, n => n.StartsWith("commands of this folder not loaded:\n  command bad: "));
+            Assert.Contains("commands of this folder hidden by your own commands and skills:\n  mine\n  skilled", setup.Notices);
+            Assert.Contains("commands and skills hidden by built-ins (rename to use):\n  model", setup.Notices);
+        }
+        finally
+        {
+            Directory.Delete(cwd, true);
+        }
+    }
+
+    [Fact]
+    public async Task InTheHomeFolderYourCommandsAreNotTheProjects()
+    {
+        var home = Path.Combine(_home, ".pinet");
+        Write(".pinet/commands/mine.md", "mine");
+        InteractiveSetup? setup = null;
+
+        await CliApp.RunAsync(["-a"], new StringWriter(), new StringWriter(), _home, NoKeys(), interactive: s => { setup = s; return 0; }, home: home, skills: Skills, getEnv: _ => null);
+
+        Assert.Empty(setup!.Notices);
+        Assert.True(setup.Slash.TryGet("mine", out var command));
+        Assert.Equal(SlashCommandSource.User, command.Source);
+    }
+
+    [Fact]
     public async Task ManyBadSkillsGiveOneShortNotice()
     {
         for (var i = 0; i < 7; i++)

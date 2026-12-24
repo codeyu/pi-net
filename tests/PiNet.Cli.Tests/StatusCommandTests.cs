@@ -39,7 +39,7 @@ public sealed class StatusCommandTests : IDisposable
         Assert.StartsWith($"pinet {CliApp.Version}, session ", text);
         Assert.Contains("\n\nmodel: m (provider: openrouter)\n  address: https://openrouter.ai/api/v1 (protocol: openai)\n  API key: from OPENROUTER_API_KEY\n  thinking: up to the model\n\n", text);
         Assert.Contains(" of 8000 tokens (0%)\n  older messages are summarized above 6000\n\n", text);
-        Assert.Contains($"folder: not decided, pinet asks: {_dir}\n  skills and your own commands: none\n\n", text);
+        Assert.Contains($"folder: not decided, pinet asks: {_dir}\n  skills and commands from files: none\n\n", text);
         Assert.EndsWith("used since pinet started: nothing yet", text);
         Assert.DoesNotContain("fake", text);
     }
@@ -95,7 +95,7 @@ public sealed class StatusCommandTests : IDisposable
         {
             _slash.AddUser(new SlashCommand("c" + i, "", SlashCommandSource.User, _ => ""));
         }
-        Assert.Contains("your own commands: /c1, /c2, /c3, /c4, /c5, /c6, /c7, /c8 and 1 more\n", Status());
+        Assert.Contains("commands from files: /c1, /c2, /c3, /c4, /c5, /c6, /c7, /c8 and 1 more\n", Status());
     }
 
     [Fact]

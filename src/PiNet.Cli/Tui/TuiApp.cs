@@ -669,11 +669,12 @@ internal sealed class TuiApp(
         else if (_menu is not null)
         {
             RenderList(frame, menuArea, _menu,
-                c => $"/{c.Name}" + (c.Description.Length > 0 ? " — " + c.Description : ""), _theme.System);
+                c => c.Label + (c.Description.Length > 0 ? " — " + c.Description : ""), _theme.System);
         }
         var hint = question is not null ? $"allow {question.Tool}? · ↑↓ to choose · Enter to answer · Esc for no"
             : _flash.Length > 0 ? _flash
             : Selected.Length > 0 ? "Ctrl+C to copy the selected text"
+            : ArgumentsWanted() is { } usage ? usage
             : _menu is null ? (_scroll.Following ? "" : ScrolledHint) + Hint(State, nowMs)
             : $"{_menu.Index + 1}/{_menu.Items.Count} · ↑↓ to choose · Tab to complete · Esc to close";
         frame.SetString(area.X, hintRow, hint, _theme.Accent, area.Width, default);
@@ -684,6 +685,11 @@ internal sealed class TuiApp(
         frame.SetString(area.X, inputRow, "> ", _theme.User, area.Width, default);
         _input.Render(frame, _shown.Input);
     }
+
+    // ArgumentsWanted is how the command in the input line goes on, while nothing
+    // has been typed after its name: the menu that showed it is closed by then.
+    private string? ArgumentsWanted() =>
+        _input.Text is ['/', .. var name, ' '] && slash?.TryGet(name, out var command) == true && command.ArgumentHint.Length > 0 ? command.Usage : null;
 
     private void RenderSelection(CellBuffer frame)
     {

@@ -2,9 +2,9 @@
 // "/name" shortcuts typed in the interactive UI. They come from two sources:
 //
 //   - built-in commands, registered in code at startup with RegisterBuiltin;
-//   - user commands, markdown templates loaded from a directory: the file name is
-//     the command and the body is the prompt, where $ARGUMENTS stands for what
-//     was typed after the name.
+//   - templates, markdown files loaded from a directory: the file name is the command
+//     and the body is the prompt, with places for what was typed after the name
+//     (SlashTemplate). They are the user's, a skill's, or the project's.
 //
 // A built-in wins over a user command of the same name, and the loser is
 // recorded so the user can be told to rename it.
@@ -17,8 +17,14 @@ public enum SlashCommandSource
     /// <summary>Registered in code; wins over a user command.</summary>
     Builtin,
 
-    /// <summary>Loaded from a markdown file.</summary>
+    /// <summary>A template of the user.</summary>
     User,
+
+    /// <summary>A skill, installed by the user but mostly written by others.</summary>
+    Skill,
+
+    /// <summary>A template that came with the folder pinet works in.</summary>
+    Project,
 }
 
 /// <summary>
@@ -41,12 +47,26 @@ public sealed record SlashCommand(
 
         [YamlDotNet.Serialization.YamlMember(Alias = "description")]
         public string? Description { get; set; }
+
+        [YamlDotNet.Serialization.YamlMember(Alias = "argument-hint")]
+        public string? ArgumentHint { get; set; }
     }
+
+    /// <summary>ArgumentHint shows the user what to type after the name: "&lt;file&gt; [focus]".</summary>
+    public string ArgumentHint { get; init; } = "";
+
+    /// <summary>Refusal is asked before the command runs. A text says why it must not.</summary>
+    public Func<string?>? Refusal { get; init; }
+
+    /// <summary>Usage is the name and what comes after it.</summary>
+    public string Usage => $"/{Name}{(ArgumentHint.Length > 0 ? " " + ArgumentHint : "")}";
+
+    /// <summary>Label is Usage with where the command came from, when that is not the user or pinet.</summary>
+    public string Label => Usage + Source switch { SlashCommandSource.Skill => " (skill)", SlashCommandSource.Project => " (project)", _ => "" };
 
     /// <summary>
     /// ParseUser reads a command template. Optional frontmatter gives a
-    /// description and may override the name. A template without $ARGUMENTS gets
-    /// the arguments appended, so what the user typed is never lost.
+    /// description (otherwise it is the first line) and may override the name.
     /// </summary>
     /// <exception cref="FormatException">The frontmatter is malformed.</exception>
     public static SlashCommand ParseUser(string name, string content)
@@ -67,13 +87,16 @@ public sealed record SlashCommand(
         var template = body.Trim();
         return new SlashCommand(
             meta.Name is { Length: > 0 } given ? given : name,
-            meta.Description ?? "",
+            string.IsNullOrWhiteSpace(meta.Description) ? template.Split('\n')[0].Trim() : meta.Description,
             SlashCommandSource.User,
-            args => Expand(template, args));
+            args => SlashTemplate.Expand(template, args))
+        {
+            ArgumentHint = meta.ArgumentHint?.Trim() ?? "",
+        };
     }
 
-    // Expand is shared with skills.
-    internal static string Expand(string template, string args) =>
+    // ExpandAll is for skills, see SlashTemplate.
+    internal static string ExpandAll(string template, string args) =>
         template.Contains(Placeholder, StringComparison.Ordinal) ? template.Replace(Placeholder, args, StringComparison.Ordinal)
             : args.Length == 0 ? template
             : template + "\n\n" + args;
@@ -166,7 +189,7 @@ public sealed class SlashRegistry
             _shadowed.Add(command.Name);
             return;
         }
-        _commands[command.Name] = command with { Source = SlashCommandSource.User };
+        _commands[command.Name] = command.Source == SlashCommandSource.Builtin ? command with { Source = SlashCommandSource.User } : command;
     }
 
     /// <summary>TryGet looks a command up by name, without the "/".</summary>
@@ -185,7 +208,8 @@ public sealed class SlashRegistry
         {
             return null;
         }
-        var space = line.IndexOfAny([' ', '\t']);
+        // A line end too, for input of several lines (pigo: only blanks and tabs).
+        var space = line.AsSpan().IndexOfAny([' ', '\t', '\r', '\n']);
         return space < 0 ? (line[1..], "") : (line[1..space], line[(space + 1)..].Trim());
     }
 
@@ -203,6 +227,10 @@ public sealed class SlashRegistry
         if (!TryGet(name, out var command))
         {
             return new SlashResolution("", Error: $"unknown command \"/{name}\"");
+        }
+        if (command.Refusal?.Invoke() is { } why)
+        {
+            return new SlashResolution("", Error: why);
         }
         var prompt = command.Run(args);
         if (command.IsAction)

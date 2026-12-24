@@ -35,6 +35,10 @@ public sealed class SkillFrontmatter
     /// <summary>Only the user may start the skill, by its "/name"; the model does not hear of it.</summary>
     [YamlMember(Alias = "disable-model-invocation")]
     public bool DisableModelInvocation { get; set; }
+
+    /// <summary>Shows the user what to type after "/name".</summary>
+    [YamlMember(Alias = "argument-hint")]
+    public string? ArgumentHint { get; set; }
 }
 
 /// <summary>Skill is a parsed skill file. Name and Description are never empty.</summary>
@@ -58,7 +62,7 @@ public sealed record Skill(string Name, string Description, SkillFrontmatter Fro
     /// </summary>
     public string Instructions(string args)
     {
-        var text = SlashCommand.Expand(Body, args);
+        var text = SlashCommand.ExpandAll(Body, args);
         return Files() is { Count: > 0 } files
             ? $"{text}\n\nThe files of this skill. A relative path in the skill starts at its folder; open them by these paths:\n{string.Join('\n', files.Take(MaxFiles).Select(f => System.IO.Path.Combine(Folder!, f)))}{(files.Count > MaxFiles ? "\n…" : "")}"
             : text;
@@ -122,7 +126,7 @@ public sealed record Skill(string Name, string Description, SkillFrontmatter Fro
     /// allowed-tools and model have no effect here.
     /// </summary>
     public SlashCommand ToSlashCommand() =>
-        new(Name, Description, SlashCommandSource.User, Instructions);
+        new(Name, Description, SlashCommandSource.Skill, Instructions) { ArgumentHint = Frontmatter.ArgumentHint?.Trim() ?? "" };
 
     /// <summary>
     /// ToSubAgentSpec makes the skill a sub-agent: the body is its system prompt
@@ -160,10 +164,15 @@ public sealed record Skill(string Name, string Description, SkillFrontmatter Fro
 }
 
 /// <summary>Frontmatter splits and parses a leading "---"-delimited YAML block. Shared by skills and slash commands.</summary>
-internal static class Frontmatter<T> where T : class, new()
+internal static partial class Frontmatter<T> where T : class, new()
 {
     private static readonly IDeserializer Yaml = new DeserializerBuilder()
         .IgnoreUnmatchedProperties().WithTypeConverter(new ToolListConverter()).Build();
+
+    // Everyone writes "argument-hint: [file] [focus]" without quotes, but "[" begins a
+    // list in YAML. (pigo reports an error, and then loads no command at all.)
+    [System.Text.RegularExpressions.GeneratedRegex(@"^(argument-hint:[ \t]*)(\[.*)$", System.Text.RegularExpressions.RegexOptions.Multiline)]
+    private static partial System.Text.RegularExpressions.Regex BareHint();
 
     /// <summary>IsPresent reports whether content opens with a fence, after an optional BOM and blank lines.</summary>
     public static bool IsPresent(string content) => Trim(content).StartsWith("---", StringComparison.Ordinal);
@@ -183,7 +192,8 @@ internal static class Frontmatter<T> where T : class, new()
         try
         {
             // An empty block deserializes to null.
-            var meta = Yaml.Deserialize<T?>(string.Join("\n", lines[1..close])) ?? new T();
+            var yaml = BareHint().Replace(string.Join("\n", lines[1..close]), m => $"{m.Groups[1]}'{m.Groups[2].Value.Replace("'", "''")}'");
+            var meta = Yaml.Deserialize<T?>(yaml) ?? new T();
             return (meta, string.Join("\n", lines[(close + 1)..]));
         }
         catch (YamlException e)
