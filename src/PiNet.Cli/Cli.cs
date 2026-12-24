@@ -97,7 +97,8 @@ internal static class CliApp
               --export string          write the session with this id as Markdown and exit; secrets are hidden
               --list-sessions          list the stored sessions and exit
               --model string           model id to run against (default "{Configuration.DefaultModel}")
-              --no-memory              do not use what was remembered, and remember nothing
+              --no-memory              do not use what was remembered or said before, and
+                                       remember nothing
               --no-session             do not save this run (with a prompt)
               --no-skills              do not load skills
               --no-tools               disable the built-in file/shell tools
@@ -173,7 +174,9 @@ internal static class CliApp
         IReadOnlyList<IAgentTool> tools;
         var files = new FileHistory();
         var schedule = new Schedule();
-        var memories = new MemoryStore(Path.Combine(home, "memory"), MemoryStore.ProjectOf(cwd));
+        var projectId = MemoryStore.ProjectOf(cwd);
+        var memories = new MemoryStore(Path.Combine(home, "memory"), projectId);
+        var history = new SessionHistory(sessionDir, projectId);
         using var jobs = new BashJobs(); // however this ends, no command is left running
         Config settings;
         ModelChoice choice;
@@ -205,13 +208,15 @@ internal static class CliApp
                     .. BuiltinTools(cwd, settings.NoTools, credentials.VariablesInUse, options.Prompt.Length == 0 ? files : null, jobs, credentials.GetApiKeyAsync, loadedSkills.Items, SubAgentsAtOnce(getEnv)),
                     .. settings.NoTools ? [] : schedule.Tools(),
                     .. settings.NoTools ? [] : MemoryTool.For(memories, text => SecretRedactor.Scrub(text, SecretsOf(credentials))),
+                    .. settings.NoTools ? [] : new[] { new SessionSearchTool(history) },
                 ],
                 settings.NoTools ? null : settings.AllowedTools, settings.NoTools ? null : settings.DisallowedTools);
             // Only now, so that a list of tools can name what is not there: the skill tool
             // before there is a skill, reminders with -p, which ends with the answer. With -p
             // nobody would see either what is remembered, and a page or file could have asked for it.
             tools = [.. tools.Where(t => t is not SkillTool { Offered.Count: 0 } && (options.Prompt.Length == 0 || t is not ScheduleTool)
-                && (t is not MemoryTool || !settings.NoMemory && (options.Prompt.Length == 0 || t is MemorySearchTool && memories.Load().Items.Count > 0)))];
+                && (t is not MemoryTool || !settings.NoMemory && (options.Prompt.Length == 0 || t is MemorySearchTool && memories.Load().Items.Count > 0
+                    || t is SessionSearchTool && history.Sessions().Count > 0)))];
             IReadOnlyList<Hook> project = [];
             string? unusable = null;
             try
@@ -263,7 +268,8 @@ internal static class CliApp
             InteractiveSession session;
             try
             {
-                session = OpenSession(options, sessionDir, active, interactivePrompt, tools);
+                session = OpenSession(options, sessionDir, active, interactivePrompt, tools, projectId);
+                history.Current = () => session.Header.Id;
                 session.Files = files;
             }
             catch (SessionException e)
@@ -284,6 +290,7 @@ internal static class CliApp
             asides.Add(slash, () => session.Header.Id);
             RemindersCommand.Add(slash, schedule);
             MemoryCommand.Add(slash, memories);
+            HistoryCommand.Add(slash, history, active);
             notices = [.. notices, .. hooks.Notices([.. tools.Select(t => t.Name)])];
             if (tools.Count > 0 && approvals.StartNotice is { } asks)
             {
@@ -324,7 +331,8 @@ internal static class CliApp
         {
             if (!options.NoSession || options.Continue || options.Resume.Length > 0)
             {
-                saved = OpenSession(options, sessionDir, active, systemPrompt, tools);
+                saved = OpenSession(options, sessionDir, active, systemPrompt, tools, projectId);
+                history.Current = () => saved?.Header.Id;
             }
         }
         catch (SessionException e)
@@ -420,7 +428,7 @@ internal static class CliApp
 
     // OpenSession is the session of --resume or --continue, or else a new one.
     private static InteractiveSession OpenSession(
-        CliOptions options, string directory, ActiveModel active, string systemPrompt, IReadOnlyList<IAgentTool> tools)
+        CliOptions options, string directory, ActiveModel active, string systemPrompt, IReadOnlyList<IAgentTool> tools, string project)
     {
         var store = new SessionStore(directory);
         var id = options.Resume;
@@ -430,8 +438,8 @@ internal static class CliApp
             id = store.List() is [var latest, ..] ? latest.Id : throw new SessionException("no sessions to continue");
         }
         return id.Length > 0
-            ? InteractiveSession.Resume(store, id, systemPrompt, tools)
-            : InteractiveSession.Create(store, active.Model, active.ProviderName, systemPrompt, tools);
+            ? InteractiveSession.Resume(store, id, systemPrompt, tools, project)
+            : InteractiveSession.Create(store, active.Model, active.ProviderName, systemPrompt, tools, project);
     }
 
     private static async Task<int> ExportAsync(

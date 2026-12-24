@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Implementation Notes — pi-net 第 81 篇（路线图第 14 组第 2 部分）</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: #FAF9F6;
+      color: #1a1a1a;
+      padding: 2.5rem 2rem;
+      line-height: 1.7;
+    }
+    .container { max-width: 800px; margin: 0 auto; }
+    h1 { font-size: 1.376rem; font-weight: 700; margin-bottom: 0.25rem; }
+    .meta { color: #8B8680; font-size: 0.8125rem; margin-bottom: 2rem; }
+    h2 {
+      font-size: 1rem;
+      font-weight: 600;
+      margin-top: 2rem;
+      margin-bottom: 0.76rem;
+      padding-bottom: 0.376rem;
+      border-bottom: 1px solid #E8E4DE;
+      display: flex; align-items: center; gap: 0.5rem;
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+    .dot.design { background: #5B8A72; }
+    .dot.deviation { background: #D97767; }
+    .dot.tradeoff { background: #4A6FA5; }
+    .dot.question { background: #D4A843; }
+    .item {
+      background: #FFFFFF;
+      border: 1px solid #E8E4DE;
+      border-radius: 8px;
+      padding: 1rem 1.25rem;
+      margin-bottom: 0.76rem;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.03);
+    }
+    .item h3 { font-size: 0.876rem; font-weight: 600; margin-bottom: 0.376rem; }
+    .item p { font-size: 0.8125rem; color: #4A4540; margin-bottom: 0.376rem; }
+    .label {
+      display: inline-block; font-size: 0.6876rem; font-weight: 500;
+      padding: 0.125rem 0.5rem; border-radius: 4px; margin-right: 0.376rem;
+    }
+    .label-design { background: #F5F8F6; color: #5B8A72; border: 1px solid #5B8A72; }
+    .label-deviation { background: #FFF5F0; color: #D97767; border: 1px solid #D97767; }
+    .label-tradeoff { background: #F0F4F8; color: #4A6FA5; border: 1px solid #4A6FA5; }
+    .label-question { background: #FDF8F0; color: #D4A843; border: 1px solid #D4A843; }
+    .none { color: #B0AAA4; font-style: italic; font-size: 0.8125rem; }
+    code { background: #F0EEE9; padding: 0.05rem 0.3rem; border-radius: 3px; font-size: 0.78rem; }
+    .footer { text-align: center; margin-top: 2.5rem; color: #B0AAA4; font-size: 0.6876rem; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Implementation Notes</h1>
+    <p class="meta">pi-net 第 81 篇 &mdash; 路线图第 14 组第 2 部分：搜索以前的对话 &mdash; 2026-12-24</p>
+    <p class="meta">对应 pigo 第 304、305、307、311、326 个提交；结构仿照 pigo 的决策记录（MIT, &copy; smallnest），内容是 C# 实现中的决策。</p>
+
+    <h2><span class="dot design"></span> Design Decisions</h2>
+    <div class="item">
+      <h3><span class="label label-design">Design</span> 单位是一问一答</h3>
+      <p>只找到回答，不知道问的是什么。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Design</span> 会话的第一行记录项目</h3>
+      <p>旧的文件从系统提示词里的工作目录算出来，不用转换。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Design</span> 当前对话只搜被压缩的部分</h3>
+      <p>其他部分模型看得到。</p>
+    </div>
+
+    <h2><span class="dot deviation"></span> Deviations</h2>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 没有检查点和 <code>/rebuild</code></h3>
+      <p>压缩只插入标记，会话文件里有全部消息。实测 pigo 在自动压缩以后运行 <code>/rebuild</code>，11 条消息只剩 1 条。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 搜索原来的话，不只是摘要</h3>
+      <p>没有压缩过的对话也能找到。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 只搜索这个项目</h3>
+      <p>其他项目的对话不应该发给这里的服务商。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 新增 <code>/history</code></h3>
+      <p>用户也需要找到以前的会话。</p>
+    </div>
+
+    <h2><span class="dot tradeoff"></span> Tradeoffs</h2>
+    <div class="item">
+      <h3><span class="label label-tradeoff">Tradeoff</span> 不搜索工具的结果</h3>
+      <p>它们很长，而且可能过时；只记得文件内容时找不到。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-tradeoff">Tradeoff</span> 每次启动后第一次搜索要读全部文件</h3>
+      <p>之后只读改变了的。</p>
+    </div>
+
+    <h2><span class="dot question"></span> Open Questions</h2>
+    <div class="item">
+      <h3><span class="label label-question">Question</span> 要不要在界面里直接切换到以前的会话</h3>
+      <p>现在要退出，再用 <code>--resume</code>。</p>
+    </div>
+
+    <p class="footer">pi-net implementation notes</p>
+  </div>
+</body>
+</html>

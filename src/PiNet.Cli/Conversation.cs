@@ -171,6 +171,8 @@ internal sealed class InteractiveSession
     // What a new session gets today; a resumed one can have another.
     private readonly string _systemPrompt;
 
+    private string? _project;
+
     private InteractiveSession(SessionStore store, SessionHeader header, SessionTree tree, AgentContext context, string systemPrompt)
     {
         _store = store;
@@ -201,7 +203,7 @@ internal sealed class InteractiveSession
 
     /// <summary>Create starts a new session. Nothing is written until the first Save.</summary>
     public static InteractiveSession Create(
-        SessionStore store, string model, string provider, string systemPrompt, IReadOnlyList<IAgentTool> tools)
+        SessionStore store, string model, string provider, string systemPrompt, IReadOnlyList<IAgentTool> tools, string? project = null)
     {
         var now = DateTime.UtcNow;
         var header = new SessionHeader
@@ -212,8 +214,9 @@ internal sealed class InteractiveSession
             Model = model,
             Provider = provider,
             SystemPrompt = systemPrompt,
+            Project = project,
         };
-        return new(store, header, new SessionTree(), new AgentContext { SystemPrompt = systemPrompt, Tools = [.. tools] }, systemPrompt);
+        return new(store, header, new SessionTree(), new AgentContext { SystemPrompt = systemPrompt, Tools = [.. tools] }, systemPrompt) { _project = project };
     }
 
     /// <summary>
@@ -222,7 +225,7 @@ internal sealed class InteractiveSession
     /// normally, with an assistant reply, is the usual case here. The system
     /// prompt is the one the session was created with.
     /// </summary>
-    public static InteractiveSession Resume(SessionStore store, string id, string systemPrompt, IReadOnlyList<IAgentTool> tools)
+    public static InteractiveSession Resume(SessionStore store, string id, string systemPrompt, IReadOnlyList<IAgentTool> tools, string? project = null)
     {
         var (header, saved) = store.LoadTree(id);
         var tree = Unsigned(saved);
@@ -231,7 +234,7 @@ internal sealed class InteractiveSession
             SystemPrompt = header.SystemPrompt is { Length: > 0 } its ? its : systemPrompt,
             Messages = MessagesOf(tree),
             Tools = [.. tools],
-        }, systemPrompt);
+        }, systemPrompt) { _project = project };
     }
 
     // Thinking is only valid after the same system prompt and tools, and those can be
@@ -318,7 +321,7 @@ internal sealed class InteractiveSession
         var tree = Unsigned(read);
         var header = source with
         {
-            Id = SessionStore.NewId(now), CreatedAt = now, UpdatedAt = now, ParentSession = source.Id, SystemPrompt = _systemPrompt,
+            Id = SessionStore.NewId(now), CreatedAt = now, UpdatedAt = now, ParentSession = source.Id, SystemPrompt = _systemPrompt, Project = _project,
             Title = TitleOf(MessagesOf(tree)),
         };
         _store.Save(header, tree);

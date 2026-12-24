@@ -106,3 +106,4 @@
 | 78.1 | .NET 专属 | 偶尔失败的测试，说的是真话：结束每一个进程 | [0078-1-hold-every-process.md](0078-1-hold-every-process.md) |
 | 79 | [路线图](roadmap.md)第 13 组 | 旁边问一句，过一会儿再看：`/btw` 和提醒 | [0079-asides-and-reminders.md](0079-asides-and-reminders.md) |
 | 80 | [路线图](roadmap.md)第 14 组 | 关闭以后，仍然记得：长期记忆 | [0080-memory.md](0080-memory.md) |
+| 81 | [路线图](roadmap.md)第 14 组 | 上周我们说过什么？搜索以前的对话 | [0081-session-search.md](0081-session-search.md) |

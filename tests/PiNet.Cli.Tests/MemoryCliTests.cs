@@ -2,6 +2,7 @@
 
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using static PiNet.Runtime.Tests.Faux;
 
 namespace PiNet.Cli.Tests;
 
@@ -68,7 +69,7 @@ public sealed class MemoryCliTests : IDisposable
             }
         }).GetAwaiter().GetResult());
 
-    private string[] Tools(int request) => [.. _requests[request]["tools"]!.AsArray().Select(t => (string)t!["function"]!["name"]!).Where(n => n.StartsWith("memory_", StringComparison.Ordinal))];
+    private string[] Tools(int request) => [.. _requests[request]["tools"]!.AsArray().Select(t => (string)t!["function"]!["name"]!).Where(n => n.StartsWith("memory_", StringComparison.Ordinal) || n == "session_search")];
 
     private string Messages(int request) => _requests[request]["messages"]!.ToJsonString();
 
@@ -83,7 +84,7 @@ public sealed class MemoryCliTests : IDisposable
         });
         Assert.DoesNotContain("8080", Messages(0));
         Assert.DoesNotContain("from earlier conversations", Messages(1));
-        Assert.Equal(["memory_search", "memory_save", "memory_delete"], Tools(0));
+        Assert.Equal(["memory_search", "memory_save", "memory_delete", "session_search"], Tools(0));
         Assert.Equal("memory_save", Assert.Single(asked).ToolName);
 
         asked.Clear();
@@ -112,14 +113,14 @@ public sealed class MemoryCliTests : IDisposable
 
         Store.Save("port", "the port is 8080", "", false);
         await Run(["-p", "hi"], [Say("ok")]);
-        Assert.Equal(["memory_search"], Tools(0));
+        Assert.Equal(["memory_search", "session_search"], Tools(0)); // the first prompt was saved
         Assert.Contains("the port is 8080", Messages(0));
     }
 
     [Theory]
     [InlineData("--no-memory")]
     [InlineData("--no-tools")]
-    [InlineData("--disallowed-tools", "memory_search,memory_save,memory_delete")]
+    [InlineData("--disallowed-tools", "memory_search,memory_save,memory_delete,session_search")]
     public async Task ItCanBeTurnedOff(params string[] args)
     {
         Store.Save("port", "the port is 8080", "", true);
@@ -128,6 +129,7 @@ public sealed class MemoryCliTests : IDisposable
             await Run(with, [Say("ok")], setup => { Say(setup, "hi"); return 0; });
             Assert.DoesNotContain("8080", Messages(0));
             Assert.DoesNotContain("memory_", _requests[0].ToJsonString());
+            Assert.DoesNotContain("session_search", _requests[0].ToJsonString());
         }
     }
 
@@ -156,6 +158,67 @@ public sealed class MemoryCliTests : IDisposable
         await Run(["--approve"], [Tool("memory_save", new { name = "key", description = "it is " + Key }), Say("ok")], setup => { Say(setup, "remember"); return 0; });
         Assert.Contains("not saved", Messages(1));
         Assert.Empty(Store.Load().Items);
+    }
+
+    [Fact]
+    public async Task TheModelFindsWhatWasSaidBefore()
+    {
+        await Run(["-p", "which database?"], [Say("we take PostgreSQL")]);
+        await Run(["-p", "what is it?", "--no-session"], [Tool("session_search", new { query = "database" }), Say("ok")]);
+        Assert.Contains("user: which database?\\nyou: we take PostgreSQL", Messages(1));
+
+        // Its own conversation is no earlier one, also when it is resumed.
+        await Run(["--continue"], [Tool("session_search", new { query = "database" }), Tool("session_search", new { }), Say("ok")], setup =>
+        {
+            Say(setup, "and?");
+            return 0;
+        });
+        Assert.Contains("Nothing found", Messages(1));
+        Assert.Contains("There are no earlier conversations", Messages(2));
+        await Run(["--continue", "-p", "and?"], [Tool("session_search", new { query = "database" }), Say("ok")]);
+        Assert.Contains("Nothing found", _requests[1]["messages"]!.AsArray()[^1]!.ToJsonString());
+    }
+
+    [Fact]
+    public async Task HistoryListsAndSearches()
+    {
+        await Run([], [], setup => { Assert.Equal("no earlier conversations about this project", setup.Slash.Resolve("/history")!.Status); return 0; });
+        await Run(["-p", "which database?"], [Say("we take\nPostgreSQL \u001b[31m")]);
+        await Run([], [], setup =>
+        {
+            var list = setup.Slash.Resolve("/history")!.Status!;
+            Assert.Matches(@"^\d{4}-\d\d-\d\d \d\d:\d\d  \d{8}-\d{6}-\d{6}  which database\?\nto go on with one: pinet --resume <id>$", list);
+            Assert.Contains("you asked: which database?\n  answer: we take PostgreSQL \\u001b[31m", setup.Slash.Resolve("/history postgresql")!.Status);
+            Assert.Equal("nothing found for: zebra", setup.Slash.Resolve("/history zebra")!.Status);
+
+            // An imported session is about the project it is imported in.
+            var id = list.Split("  ")[1];
+            var (header, tree) = new SessionStore(Path.Combine(Home, "sessions")).LoadTree(id);
+            Assert.Equal(MemoryStore.ProjectOf(_dir), header.Project);
+            var file = Path.Combine(_dir, "from-elsewhere.jsonl");
+            File.WriteAllText(file, SessionStore.ToText(header with { Project = "other" }, tree));
+            setup.Session.Import(file);
+            Assert.Equal(MemoryStore.ProjectOf(_dir), setup.Session.Header.Project);
+            Assert.Contains(id, setup.Slash.Resolve("/history")!.Status);
+            Assert.DoesNotContain(setup.Session.Header.Id, setup.Slash.Resolve("/history")!.Status);
+            return 0;
+        });
+    }
+
+    [Fact]
+    public async Task ASlowSearchDoesNotStopTheScreen()
+    {
+        var active = new ActiveModel("faux", "faux", new FauxProvider());
+        var slash = new SlashRegistry();
+        using var go = new ManualResetEventSlim();
+        HistoryCommand.Add(slash, new SessionHistory(Path.Combine(_dir), "p") { Current = () => { go.Wait(); return null; } }, active);
+        new SessionStore(_dir).Save(new SessionHeader { Id = "a", Project = "p", Title = "found it" }, [new UserMessage([new TextContent("x")])]);
+        var shown = new TaskCompletionSource<string>();
+        active.Later = shown.SetResult;
+
+        Assert.Equal("searching …", slash.Resolve("/history")!.Status);
+        go.Set();
+        Assert.Contains("found it", await shown.Task.WaitAsync(TimeSpan.FromSeconds(10)));
     }
 
     [Fact]

@@ -117,6 +117,7 @@ pigo 有不少提交只改文档（如 112～135 写电子书，314～329 建网
 | `time.ParseInLocation` 和 `time.LoadLocation` | `DateTime.TryParseExact` + `TimeZoneInfo.IsInvalidTime` / `IsAmbiguousTime` | 第 79 篇 |
 | `for _, r := range s`（按字符遍历） | `text.EnumerateRunes()`（`char` 只有半个 emoji） | 第 80 篇 |
 | `os.WriteFile` + `os.Rename` | `File.WriteAllText` + `File.Move(…, overwrite: true)` | 第 80 篇 |
+| `go func()` + channel，界面以后再显示 | `Task.Run` + `Wait(100 毫秒)` + `ContinueWith` | 第 81 篇 |
 | cgo / `syscall` 调系统 API | P/Invoke：`[LibraryImport]` + `SafeHandle` | 第 15.1 篇 |
 | `exec.Cmd.WaitDelay` | `Task.WhenAny(pumps, Task.Delay(WaitDelay))` | 第 15.1 篇 |
 | `regexp`（RE2，线性时间） | `Regex` + `RegexOptions.NonBacktracking`（默认引擎会回溯，有 ReDoS 风险） | 第 16 篇 |
@@ -342,6 +343,7 @@ pigo 有不少提交只改文档（如 112～135 写电子书，314～329 建网
 | 78.1 | .NET 专属：结束每一个进程 | [0078-1](0078-1-hold-every-process.md) | [ ] | [ ] | [ ] | [ ] |
 | 79 | 第 13 组：旁边问一句，过一会儿再看 | [0079](0079-asides-and-reminders.md) | [ ] | [ ] | [ ] | [ ] |
 | 80 | 第 14 组：关闭以后，仍然记得 | [0080](0080-memory.md) | [ ] | [ ] | [ ] | [ ] |
+| 81 | 第 14 组：搜索以前的对话 | [0081](0081-session-search.md) | [ ] | [ ] | [ ] | [ ] |
 
 ### 薄弱点清单
 

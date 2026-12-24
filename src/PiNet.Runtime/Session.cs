@@ -58,6 +58,10 @@ public sealed record SessionHeader
     /// <summary>The session this one was forked or imported from.</summary>
     [JsonPropertyName("parentSession"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? ParentSession { get; init; }
+
+    /// <summary>The project it is about, see <see cref="MemoryStore.ProjectOf"/>.</summary>
+    [JsonPropertyName("project"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Project { get; init; }
 }
 
 /// <summary>SessionException is any failure to read, write or resume a session.</summary>

@@ -52,6 +52,7 @@ public sealed class ApprovalsTests : IDisposable
     [InlineData("schedule_list", false)]
     [InlineData("schedule_delete", false)]
     [InlineData("memory_search", false)]
+    [InlineData("session_search", false)]
     [InlineData("memory_save", true)]
     [InlineData("memory_delete", true)]
     [InlineData("bash", true)]
