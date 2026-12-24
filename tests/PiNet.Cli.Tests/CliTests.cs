@@ -582,6 +582,77 @@ public sealed class CliTests : IDisposable
         Assert.False((await RunTui("--no-skills")).Setup!.Slash.TryGet("greet", out _));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TheModelLoadsASkillByItself(bool interactive)
+    {
+        using var server = new System.Net.HttpListener();
+        var url = $"http://localhost:{FreePort()}/";
+        server.Prefixes.Add(url);
+        server.Start();
+        Write("test-skills/greet/SKILL.md", "---\ndescription: how to greet\n---\nSay ahoy. See words.md.");
+        Write("test-skills/greet/words.md", "ahoy matey");
+        var words = Path.Combine(Skills, "greet", "words.md");
+        static string Call(string name, object arguments) => System.Text.Json.JsonSerializer.Serialize(new
+        {
+            tool_calls = new[] { new { index = 0, id = "c-" + name, function = new { name, arguments = System.Text.Json.JsonSerializer.Serialize(arguments) } } },
+        });
+        var requests = new List<string>();
+        var serving = Task.Run(async () =>
+        {
+            foreach (var delta in new[] { Call("skill", new { name = "greet" }), Call("read", new { path = words }), """{"content":"done"}""" })
+            {
+                var http = await server.GetContextAsync();
+                using (var body = new StreamReader(http.Request.InputStream))
+                {
+                    requests.Add(await body.ReadToEndAsync());
+                }
+                http.Response.ContentType = "text/event-stream";
+                await using var reply = new StreamWriter(http.Response.OutputStream);
+                await reply.WriteAsync("data: {\"choices\":[{\"delta\":" + delta + "}]}\n\ndata: [DONE]\n\n");
+            }
+        });
+        var credentials = new CredentialStore(getEnvironmentVariable: n => n == "OPENROUTER_API_KEY" ? "fake-key-123456" : null);
+        var stderr = new StringWriter();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var cwd = Directory.CreateTempSubdirectory("pinet-skill-").FullName;
+        try
+        {
+            // Not trusted: neither call may ask.
+            var code = await CliApp.RunAsync(interactive ? ["--base-url", url] : ["--base-url", url, "-p", "go"], new StringWriter(), stderr, cwd,
+                credentials, timeout.Token, home: _home, skills: Skills, getEnv: _ => null,
+                interactive: setup => Conversation.NewRunFn(setup)("go", () => []).DrainAsync(ev => Assert.IsNotType<ToolApprovalEvent>(ev)).GetAwaiter().GetResult() is null ? 0 : 1);
+            Assert.True(code == 0, stderr.ToString());
+        }
+        finally
+        {
+            Directory.Delete(cwd, true);
+        }
+        await serving.WaitAsync(timeout.Token);
+        Assert.Contains("1 skill can be loaded with the skill tool:\\n- greet: how to greet", requests[0]);
+        Assert.Contains("Say ahoy. See words.md.", requests[1]);
+        Assert.Contains("ahoy matey", requests[2]);
+    }
+
+    [Fact]
+    public async Task TheSkillToolIsThereOnlyWhenTheModelHasASkill()
+    {
+        async Task<bool> Has(params string[] args) => (await RunTui(args)).Setup!.Tools.Any(t => t.Name == "skill");
+
+        Assert.False(await Has());
+        Write("test-skills/mine.md", "---\ndescription: d\ndisable-model-invocation: true\n---\nhi");
+        Assert.False(await Has());
+        Assert.False(await Has("--allowed-tools", "read,skill")); // a known name, also without skills
+        Write("test-skills/greet.md", "---\ndescription: d\n---\nhi");
+        Assert.True(await Has());
+        Assert.True(await Has("--allowed-tools", "read,skill"));
+        Assert.False(await Has("--disallowed-tools", "skill"));
+        Assert.False(await Has("--no-skills"));
+        Assert.False(await Has("--no-tools"));
+        Assert.True((await RunTui("--no-tools")).Setup!.Slash.TryGet("mine", out _)); // the user still has them
+    }
+
     [Fact]
     public async Task APromptNeverStartsTheTui()
     {
@@ -749,7 +820,7 @@ public sealed class CliTests : IDisposable
     {
         var tools = CliApp.BuiltinTools("C:/work", disabled: false, ["SOME_KEY"]);
 
-        Assert.Equal(["read", "write", "edit", "grep", "find", "bash", "bash_output", "kill_bash", "webfetch", "websearch", "todo"], tools.Select(t => t.Name));
+        Assert.Equal(["read", "write", "edit", "grep", "find", "bash", "bash_output", "kill_bash", "webfetch", "websearch", "todo", "skill"], tools.Select(t => t.Name));
         Assert.Equal("C:/work", tools.OfType<ReadTool>().Single().Root);
         Assert.Equal("C:/work", tools.OfType<BashTool>().Single().Dir);
         Assert.Equal(["SOME_KEY"], tools.OfType<BashTool>().Single().HiddenEnvironment);

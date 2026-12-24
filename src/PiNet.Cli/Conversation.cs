@@ -504,7 +504,7 @@ internal static class Conversation
             {
                 Loop = loop,
                 Batch = batch,
-                Reminders = CliApp.NewReminders(setup.Jobs),
+                Reminders = CliApp.NewReminders(setup.Jobs, setup.Tools),
                 // Bridge the front end's steering queue into the loop's per-turn hook.
                 GetSteeringMessages = _ => ValueTask.FromResult<IReadOnlyList<Message>>(
                     [.. steering().Select(p => p.ToMessage())]),
@@ -530,14 +530,14 @@ internal static class SessionCommands
 
     /// <summary>
     /// Load builds the slash registry: built-ins, including those that
-    /// work on active and approvals, the skills in skills (null for none), and the user's templates in commands.
+    /// work on active and approvals, the skills, and the user's templates in commands.
     /// The skills directory is shared with other tools, so a command the user wrote
     /// for pinet wins over a skill of the same name (pigo: the skill wins). A
     /// problem is not fatal, it becomes a notice shown in the UI (pigo writes to
     /// stderr, where the full-screen UI covers it).
     /// </summary>
     internal static (SlashRegistry Registry, IReadOnlyList<string> Notices) Load(
-        string commands, string? skills, ActiveModel active, Approvals approvals, InteractiveSession session,
+        string commands, LoadedFiles<Skill> skills, ActiveModel active, Approvals approvals, InteractiveSession session,
         Func<SessionExport> export, string cwd, BashJobs jobs, CredentialStore credentials, Counts counts)
     {
         var registry = new SlashRegistry();
@@ -556,16 +556,15 @@ internal static class SessionCommands
             }
         }
 
-        var loadedSkills = skills is null ? new LoadedFiles<Skill>([], []) : Skill.LoadDirectory(skills);
         var loadedCommands = SlashCommand.LoadUserDirectory(commands);
-        foreach (var command in loadedSkills.Items.Select(s => s.ToSlashCommand()).Concat(loadedCommands.Items))
+        foreach (var command in skills.Items.Select(s => s.ToSlashCommand()).Concat(loadedCommands.Items))
         {
             registry.AddUser(command);
         }
-        Notice("skills not loaded:", loadedSkills.Errors);
+        Notice("skills not loaded:", skills.Errors);
         Notice("commands not loaded:", loadedCommands.Errors);
         Notice("skills hidden by your own commands:",
-            [.. loadedSkills.Items.Select(s => s.Name).Intersect(loadedCommands.Items.Select(c => c.Name))]);
+            [.. skills.Items.Select(s => s.Name).Intersect(loadedCommands.Items.Select(c => c.Name))]);
         Notice("commands and skills hidden by built-ins (rename to use):", registry.Shadowed);
         return (registry, notices);
     }

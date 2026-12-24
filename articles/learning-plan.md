@@ -203,6 +203,8 @@ pigo 有不少提交只改文档（如 112～135 写电子书，314～329 建网
 | `errors.As(err, &e)` 查找被包装的错误 | `catch (T e) when (…)`，或沿着 `InnerException` 查找 | 第 71 篇 |
 | `time.Now()`、`time.Since(t)` | `Stopwatch.GetTimestamp()`、`Stopwatch.GetElapsedTime(t)` | 第 71 篇 |
 | `select` 同时等计时器和 `ctx.Done()` | `Task.Delay(d, ct)` 加 `ConfigureAwaitOptions.SuppressThrowing` | 第 71 篇 |
+| `sort.Slice(s, less)` | `OrderBy(x => x.Name, StringComparer.Ordinal)`；写明 `Ordinal`，否则按当前语言排序 | 第 72 篇 |
+| `filepath.WalkDir` 列出所有文件 | `Directory.EnumerateFiles(dir, "*", EnumerationOptions)`，可以限制深度 | 第 72 篇 |
 | `glamour`（内部用 `goldmark`） | `Markdig` 解析，`MarkdownView` 显示 | 第 44 篇 |
 | `spinner.Tick` 消息循环 | `IApp.NextDueMs` 加 `Spinner.Frame(…, nowMs, …)` | 第 43 篇 |
 | `bool` 加位置两个字段 | 可空元组 `(int, int)?`，`null` 表示跟随 | 第 42 篇 |
@@ -314,6 +316,7 @@ pigo 有不少提交只改文档（如 112～135 写电子书，314～329 建网
 | 69 | 第 8 组：图片 | [0069](0069-images.md) | [ ] | [ ] | [ ] | [ ] |
 | 70 | 第 9 组：提醒与结果上限 | [0070](0070-reminders-and-limits.md) | [ ] | [ ] | [ ] | [ ] |
 | 71 | 第 9 组：重试、统计、/status | [0071](0071-retry-and-status.md) | [ ] | [ ] | [ ] | [ ] |
+| 72 | 第 10 组：让模型自己选用 skill | [0072](0072-skills-by-the-model.md) | [ ] | [ ] | [ ] | [ ] |
 
 ### 薄弱点清单
 

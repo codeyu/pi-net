@@ -187,7 +187,7 @@ internal sealed class RunReader(IRunView view)
     {
         ["bash"] = "command", ["read"] = "path", ["write"] = "path", ["edit"] = "path", ["grep"] = "pattern", ["find"] = "glob",
         ["bash_output"] = "bash_id", ["kill_bash"] = "bash_id",
-        ["webfetch"] = "url", ["websearch"] = "query",
+        ["webfetch"] = "url", ["websearch"] = "query", ["skill"] = "name",
     };
 
     // Too long for one line; Detail has them, and an edit's result shows its diff.

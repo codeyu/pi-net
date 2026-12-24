@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Implementation Notes — pi-net 第 72 篇（路线图第 10 组第 1 部分）</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: #FAF9F6;
+      color: #1a1a1a;
+      padding: 2.5rem 2rem;
+      line-height: 1.7;
+    }
+    .container { max-width: 800px; margin: 0 auto; }
+    h1 { font-size: 1.375rem; font-weight: 700; margin-bottom: 0.25rem; }
+    .meta { color: #8B8680; font-size: 0.8125rem; margin-bottom: 2rem; }
+    h2 {
+      font-size: 1rem;
+      font-weight: 600;
+      margin-top: 2rem;
+      margin-bottom: 0.75rem;
+      padding-bottom: 0.375rem;
+      border-bottom: 1px solid #E8E4DE;
+      display: flex; align-items: center; gap: 0.5rem;
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+    .dot.design { background: #5B8A72; }
+    .dot.deviation { background: #D97757; }
+    .dot.tradeoff { background: #4A6FA5; }
+    .dot.question { background: #D4A843; }
+    .item {
+      background: #FFFFFF;
+      border: 1px solid #E8E4DE;
+      border-radius: 8px;
+      padding: 1rem 1.25rem;
+      margin-bottom: 0.75rem;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.03);
+    }
+    .item h3 { font-size: 0.875rem; font-weight: 600; margin-bottom: 0.375rem; }
+    .item p { font-size: 0.8125rem; color: #4A4540; margin-bottom: 0.375rem; }
+    .label {
+      display: inline-block; font-size: 0.6875rem; font-weight: 500;
+      padding: 0.125rem 0.5rem; border-radius: 4px; margin-right: 0.375rem;
+    }
+    .label-design { background: #F5F8F6; color: #5B8A72; border: 1px solid #5B8A72; }
+    .label-deviation { background: #FFF5F0; color: #D97757; border: 1px solid #D97757; }
+    .label-tradeoff { background: #F0F4F8; color: #4A6FA5; border: 1px solid #4A6FA5; }
+    .label-question { background: #FDF8F0; color: #D4A843; border: 1px solid #D4A843; }
+    .none { color: #B0AAA4; font-style: italic; font-size: 0.8125rem; }
+    code { background: #F0EEE9; padding: 0.05rem 0.3rem; border-radius: 3px; font-size: 0.78rem; }
+    .footer { text-align: center; margin-top: 2.5rem; color: #B0AAA4; font-size: 0.6875rem; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Implementation Notes</h1>
+    <p class="meta">pi-net 第 72 篇 &mdash; 路线图第 10 组第 1 部分：让模型自己选用 skill &mdash; 2026-12-24</p>
+    <p class="meta">对应 pigo 第 166、180～185、196 个提交；结构仿照 pigo 的决策记录（MIT, &copy; smallnest），内容是 C# 实现中的决策。</p>
+
+    <h2><span class="dot design"></span> Design Decisions</h2>
+    <div class="item">
+      <h3><span class="label label-design">Design</span> 名单是一条提醒</h3>
+      <p><code>Reminders.Skills</code> 比较上次摘要之后的最后一条名单。没有另外的状态，所以 <code>/tree</code>、<code>--resume</code> 之后也正确。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Design</span> 正文由 <code>skill</code> 工具给出</h3>
+      <p>参数是名字。没有 <code>read</code> 工具时也能用，执行前不询问。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Design</span> 没有可用的 skill 时，没有这个工具</h3>
+      <p>在应用工具名单之后才去掉，所以 <code>--allowed-tools skill</code> 从不报“不认识的工具”。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-design">Design</span> 压缩以后说明哪些 skill 要重新加载</h3>
+      <p>不自动放回正文：工作可能已经不需要它。</p>
+    </div>
+
+    <h2><span class="dot deviation"></span> Deviations</h2>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> skill 目录只能读</h3>
+      <p>pigo 让 <code>write</code> 和 <code>edit</code> 也能访问。改动 skill 会影响以后所有会话和其他 agent 工具。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 不带内置 skill</h3>
+      <p>pigo 把 16 个 skill 复制到共用的 <code>~/.agents/skills</code>。它们大多针对 Go 和作者的流程。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 不规范的名字和太长的描述照样加载</h3>
+      <p>pigo 拒绝。描述会截短，用户仍然可以用 <code>/名字</code>。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 名单最多 16000 个字符</h3>
+      <p>pigo 没有限制。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-deviation">Deviation</span> 列出附带文件的完整路径，<code>/名字</code> 也一样</h3>
+      <p>真实测试中，小模型不能正确地拼出路径。</p>
+    </div>
+
+    <h2><span class="dot tradeoff"></span> Tradeoffs</h2>
+    <div class="item">
+      <h3><span class="label label-tradeoff">Tradeoff</span> <code>read</code> 的说明变长了</h3>
+      <p>每次请求多十几个 token。没有这一句，小模型不使用给它的完整路径。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-tradeoff">Tradeoff</span> 名单占用上下文</h3>
+      <p>每个请求都带上。不想要时用 <code>--no-skills</code>，或 <code>disable-model-invocation</code>。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-tradeoff">Tradeoff</span> 启动以后修改的 <code>SKILL.md</code> 要重新启动才生效</h3>
+      <p>正文在启动时读入，和斜杠命令一致。</p>
+    </div>
+
+    <h2><span class="dot question"></span> Open Questions</h2>
+    <div class="item">
+      <h3><span class="label label-question">Question</span> <code>allowed-tools</code> 仍然不起作用</h3>
+      <p>正文进入当前的对话。第 11 组有了子 agent 以后再决定。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-question">Question</span> 用户用 <code>/名字</code> 加载的 skill，压缩以后不会提醒</h3>
+      <p>它是一条用户消息，摘要会包含用户的要求。</p>
+    </div>
+    <div class="item">
+      <h3><span class="label label-question">Question</span> 只用 Gemini 的小模型验证过</h3>
+      <p>Claude 和 OpenAI 的模型没有真实测试。</p>
+    </div>
+    <p class="footer">pi-net implementation notes</p>
+  </div>
+</body>
+</html>

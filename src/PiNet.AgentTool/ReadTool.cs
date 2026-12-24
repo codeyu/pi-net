@@ -30,7 +30,7 @@ public sealed class ReadTool : IAgentTool
         {
           "type": "object",
           "properties": {
-            "path":   {"type": "string", "description": "File path to read, relative to the workspace root."},
+            "path":   {"type": "string", "description": "File path to read, relative to the workspace root. For a file of a skill: the full path you were given, unchanged."},
             "offset": {"type": "integer", "description": "1-based line number to start from.", "minimum": 0},
             "limit":  {"type": "integer", "description": "Maximum number of lines to return.", "minimum": 0}
           },
@@ -44,6 +44,13 @@ public sealed class ReadTool : IAgentTool
     /// is rejected. Empty Root defaults to the current working directory.
     /// </summary>
     public string Root { get; init; } = "";
+
+    /// <summary>
+    /// AlsoReadable are folders outside Root that can be read too: those of the skills.
+    /// Relative paths start at Root all the same. (pigo lets write and edit reach them as
+    /// well. What is written there is instructions for all later sessions, and for other agents.)
+    /// </summary>
+    public IReadOnlyList<string> AlsoReadable { get; init; } = [];
 
     /// <inheritdoc/>
     public string Name => "read";
@@ -94,7 +101,8 @@ public sealed class ReadTool : IAgentTool
         {
             throw new ArgumentException("path is required", nameof(args));
         }
-        if (!WorkspacePaths.TryResolve(Root, a.Path, out var full, out var error))
+        if (!WorkspacePaths.TryResolve(Root, a.Path, out var full, out var error)
+            && !AlsoReadable.Any(folder => WorkspacePaths.TryResolve(folder, Path.Combine(Path.GetFullPath(Root.Length == 0 ? "." : Root), a.Path), out full, out _)))
         {
             throw new UnauthorizedAccessException(error);
         }

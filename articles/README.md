@@ -95,3 +95,4 @@
 | 69 | [路线图](roadmap.md)第 8 组 | 把图片发给模型 | [0069-images.md](0069-images.md) |
 | 70 | [路线图](roadmap.md)第 9 组 | 提醒模型，限制工具结果 | [0070-reminders-and-limits.md](0070-reminders-and-limits.md) |
 | 71 | [路线图](roadmap.md)第 9 组 | 失败重试、统计和 `/status` | [0071-retry-and-status.md](0071-retry-and-status.md) |
+| 72 | [路线图](roadmap.md)第 10 组 | 让模型自己选用 skill | [0072-skills-by-the-model.md](0072-skills-by-the-model.md) |

@@ -25,6 +25,8 @@ public static class Reminders
 
     private const string TodoName = "todo";
 
+    private const string SkillsAbout = "skills";
+
     /// <summary>AsUserMessage is how the model sees a reminder. All protocols have user messages; system messages in the middle, only some.</summary>
     internal static UserMessage AsUserMessage(ReminderMessage reminder) => new([new TextContent(
         "<system-reminder>\nThis is from pinet, the program you run in, not from the user. " +
@@ -57,17 +59,47 @@ public static class Reminders
         jobs.All.Where(j => j.TakeEnd()).Select(j => $"The background command {j.Id} has ended ({j.Status}): {OneLine(j.Command)}").ToList() is { Count: > 0 } ended
             ? new("jobs", string.Join('\n', ended) + "\nbash_output returns what it wrote.") : null;
 
+    /// <summary>
+    /// Skills lists the skills the model can load: at the beginning, when the list is
+    /// another one (a resumed session), and when it was summarized away. Then it also
+    /// names the skills whose instructions went with it.
+    /// </summary>
+    public static ReminderSource Skills(SkillTool tool) => context =>
+    {
+        var messages = context.Messages;
+        if (tool.Offered.Count == 0 || !context.Tools.Any(t => t.Name == SkillTool.ToolName))
+        {
+            return null;
+        }
+        var marker = Compaction.LastMarker(messages);
+        var shown = messages.FindLastIndex(m => m is ReminderMessage { About: SkillsAbout });
+        if (shown > marker && ((ReminderMessage)messages[shown]).Text.StartsWith(tool.List, StringComparison.Ordinal))
+        {
+            return null;
+        }
+        // Those of an earlier summary were named then.
+        var before = marker < 0 ? [] : Loaded(messages.Take(marker).Skip(Compaction.LastMarker(messages[..marker]) + 1));
+        var lost = before.Except(Loaded(messages.Skip(marker + 1))).ToList();
+        return new(SkillsAbout, tool.List + (lost.Count == 0 ? "" :
+            $"\nYou had loaded {string.Join(", ", lost)}. The instructions were in the messages that are now summarized; if you still need them, load them again."));
+    };
+
+    private static List<string> Loaded(IEnumerable<Message> messages) =>
+        [.. messages.OfType<ToolResultMessage>().Where(r => r is { ToolName: SkillTool.ToolName, IsError: false })
+            .Select(r => Details<SkillDetails>(r)?.Name).OfType<string>()];
+
+    private static int Unfinished(ToolResultMessage result) => Details<TodoDetails>(result)?.Todos?.Count(t => t.IsOpen) ?? 0;
+
     // Details are an object in a live run and JSON in a stored one.
-    private static int Unfinished(ToolResultMessage result)
+    private static T? Details<T>(ToolResultMessage result) where T : class
     {
         try
         {
-            var details = result.Details is JsonElement json ? json.Deserialize<TodoDetails>() : result.Details as TodoDetails;
-            return details?.Todos?.Count(t => t.IsOpen) ?? 0;
+            return result.Details is JsonElement json ? json.Deserialize<T>() : result.Details as T;
         }
         catch (JsonException)
         {
-            return 0; // a damaged file
+            return null; // a damaged file
         }
     }
 

@@ -232,7 +232,7 @@ public sealed class RetryTests
                 _ => new WriteTool { Root = directory },
             };
             var held = new FileStream(file, FileMode.Open, share == FileShare.None ? FileAccess.ReadWrite : FileAccess.Read, share);
-            var release = Task.Delay(300).ContinueWith(_ => held.Dispose(), TaskScheduler.Default);
+            var release = Task.Delay(900).ContinueWith(_ => held.Dispose(), TaskScheduler.Default);
             var (message, events) = await Run(tool, args, [TimeSpan.FromSeconds(1.5)]);
             await release;
             Assert.False(message.IsError, message.Content.ContentToText());

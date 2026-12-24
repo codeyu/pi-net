@@ -30,7 +30,8 @@
 - **协议**：OpenAI Chat Completions、OpenAI Responses、Anthropic Messages、Gemini Interactions（`--protocol`）。
 - **配置文件**：`~/.pinet/config.toml` 保存常用的设置；`--provider` 和 `--api-key` 用于单次运行。
 - **输入**：多行、历史、长粘贴折叠、鼠标选择和复制。
-- 自定义斜杠命令、`~/.agents/skills` 里的 skill、`AGENTS.md`。
+- **skill**：模型在需要时自己选用 `~/.agents/skills` 里的 skill，也可以用 `/<名字>` 调用。
+- 自定义斜杠命令、`AGENTS.md`。
 
 ### 已知的限制
 
@@ -41,5 +42,5 @@
 - 恢复会话时不恢复当时的模型。
 - 会话文件是明文。
 - `/tree` 和 `/fork` 只改变对话，不恢复 agent 改过的文件。
-- 模型不会自己选用 skill；skill 的 `allowed-tools` 不起作用。
+- skill 的 `allowed-tools` 不起作用。
 - 旧式的中日文 Windows 控制台里，部分符号的宽度不对。建议使用 Windows Terminal。

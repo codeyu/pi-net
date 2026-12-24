@@ -173,6 +173,7 @@ internal static class CliApp
         Config settings;
         ModelChoice choice;
         ActiveModel active;
+        LoadedFiles<Skill> loadedSkills;
         try
         {
             settings = Configuration.Resolve(
@@ -191,9 +192,12 @@ internal static class CliApp
             {
                 throw new ArgumentException("--no-tools leaves nothing for --allowed-tools and --disallowed-tools to choose from");
             }
+            loadedSkills = settings.NoSkills ? new([], []) : Skill.LoadDirectory(skills ?? SkillsDirectory(getEnv));
             tools = ToolPolicy.Apply(
-                BuiltinTools(cwd, settings.NoTools, credentials.VariablesInUse, options.Prompt.Length == 0 ? files : null, jobs, credentials.GetApiKeyAsync),
+                BuiltinTools(cwd, settings.NoTools, credentials.VariablesInUse, options.Prompt.Length == 0 ? files : null, jobs, credentials.GetApiKeyAsync, loadedSkills.Items),
                 settings.NoTools ? null : settings.AllowedTools, settings.NoTools ? null : settings.DisallowedTools);
+            // Only now, so that a list of tools can name it before there is a skill.
+            tools = [.. tools.Where(t => t is not SkillTool { Offered.Count: 0 })];
         }
         catch (Exception e) when (e is ArgumentException or ConfigException)
         {
@@ -243,7 +247,7 @@ internal static class CliApp
             }
             var counts = new Counts();
             var (slash, notices) = SessionCommands.Load(
-                Path.Combine(home, "commands"), settings.NoSkills ? null : skills ?? SkillsDirectory(getEnv), active, approvals, session,
+                Path.Combine(home, "commands"), loadedSkills, active, approvals, session,
                 () => SessionExport.For(credentials), cwd, jobs, credentials, counts);
             if (tools.Count > 0 && approvals.StartNotice is { } asks)
             {
@@ -326,7 +330,7 @@ internal static class CliApp
             {
                 Loop = active.NewLoop(credentials),
                 Batch = NewBatch(tools, credentials),
-                Reminders = NewReminders(jobs),
+                Reminders = NewReminders(jobs, tools),
             },
         };
 
@@ -667,7 +671,8 @@ internal static class CliApp
     }
 
     /// <summary>NewReminders is what both modes tell the model by themselves.</summary>
-    internal static IReadOnlyList<ReminderSource> NewReminders(BashJobs jobs) => [Reminders.Jobs(jobs), Reminders.Todo];
+    internal static IReadOnlyList<ReminderSource> NewReminders(BashJobs jobs, IReadOnlyList<IAgentTool> tools) =>
+        [.. tools.OfType<SkillTool>().Select(Reminders.Skills), Reminders.Jobs(jobs), Reminders.Todo];
 
     /// <summary>SecretsOf are the keys in credentials, to be hidden wherever they turn up.</summary>
     internal static SecretRegistry SecretsOf(CredentialStore credentials)
@@ -686,12 +691,12 @@ internal static class CliApp
     /// hold API keys; the list is read before every command.
     /// </summary>
     internal static IReadOnlyList<IAgentTool> BuiltinTools(string cwd, bool disabled, IReadOnlyCollection<string>? hiddenVariables = null, FileHistory? history = null, BashJobs? jobs = null,
-        Func<string, CancellationToken, ValueTask<string>>? getKey = null) =>
+        Func<string, CancellationToken, ValueTask<string>>? getKey = null, IReadOnlyList<Skill>? skills = null) =>
         disabled
             ? []
             :
             [
-                new ReadTool { Root = cwd },
+                new ReadTool { Root = cwd, AlsoReadable = [.. (skills ?? []).Select(s => s.Folder).OfType<string>()] },
                 new WriteTool { Root = cwd, History = history },
                 new EditTool { Root = cwd, History = history },
                 new GrepTool { Root = cwd },
@@ -702,5 +707,6 @@ internal static class CliApp
                 new WebFetchTool(),
                 new WebSearchTool(getKey ?? ((_, _) => ValueTask.FromResult(""))),
                 new TodoTool(),
+                new SkillTool(skills ?? []),
             ];
 }

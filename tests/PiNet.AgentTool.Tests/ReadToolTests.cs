@@ -33,6 +33,24 @@ public sealed class ReadToolTests : IDisposable
     }
 
     [Fact]
+    public async Task OtherFoldersCanBeReadToo()
+    {
+        var skill = Path.Combine(baseDir, "all", "skill");
+        Directory.CreateDirectory(skill);
+        File.WriteAllText(Path.Combine(skill, "a.md"), "reference");
+        File.WriteAllText(Path.Combine(baseDir, "b.md"), "secret");
+        var tool = new ReadTool { Root = root, AlsoReadable = [Path.Combine(baseDir, "none"), skill] };
+
+        Assert.Contains("reference", await RunRead(tool, new { path = Path.Combine(skill, "a.md") }));
+        Assert.Contains("does not exist", await RunRead(tool, new { path = "a.md" }), StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("reference", await RunRead(tool, new { path = "../all/skill/a.md" }));
+        Assert.Contains("outside the workspace root", await RunRead(tool, new { path = "../b.md" }));
+        Assert.Contains("invalid path", await RunRead(tool, new { path = "a\0b" }));
+        Assert.Contains("outside the workspace root", await RunRead(tool, new { path = Path.Combine(skill, "..", "..", "b.md") }));
+        Assert.Contains("outside the workspace root", await RunRead(new ReadTool { Root = root }, new { path = Path.Combine(skill, "a.md") }));
+    }
+
+    [Fact]
     public async Task ReadToolBasic()
     {
         File.WriteAllText(Path.Combine(root, "hello.txt"), "line one\nline two\nline three\n");

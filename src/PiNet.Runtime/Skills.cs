@@ -31,12 +31,57 @@ public sealed class SkillFrontmatter
     /// <summary>The model the skill asks for; null inherits. The caller applies it in its run configuration.</summary>
     [YamlMember(Alias = "model")]
     public string? Model { get; set; }
+
+    /// <summary>Only the user may start the skill, by its "/name"; the model does not hear of it.</summary>
+    [YamlMember(Alias = "disable-model-invocation")]
+    public bool DisableModelInvocation { get; set; }
 }
 
 /// <summary>Skill is a parsed skill file. Name and Description are never empty.</summary>
 public sealed record Skill(string Name, string Description, SkillFrontmatter Frontmatter, string Body, string Path)
 {
     private const string NestedFileName = "SKILL.md";
+
+    private const int MaxFiles = 50;
+
+    /// <summary>
+    /// Folder is the skill's own folder, which can hold more files: in the layout
+    /// "NAME/SKILL.md". Null for a single file, which lies among others.
+    /// </summary>
+    public string? Folder => IsNested(Path) ? System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(Path)) : null;
+
+    /// <summary>
+    /// Instructions is the body with the arguments, and where the files are that it
+    /// speaks of. Without that, "see reference.md" means nothing: the model looks in the
+    /// workspace. Full paths, because a small model does not put them together
+    /// correctly. (pigo leaves all this out when the user types "/name".)
+    /// </summary>
+    public string Instructions(string args)
+    {
+        var text = SlashCommand.Expand(Body, args);
+        return Files() is { Count: > 0 } files
+            ? $"{text}\n\nThe files of this skill. A relative path in the skill starts at its folder; open them by these paths:\n{string.Join('\n', files.Take(MaxFiles).Select(f => System.IO.Path.Combine(Folder!, f)))}{(files.Count > MaxFiles ? "\n…" : "")}"
+            : text;
+    }
+
+    private List<string> Files()
+    {
+        if (Folder is not { } folder)
+        {
+            return [];
+        }
+        try
+        {
+            return [.. Directory.EnumerateFiles(folder, "*", new EnumerationOptions { RecurseSubdirectories = true, MaxRecursionDepth = 4 })
+                .Select(f => System.IO.Path.GetRelativePath(folder, f))
+                .Where(f => !f.Equals(NestedFileName, StringComparison.OrdinalIgnoreCase))
+                .Take(MaxFiles + 1).Order(StringComparer.Ordinal)];
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return []; // removed since the start; the text is still good
+        }
+    }
 
     /// <summary>
     /// Parse reads a skill from its file content. The frontmatter and its
@@ -77,7 +122,7 @@ public sealed record Skill(string Name, string Description, SkillFrontmatter Fro
     /// allowed-tools and model have no effect here.
     /// </summary>
     public SlashCommand ToSlashCommand() =>
-        new(Name, Description, SlashCommandSource.User, args => SlashCommand.Expand(Body, args));
+        new(Name, Description, SlashCommandSource.User, Instructions);
 
     /// <summary>
     /// ToSubAgentSpec makes the skill a sub-agent: the body is its system prompt
@@ -103,10 +148,12 @@ public sealed record Skill(string Name, string Description, SkillFrontmatter Fro
     public SubAgentTool ToTool(IReadOnlyList<IAgentTool> tools, Func<IReadOnlyList<IAgentTool>, RunConfig> newRunConfig) =>
         new(ToSubAgentSpec(tools, newRunConfig));
 
+    private static bool IsNested(string path) => System.IO.Path.GetFileName(path).Equals(NestedFileName, StringComparison.OrdinalIgnoreCase);
+
     // In the nested layout every file is called SKILL.md, so the folder is what
     // names the skill (pigo would call them all "SKILL").
     private static string DefaultName(string path) =>
-        System.IO.Path.GetFileName(path).Equals(NestedFileName, StringComparison.OrdinalIgnoreCase)
+        IsNested(path)
         && System.IO.Path.GetFileName(System.IO.Path.GetDirectoryName(path)) is { Length: > 0 } folder
             ? folder
             : System.IO.Path.GetFileNameWithoutExtension(path);
